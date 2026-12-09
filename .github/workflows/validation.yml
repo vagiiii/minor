@@ -1,0 +1,34 @@
+name: Repository validation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, "feature/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  validate-docs:
+    name: Validate repository documentation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Check required project documents
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s README.md
+          test -s docs/FRONTEND_IMPLEMENTATION_PLAN.md
+
+      - name: Check for accidental conflict markers
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -RInE '^(<<<<<<< |=======|>>>>>>> )' README.md docs .github; then
+            echo "Conflict markers found."
+            exit 1
+          fi
