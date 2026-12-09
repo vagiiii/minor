@@ -211,6 +211,32 @@ These references provide background for the project's research and design direct
 
 ---
 
+## Frontend preview
+
+The repository includes an initial React + TypeScript frontend prototype in `frontend/`.
+
+### Requirements
+- Node.js 22 or newer compatible with the pinned Vite toolchain.
+- npm (bundled with Node.js).
+
+### Run locally
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+### Validate and build
+
+```bash
+cd frontend
+npm run typecheck
+npm run build
+```
+
+The current interface is a visual prototype. Metrics, graph nodes, activity entries, case records, and processing states are clearly illustrative sample data. No forensic evidence is stored or processed, and the Java/Spring Boot backend is not yet connected. Do not use this prototype for an actual investigation.
+
 ## 12. Repository
 
 This repository contains the development work, documentation, and resources associated with TRACE-DF.
