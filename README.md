@@ -1,9 +1,9 @@
-# NEXORA
+# TRACE-DF
 ### An Evidence-Centric Digital Forensics & Investigation Intelligence Platform
 
 **Beyond Evidence. Towards Intelligence.**
 
-NEXORA is an academic project focused on developing an intelligent digital forensics and investigation platform. It aims to bring together digital evidence management, forensic analysis, evidence correlation, investigation timelines, and AI-assisted insights within a unified environment.
+TRACE-DF is an academic project focused on developing an intelligent digital forensics and investigation platform. It aims to bring together digital evidence management, forensic analysis, evidence correlation, investigation timelines, and AI-assisted insights within a unified environment.
 
 The project explores how technologies such as artificial intelligence, knowledge graphs, digital forensics, and blockchain-based integrity mechanisms can support investigators in organizing and understanding complex digital evidence.
 
@@ -17,7 +17,7 @@ The project explores how technologies such as artificial intelligence, knowledge
 
 Digital investigations often involve large volumes of evidence collected from different sources and formats. Analyzing these independently can make it difficult to identify relationships, reconstruct events, and maintain a clear record of investigative activities.
 
-NEXORA aims to address these challenges through an evidence-centric platform that combines forensic data handling with intelligent investigation support.
+TRACE-DF aims to address these challenges through an evidence-centric platform that combines forensic data handling with intelligent investigation support.
 
 Its proposed approach focuses on:
 
@@ -39,11 +39,11 @@ Digital forensic investigations face several challenges:
 - **Evidence integrity:** Maintaining verifiable records of evidence handling is essential.
 - **Relationship discovery:** Identifying connections between people, devices, events, and digital artifacts can be difficult.
 
-NEXORA aims to explore an integrated approach to these problems.
+TRACE-DF aims to explore an integrated approach to these problems.
 
 ## 3. Proposed Solution
 
-NEXORA proposes an intelligent digital forensics and investigation environment with the following capabilities:
+TRACE-DF proposes an intelligent digital forensics and investigation environment with the following capabilities:
 
 1. **Evidence Management:** Organizing digital artifacts and maintaining evidence records.
 2. **Integrity Verification:** Generating cryptographic hashes to detect changes in registered evidence.
@@ -125,13 +125,13 @@ Features will be documented as implemented as development progresses.
 
 ## 6. Technology and Research Direction
 
-NEXORA explores the use of the following technologies and concepts. The final technology stack will depend on implementation and testing.
+TRACE-DF explores the use of the following technologies and concepts. The final technology stack will depend on implementation and testing.
 
 | Area | Technologies / Concepts |
 |---|---|
-| Programming | Python |
+| Programming | Java (backend), TypeScript (frontend) |
 | Frontend | React |
-| Backend | Flask / FastAPI |
+| Backend | Java / Spring Boot |
 | Digital Forensics | Metadata and artifact analysis |
 | Artificial Intelligence | Machine learning and AI-assisted analysis |
 | Knowledge Representation | Knowledge graphs |
@@ -140,11 +140,11 @@ NEXORA explores the use of the following technologies and concepts. The final te
 | Data Storage | Relational and graph databases |
 | Deployment | Docker |
 
-**Note:** Technologies listed here are proposed or under consideration unless confirmed in the implementation.
+**Note:** React for the frontend and Java / Spring Boot for the backend reflect the current team decision. Other technologies listed here are research directions or proposed capabilities unless confirmed in the implementation.
 
 ## 7. Evidence Integrity and Responsible AI
 
-NEXORA emphasizes the importance of trustworthy digital investigations.
+TRACE-DF emphasizes the importance of trustworthy digital investigations.
 
 - Cryptographic hashes can help detect changes to evidence after acquisition.
 - Evidence handling activities should be recorded through an auditable chain of custody.
@@ -152,7 +152,7 @@ NEXORA emphasizes the importance of trustworthy digital investigations.
 - AI-generated insights should remain explainable and traceable to their supporting evidence.
 - Investigators must validate findings before using them in formal reports.
 
-NEXORA does not claim that hashing or blockchain alone establishes the authenticity or legal admissibility of evidence.
+TRACE-DF does not claim that hashing or blockchain alone establishes the authenticity or legal admissibility of evidence.
 
 ## 8. Project Workflow
 
@@ -203,22 +203,21 @@ These references provide background for the project's research and design direct
 **Academic Session:** 2026–2027
 
 **Team Members**
-- Vagisha Goyal
-- Vaidika Rai
+- Vagisha Goyal (Roll No. 0827CY241071)
+- Vaidika Rai (Roll No. 0827CY241072)
 
-**Project Coordinators**
-- Dr. Vandana Kate
-- Dr. Anamika Goswami
+**Project Guide**
+- Prof. Sweta Gupta
 
 ---
 
 ## 12. Repository
 
-This repository contains the development work, documentation, and resources associated with NEXORA.
+This repository contains the development work, documentation, and resources associated with TRACE-DF.
 
-**Project:** NEXORA  
+**Project:** TRACE-DF  
 **Repository:** https://github.com/vagiiii/minor.git
 
 ---
 
-* NEXORA is an academic project under development. Its proposed architecture and capabilities may evolve as implementation, testing, and research progress.*
+* TRACE-DF is an academic project under development. Its proposed architecture and capabilities may evolve as implementation, testing, and research progress.*
