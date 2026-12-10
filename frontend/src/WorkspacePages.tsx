@@ -23,10 +23,10 @@ const initialCases: CaseItem[] = [
   { id: "TRC-2026-009", name: "Blue Meridian / Archive", category: "Artifact examination", owner: "Vaidika Rai", evidence: 6, status: "Closed" },
 ];
 const evidence = [
-  { id: "TRC-EV-0024", name: "endpoint-memory.raw", type: "Memory image", size: "2.4 GB", caseId: "TRC-2026-001", hash: "8f14e45fceea167a5a36dedd4bea2543" },
-  { id: "TRC-EV-0023", name: "browser-history.json", type: "Structured artifact", size: "842 KB", caseId: "TRC-2026-001", hash: "c9f0f895fb98ab9159f51fd0297e236d" },
-  { id: "TRC-EV-0018", name: "network-session.pcap", type: "Network capture", size: "118 MB", caseId: "TRC-2026-004", hash: "45c48cce2e2d7fbdea1afc51c7c6ad26" },
-  { id: "TRC-EV-0012", name: "system-events.csv", type: "Event log", size: "5.1 MB", caseId: "TRC-2026-007", hash: "d3d9446802a44259755d38e6d163e820" },
+  { id: "TRC-EV-0024", name: "endpoint-memory.raw", type: "Memory image", size: "2.4 GB", caseId: "TRC-2026-001", hash: "8f14e45fceea167a5a36dedd4bea25438f14e45fceea167a5a36dedd4bea2543" },
+  { id: "TRC-EV-0023", name: "browser-history.json", type: "Structured artifact", size: "842 KB", caseId: "TRC-2026-001", hash: "c9f0f895fb98ab9159f51fd0297e236dc9f0f895fb98ab9159f51fd0297e236d" },
+  { id: "TRC-EV-0018", name: "network-session.pcap", type: "Network capture", size: "118 MB", caseId: "TRC-2026-004", hash: "45c48cce2e2d7fbdea1afc51c7c6ad2645c48cce2e2d7fbdea1afc51c7c6ad26" },
+  { id: "TRC-EV-0012", name: "system-events.csv", type: "Event log", size: "5.1 MB", caseId: "TRC-2026-007", hash: "d3d9446802a44259755d38e6d163e820d3d9446802a44259755d38e6d163e820" },
 ];
 const sampleEvents = [
   { id: "EVT-041", time: "09:42:18", date: "09 Dec 2026", title: "Evidence registration recorded", source: "TRC-EV-0024 · endpoint-memory.raw", category: "Evidence" },
