@@ -84,14 +84,21 @@ function CasesPage() {
   const [category, setCategory] = useState("Digital evidence review");
   const createCaseButtonRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLFormElement>(null);
+  const focusReturnRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    if (!creating) return;
-    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    dialogRef.current?.querySelector<HTMLElement>("[autofocus]")?.focus();
-    return () => {
-      (previouslyFocused ?? createCaseButtonRef.current)?.focus();
-    };
+    if (creating) {
+      dialogRef.current?.querySelector<HTMLElement>("[autofocus]")?.focus();
+      return;
+    }
+    focusReturnRef.current?.focus();
+    focusReturnRef.current = null;
   }, [creating]);
+  const openCreateDialog = () => {
+    focusReturnRef.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : createCaseButtonRef.current;
+    setCreating(true);
+  };
   const filtered = useMemo(() => items.filter((item) =>
     (item.id + " " + item.name + " " + item.category).toLowerCase().includes(query.toLowerCase())
     && (status === "All" || item.status === status)), [items, query, status]);
@@ -104,7 +111,7 @@ function CasesPage() {
     setSelected(item); setName(""); setCreating(false);
   };
   return <>
-    <ModuleHeader number="02" title="Investigations" description="Create, organise and review case workspaces." action={<button ref={createCaseButtonRef} className="button-primary" onClick={() => setCreating(true)}><Plus size={15} /> New demo case</button>} />
+    <ModuleHeader number="02" title="Investigations" description="Create, organise and review case workspaces." action={<button ref={createCaseButtonRef} className="button-primary" onClick={openCreateDialog}><Plus size={15} /> New demo case</button>} />
     <DemoNote>Case records and changes are local to this page only. No backend case is created.</DemoNote>
     {selected ? <Panel className="case-detail-card">
       <button className="module-back" onClick={() => setSelected(null)}>← Back to investigations</button>
