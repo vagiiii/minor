@@ -494,3 +494,44 @@ h1 span { color: var(--cyan); font-weight: 500; }
   .report-paper { padding:17px; min-height:350px; }
   .case-detail-head { align-items:flex-start; flex-direction:column; }
 }
+
+
+/* Real workspace preference behaviour */
+.density-compact .module-card { padding: 12px; }
+.density-compact .module-metric { min-height: 86px; padding: 10px 11px; }
+.density-compact .module-table th { padding-top: 8px; padding-bottom: 8px; }
+.density-compact .module-table td { padding-top: 9px; padding-bottom: 9px; }
+.density-compact .evidence-row,
+.density-compact .finding-row,
+.density-compact .report-row,
+.density-compact .audit-row { padding-top: 8px; padding-bottom: 8px; }
+.motion-disabled *, .motion-disabled *::before, .motion-disabled *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+.case-row-open {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.case-row-open strong { color: #dce7ef; font-size: 10px; font-weight: 650; }
+.case-row-open small { color: #74899c; font: 8px var(--mono); }
+.case-row-open:focus-visible { outline: 2px solid var(--cyan); outline-offset: 4px; border-radius: 3px; }
+.visually-hidden-file-input {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+.file-picker:focus-within { outline: 2px solid var(--cyan); outline-offset: 3px; }
