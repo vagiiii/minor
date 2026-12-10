@@ -719,3 +719,19 @@ h1 span { color: var(--cyan); font-weight: 500; }
 @media (prefers-reduced-motion:reduce) {
   .ambient-one,.ambient-two,.investigator-banner::after { animation:none !important; }
 }
+
+/* Case directory row actions */
+.cases-directory-row { display:flex; align-items:center; gap:8px; padding:0 8px; border-top:1px solid rgba(148,174,199,.09); transition:background .22s; }
+.cases-directory-row:hover { background:linear-gradient(90deg,rgba(85,223,241,.055),rgba(85,223,241,.005)); }
+.cases-directory-open { flex:1; min-width:0; display:flex; align-items:center; gap:13px; padding:15px 0; border:0; background:transparent; color:inherit; text-align:left; cursor:pointer; }
+.cases-directory-open:focus-visible,.cases-directory-edit:focus-visible { outline:2px solid var(--cyan); outline-offset:3px; border-radius:4px; }
+.cases-directory-edit { width:32px; height:32px; flex:none; display:grid; place-items:center; border:1px solid transparent; border-radius:6px; background:transparent; color:#778da0; cursor:pointer; transition:color .2s,border-color .2s,background .2s; }
+.cases-directory-edit:hover { color:#b9eff5; border-color:rgba(85,223,241,.22); background:rgba(85,223,241,.06); }
+@media (max-width:760px) {
+  .cases-directory-open { flex-wrap:wrap; gap:9px; }
+  .cases-directory-open .cases-directory-main { flex-basis:calc(100% - 55px); }
+  .cases-directory-open .cases-directory-owner { margin-left:43px; flex:1; }
+  .cases-directory-open .cases-directory-evidence { width:55px; }
+  .cases-directory-open > .case-status-chip { margin-left:auto; }
+  .cases-directory-edit { align-self:center; }
+}
