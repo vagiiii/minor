@@ -15,17 +15,17 @@ The repository currently contains a React + TypeScript + Vite single-page applic
 
 | Area | What is present | Current limitation |
 |---|---|---|
-| App shell | Sidebar, top bar, responsive mobile navigation, lightweight URL paths and browser back/forward | No authentication guards, not-found page or Java API connection |
+| App shell | Sidebar, top bar, responsive mobile navigation, lightweight URL paths, browser back/forward and explicit not-found page | No authentication guards or Java API connection |
 | Investigator Dashboard | Assigned-case summary, review queue, work shortcuts and calculated demo metrics | Synthetic/local browser data; no live alerts, identity, tasks or server metrics |
-| Cases Log | Multi-case register, search, status filter, sorting, create case and case opening | Demo cases stored in this browser localStorage only; edit, assignment, status/close history, pagination and real permissions are not implemented |
-| Evidence Lab | Synthetic inventory, search/selection, metadata display and local file selection | No upload, processing, trusted integrity verification, custody history or parser |
+| Cases Log | Multi-case register, search, status filter, sorting, create/edit, assignment and status change with closure confirmation | Demo cases stored in this browser localStorage only; no server persistence, pagination or real permissions |
+| Global Evidence Lab | Synthetic inventory, search/selection, metadata display and local file selection | No upload, processing, trusted integrity verification, custody history or parser |
 | AI Operations | Four proposed agent-role cards | No task submission, model execution, output, polling or approval |
-| Intelligence Graph | Six sample nodes, sample edges, selectable node and inspector | No graph API, pan/zoom, filtering, search, fit-to-view or accessible relationship list |
+| Global Intelligence Graph | Six sample nodes, sample edges, selectable node and inspector | Not connected to a graph API; advanced graph navigation remains incomplete |
 | Timeline | Sample events and category filter | No range controls, timezone normalisation or real source events |
 | Findings | Static draft findings with list/detail selection | No create/edit or review decisions |
 | Reports | Sample register and static outline preview | No report generation, export or history |
 | Audit Trail | Static sample entries | Not an authoritative server audit log |
-| Case Workspaces | Dedicated routes for Overview, Evidence, Forensic Analysis, Graph, Timeline, AI, Findings, Reports, Custody and Case Audit | Case-specific sample fixtures only; backend operations are not connected |\n| Settings | App-wide motion and compact-density controls | Settings last only in React memory and are lost on refresh |
+| Case Workspaces | Dedicated routes for Overview, Evidence, Forensic Analysis, Graph, Timeline, AI, Findings, Reports, Custody and Case Audit | Case-specific sample fixtures only; backend operations are not connected |\n| Case Graph explorer | Sample graph search, type filters, zoom controls, node selection and inspector | Only a six-node fixture; no real layout engine, pan/drag, provenance API or graph persistence |\n| Evidence metadata intake | Case-specific metadata draft, optional training-file name/size, saved and expandable local draft metadata | LocalStorage only; no upload, trusted hash, secure storage or authoritative custody record |\n| Settings | App-wide motion and compact-density controls | Settings last only in React memory and are lost on refresh |
 | Help | Static guidance about prototype behaviour | No dynamic help content |
 
 ### Cross-cutting implementation
@@ -43,11 +43,11 @@ The repository currently contains a React + TypeScript + Vite single-page applic
 - Authentication route guards and a dedicated not-found route.
 - Authentication, session renewal, roles and permission enforcement.
 - Typed API client, generated DTOs, request/error handling and live service integration.
-- Persistent case CRUD, assignment, editing, closure and server-side activity.
+- Persistent server-side case CRUD, case history, activity and permission enforcement.
 - Evidence upload, progress/retry/cancel, trusted server hashing, integrity checks and chain-of-custody events.
 - Processing jobs, parser adapters, artifact explorer and provenance.
 - Agent execution, task history, structured outputs and investigator review.
-- Persistent graph data, full graph interactions and real timeline reconstruction.
+- Persistent graph data, pan/drag/fit-to-view and real timeline reconstruction.
 - Finding creation/review, report generation/export and server audit history.
 - Browser-based E2E, visual-regression, screen-reader and automated accessibility tests.
 
@@ -252,12 +252,12 @@ The investigator dashboard, multi-case register and case-scoped workspace routes
 1. **Run and inspect the application locally.** Open every sidebar item, create a temporary demo case, search/filter cases and evidence, select graph nodes, filter timeline events, inspect findings/reports and toggle settings. Test desktop and mobile widths.
 2. **Add real URL routing.** Add routes for Overview, Investigations, Evidence Lab, Intelligence Graph, Timeline, AI Operations, Findings, Reports, Audit Trail, Settings and Help. Support direct links, refresh, browser back/forward and a not-found route.
 3. **Refactor the page module.** Move each module into feature folders. Extract buttons, fields, tables, dialogs, notices, status tags, loading/empty/error states and layouts into reusable components. Add shared TypeScript domain types.
-4. **Complete case interactions.** Add edit, assignment, status change, close confirmation, sorting/pagination and clear loading/empty/error states. Keep localStorage demo writes clearly separate from the future API adapter. Keep demo writes visibly temporary until persistence exists.
-5. **Complete evidence UI.** Add accessible drag/drop, accepted type/size guidance, upload progress/success/failure/cancel/retry states, evidence source form, custody-history and artifact-detail views. Do not calculate a browser hash and label it forensic verification.
+4. **Complete case interactions.** Add pagination, bulk/advanced filtering if required, richer case activity/history and loading/empty/error states. Current create/edit/assignment/status/closure actions only change browser-local demo records.
+5. **Complete evidence UI.** The case-scoped metadata-only draft form is present. Next add a backend-ready upload adapter, accepted type/size guidance, progress/success/failure/cancel/retry states, evidence detail and custody-history views. Do not calculate a browser hash and label it forensic verification.
 
 ### Priority B — Complete module experiences
 
-6. **Intelligence Graph:** add pan/zoom, fit-to-view, node/edge filtering, search, relationship inspection and a keyboard-accessible list/table alternative.
+6. **Intelligence Graph:** sample graph search, type filters, zoom and node inspector are present. Add pan/drag, fit-to-view, edge filters, relationship list/table and real backend provenance.
 7. **Timeline:** add date/time range, source/entity filters, selected-event details, timezone display and treatment of ambiguous/conflicting timestamps.
 8. **AI Operations:** add task detail with inputs, outputs, schema, warnings, sources, status history and review controls. Keep task actions disabled until real endpoints exist.
 9. **Findings and reports:** add finding editor, rationale/source links, reviewer state/history, report composer, preview and export-state UX. Never display export success without a service response.
