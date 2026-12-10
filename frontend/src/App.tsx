@@ -91,7 +91,7 @@ function NetworkPreview({ reducedMotion }: { reducedMotion: boolean }) {
               strokeDasharray="1.5 1.2"
               initial={reducedMotion ? false : { pathLength: 0, opacity: 0 }}
               animate={{ pathLength: 1, opacity: 1 }}
-              transition={{ duration: 1.1, delay: reducedMotion ? 0 : 0.2 }}
+              transition={reducedMotion ? { duration: 0 } : { duration: 1.1, delay: 0.2 }}
             />
           );
         })}
