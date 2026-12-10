@@ -131,6 +131,8 @@ Real evidence must not be uploaded to the current demo interface. The present fr
 |---|---|
 | React application shell and command-centre overview | Implemented as prototype |
 | Multi-screen module layouts and local demo interactions | Implemented as prototype |
+| Local case/evidence search, temporary case creation, graph selection and timeline category filter | Implemented with synthetic fixtures |
+| Session-level motion/density preferences and responsive navigation | Implemented; preferences are not persisted |
 | Client-side navigation (without URL routes or deep links) | Implemented |
 | Session-level motion and density preferences | Implemented; not persisted |
 | Visual system, responsive layout, and reduced-motion behaviour | Initial implementation |
@@ -199,7 +201,7 @@ npm run typecheck
 npm run build
 ~~~
 
-Navigation currently switches views using React state; it does not yet use URL routes, browser history, or deep links. Some interactions (case creation, selected items, display preferences) exist only in React memory and are lost on refresh. The current interface is not connected to the Java backend. Do not use it to conduct a real investigation or store real evidence.
+Navigation currently switches views using React state; it does not yet use URL routes, browser history, or deep links. Case creation, selected items and display preferences exist only in React memory and are lost on refresh. Evidence file selection is local-only: file bytes are not uploaded. Evidence, graph, timeline, findings, report and audit content use synthetic fixtures. The interface is not connected to the Java backend. Do not use it to conduct a real investigation or store real evidence.
 
 ## 11. Quality and acceptance principles
 
