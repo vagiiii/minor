@@ -43,7 +43,7 @@ const agentRoles = [
   ["AGT-04", "Investigation Assistant", "Evidence-linked research support"],
 ];
 
-function CaseNotice({ children = "Case-scoped demonstration data only. Backend services are not connected." }: { children?: string }) {
+function CaseNotice({ children = "Case-scoped demonstration data only. Backend services are not connected." }: { children?: ReactNode }) {
   return <div className="module-notice"><Sparkles size={14} /><span><strong>DEMO / CASE WORKSPACE</strong> {children}</span></div>;
 }
 function EmptyCaseState({ title, detail }: { title: string; detail: string }) {
