@@ -103,9 +103,9 @@ function CasesPage() {
       <div className="module-callout"><LockKeyhole size={17} /><div><strong>Backend case services are pending.</strong><span>Persistence, permissions, assignments and audit history will be supplied by Vaidika's Spring Boot APIs.</span></div></div>
     </Panel> : <Panel>
       <div className="module-toolbar"><SearchInput value={query} onChange={setQuery} placeholder="Search case ID, name or category" /><label className="module-select"><Filter size={14} /><select value={status} onChange={(event) => setStatus(event.target.value)}><option>All</option><option>Active</option><option>Review</option><option>Processing</option><option>Closed</option></select><ChevronDown size={13} /></label><span className="module-record-count">{filtered.length} SAMPLE CASES</span></div>
-      <div className="module-table-wrap"><table className="module-table"><thead><tr><th>CASE</th><th>CATEGORY</th><th>OWNER</th><th>EVIDENCE</th><th>STATUS</th><th /></tr></thead><tbody>{filtered.map((item) => <tr key={item.id} onClick={() => setSelected(item)} tabIndex={0} onKeyDown={(event) => { if (event.key === "Enter") setSelected(item); }}><td><strong>{item.name}</strong><small>{item.id}</small></td><td>{item.category}</td><td>{item.owner}</td><td className="mono-value">{String(item.evidence).padStart(2, "0")}</td><td><Tag tone={item.status === "Active" ? "cyan" : item.status === "Review" ? "violet" : item.status === "Closed" ? "green" : "amber"}>{item.status}</Tag></td><td><ChevronRight size={15} /></td></tr>)}{!filtered.length && <tr><td colSpan={6} className="module-empty">No sample cases match your search.</td></tr>}</tbody></table></div>
+      <div className="module-table-wrap"><table className="module-table"><thead><tr><th>CASE</th><th>CATEGORY</th><th>OWNER</th><th>EVIDENCE</th><th>STATUS</th><th /></tr></thead><tbody>{filtered.map((item) => <tr key={item.id}><td><button type="button" className="case-row-open" aria-label={`Open ${item.name}, case ${item.id}`} onClick={() => setSelected(item)}><strong>{item.name}</strong><small>{item.id}</small></button></td><td>{item.category}</td><td>{item.owner}</td><td className="mono-value">{String(item.evidence).padStart(2, "0")}</td><td><Tag tone={item.status === "Active" ? "cyan" : item.status === "Review" ? "violet" : item.status === "Closed" ? "green" : "amber"}>{item.status}</Tag></td><td><ChevronRight size={15} /></td></tr>)}{!filtered.length && <tr><td colSpan={6} className="module-empty">No sample cases match your search.</td></tr>}</tbody></table></div>
     </Panel>}
-    {creating && <div className="module-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setCreating(false); }}><form className="module-modal" onSubmit={submit}><div className="module-modal-head"><div><span className="module-kicker">LOCAL INTERACTION / DEMO</span><h2>Create sample case</h2></div><button type="button" className="icon-button" onClick={() => setCreating(false)} aria-label="Close"><X size={17} /></button></div><label>Case title<input required maxLength={90} value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Operation Northstar" /></label><label>Category<select value={category} onChange={(event) => setCategory(event.target.value)}><option>Digital evidence review</option><option>Endpoint investigation</option><option>Network forensics</option><option>Account compromise</option><option>Artifact examination</option></select></label><div className="module-callout"><AlertTriangle size={16} /><div><strong>This creates a temporary demo record only.</strong><span>It is not saved to TRACE-DF's server and will disappear when the page is refreshed.</span></div></div><div className="module-modal-actions"><button type="button" className="secondary-button" onClick={() => setCreating(false)}>Cancel</button><button type="submit" className="button-primary"><Plus size={15} /> Create demo case</button></div></form></div>}
+    {creating && <div className="module-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setCreating(false); }}><form className="module-modal" role="dialog" aria-modal="true" aria-labelledby="create-demo-case-title" onSubmit={submit}><div className="module-modal-head"><div><span className="module-kicker">LOCAL INTERACTION / DEMO</span><h2 id="create-demo-case-title">Create sample case</h2></div><button type="button" className="icon-button" onClick={() => setCreating(false)} aria-label="Close"><X size={17} /></button></div><label>Case title<input required maxLength={90} value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Operation Northstar" /></label><label>Category<select value={category} onChange={(event) => setCategory(event.target.value)}><option>Digital evidence review</option><option>Endpoint investigation</option><option>Network forensics</option><option>Account compromise</option><option>Artifact examination</option></select></label><div className="module-callout"><AlertTriangle size={16} /><div><strong>This creates a temporary demo record only.</strong><span>It is not saved to TRACE-DF's server and will disappear when the page is refreshed.</span></div></div><div className="module-modal-actions"><button type="button" className="secondary-button" onClick={() => setCreating(false)}>Cancel</button><button type="submit" className="button-primary"><Plus size={15} /> Create demo case</button></div></form></div>}
   </>;
 }
 
@@ -120,7 +120,7 @@ function EvidencePage() {
     <div className="module-metrics"><Metric title="REGISTERED ITEMS" value="04" icon={Fingerprint} note="Synthetic records" /><Metric title="SAMPLE SIZE" value="2.5 GB" icon={HardDrive} note="Illustrative only" /><Metric title="INTEGRITY CHECKS" value="Not run" icon={ShieldCheck} note="No real digest verified" /></div>
     <div className="module-two-column">
       <Panel><PanelTitle eyebrow="EVIDENCE INVENTORY" title="Registered artifacts" right={<span className="module-record-count">SAMPLE / 04</span>} /><SearchInput value={query} onChange={setQuery} placeholder="Search evidence or case ID" /><div className="evidence-list">{rows.map((item) => <button key={item.id} className={"evidence-row " + (selected.id === item.id ? "evidence-row-selected" : "")} onClick={() => setSelected(item)}><div className="evidence-file-icon"><FileText size={17} /></div><div className="evidence-file-copy"><strong>{item.name}</strong><span>{item.id} · {item.type}</span><small>{item.size} · {item.caseId}</small></div><ChevronRight size={15} /></button>)}{!rows.length && <div className="module-empty">No evidence matches.</div>}</div></Panel>
-      <Panel className="evidence-detail"><PanelTitle eyebrow="ARTIFACT RECORD" title={selected.name} right={<Tag tone="cyan">Demo record</Tag>} /><dl className="detail-grid-list"><div><dt>Evidence ID</dt><dd>{selected.id}</dd></div><div><dt>Case reference</dt><dd>{selected.caseId}</dd></div><div><dt>Source</dt><dd>Synthetic training fixture</dd></div><div><dt>Type / size</dt><dd>{selected.type} · {selected.size}</dd></div><div><dt>Hash algorithm</dt><dd>SHA-256 · sample only</dd></div><div><dt>Digest placeholder</dt><dd className="hash-value">{selected.hash}</dd></div></dl><div className="module-callout"><ShieldCheck size={17} /><div><strong>Trusted integrity service is not connected.</strong><span>The real digest must be calculated and returned by the backend. This value is not a verification result.</span></div></div><div className="module-file-intake"><span className="module-kicker">UPLOAD INTERFACE PREVIEW</span><label className="file-picker"><Upload size={17} /><span>{localFile || "Choose a local sample file"}</span><input type="file" onChange={(event) => { const file = event.target.files?.[0]; if (file) setLocalFile(file.name + " · " + (file.size / 1024 / 1024).toFixed(2) + " MB"); }} /></label><small>File selection does not send data to a server.</small></div><button className="secondary-button" disabled title="Available after the backend integrity API is implemented"><Activity size={14} /> Request integrity re-check <span className="button-soon">API PENDING</span></button></Panel>
+      <Panel className="evidence-detail"><PanelTitle eyebrow="ARTIFACT RECORD" title={selected.name} right={<Tag tone="cyan">Demo record</Tag>} /><dl className="detail-grid-list"><div><dt>Evidence ID</dt><dd>{selected.id}</dd></div><div><dt>Case reference</dt><dd>{selected.caseId}</dd></div><div><dt>Source</dt><dd>Synthetic training fixture</dd></div><div><dt>Type / size</dt><dd>{selected.type} · {selected.size}</dd></div><div><dt>Hash algorithm</dt><dd>SHA-256 · sample only</dd></div><div><dt>Digest placeholder</dt><dd className="hash-value">{selected.hash}</dd></div></dl><div className="module-callout"><ShieldCheck size={17} /><div><strong>Trusted integrity service is not connected.</strong><span>The real digest must be calculated and returned by the backend. This value is not a verification result.</span></div></div><div className="module-file-intake"><span className="module-kicker">UPLOAD INTERFACE PREVIEW</span><label className="file-picker"><Upload size={17} /><span>{localFile || "Choose a local sample file"}</span><input id="local-evidence-file" className="visually-hidden-file-input" type="file" onChange={(event) => { const file = event.target.files?.[0]; if (file) setLocalFile(file.name + " · " + (file.size / 1024 / 1024).toFixed(2) + " MB"); }} /></label><small>File selection does not send data to a server.</small></div><button className="secondary-button" disabled title="Available after the backend integrity API is implemented"><Activity size={14} /> Request integrity re-check <span className="button-soon">API PENDING</span></button></Panel>
     </div>
   </>;
 }
@@ -189,13 +189,21 @@ function AuditPage() {
   </>;
 }
 
-function SettingsPage() {
-  const [motionOn, setMotionOn] = useState(true);
-  const [density, setDensity] = useState("Comfortable");
+function SettingsPage({
+  motionEnabled,
+  onMotionEnabledChange,
+  density,
+  onDensityChange,
+}: {
+  motionEnabled: boolean;
+  onMotionEnabledChange: (enabled: boolean) => void;
+  density: "Comfortable" | "Compact";
+  onDensityChange: (density: "Comfortable" | "Compact") => void;
+}) {
   return <>
     <ModuleHeader number="10" title="Workspace settings" description="Presentation preferences and accessibility options." />
-    <DemoNote>Settings here are local UI preferences. Persistent user profiles and role settings require authentication APIs.</DemoNote>
-    <Panel className="settings-module"><PanelTitle eyebrow="ACCESSIBILITY AND PRESENTATION" title="Interface preferences" /><div className="settings-row"><div><strong>Enhanced interface motion</strong><span>Use page transitions and decorative motion. System reduced-motion preference takes precedence.</span></div><button className={"toggle-switch " + (motionOn ? "toggle-on" : "")} role="switch" aria-checked={motionOn} onClick={() => setMotionOn((value) => !value)}><i /></button></div><div className="settings-row"><div><strong>Interface density</strong><span>Spacing preference for supported lists and tables.</span></div><select value={density} onChange={(event) => setDensity(event.target.value)}><option>Comfortable</option><option>Compact</option></select></div><div className="settings-row"><div><strong>Forensic data handling</strong><span>Evidence access, retention and audit policies are controlled by the backend.</span></div><Tag>Server controlled</Tag></div></Panel>
+    <DemoNote>Motion and density preferences apply across this app session. System-level reduced-motion settings always take precedence. Account-wide settings will require authentication APIs.</DemoNote>
+    <Panel className="settings-module"><PanelTitle eyebrow="ACCESSIBILITY AND PRESENTATION" title="Interface preferences" /><div className="settings-row"><div><strong>Enhanced interface motion</strong><span>Enable page transitions and decorative motion when your system allows it.</span></div><button type="button" className={"toggle-switch " + (motionEnabled ? "toggle-on" : "")} role="switch" aria-label="Enhanced interface motion" aria-checked={motionEnabled} onClick={() => onMotionEnabledChange(!motionEnabled)}><i /></button></div><div className="settings-row"><div><strong>Interface density</strong><span>Compact mode reduces spacing in module cards, metrics and tables.</span></div><select aria-label="Interface density" value={density} onChange={(event) => onDensityChange(event.target.value as "Comfortable" | "Compact")}><option>Comfortable</option><option>Compact</option></select></div><div className="settings-row"><div><strong>Forensic data handling</strong><span>Evidence access, retention and audit policies are controlled by the backend.</span></div><Tag>Server controlled</Tag></div></Panel>
   </>;
 }
 
@@ -215,8 +223,22 @@ function HelpPage() {
   </>;
 }
 
-export function WorkspacePage({ page }: { page: WorkspacePageName }) {
-  const pages: Record<WorkspacePageName, () => ReactNode> = {
+export function WorkspacePage({
+  page,
+  reducedMotion,
+  motionEnabled,
+  onMotionEnabledChange,
+  density,
+  onDensityChange,
+}: {
+  page: WorkspacePageName;
+  reducedMotion: boolean;
+  motionEnabled: boolean;
+  onMotionEnabledChange: (enabled: boolean) => void;
+  density: "Comfortable" | "Compact";
+  onDensityChange: (density: "Comfortable" | "Compact") => void;
+}) {
+  const pages: Record<Exclude<WorkspacePageName, "Settings">, () => ReactNode> = {
     Investigations: CasesPage,
     "Evidence lab": EvidencePage,
     "Intelligence graph": GraphPage,
@@ -225,9 +247,29 @@ export function WorkspacePage({ page }: { page: WorkspacePageName }) {
     Findings: FindingsPage,
     Reports: ReportsPage,
     "Audit trail": AuditPage,
-    Settings: SettingsPage,
     Help: HelpPage,
   };
-  const Page = pages[page];
-  return <motion.div className="workspace-module" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -7 }} transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}><Page /></motion.div>;
+  const content = page === "Settings"
+    ? <SettingsPage
+        motionEnabled={motionEnabled}
+        onMotionEnabledChange={onMotionEnabledChange}
+        density={density}
+        onDensityChange={onDensityChange}
+      />
+    : (() => {
+        const Page = pages[page];
+        return <Page />;
+      })();
+
+  return (
+    <motion.div
+      className="workspace-module"
+      initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={reducedMotion ? undefined : { opacity: 0, y: -7 }}
+      transition={reducedMotion ? { duration: 0 } : { duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+    >
+      {content}
+    </motion.div>
+  );
 }
