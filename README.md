@@ -129,13 +129,13 @@ Real evidence must not be uploaded to the current demo interface. The present fr
 
 | Area | Status |
 |---|---|
-| React application shell and command-centre overview | Implemented as prototype |
-| Multi-screen module layouts and local demo interactions | Implemented as prototype |
-| Local case/evidence search, temporary case creation, graph selection and timeline category filter | Implemented with synthetic fixtures |
-| Client-side navigation (without URL routes or deep links) | Implemented |
+| React application shell and dedicated investigator dashboard | Implemented as local demo prototype |
+| Multi-case register and case-scoped workspace routes | Implemented with browser-local demo records; not backend persistence |
+| Case register search/status filter/sorting and demo case creation | Implemented with localStorage demo persistence; edit/assignment/status/close workflows remain incomplete |
+| URL path navigation, direct links and browser back/forward | Implemented with lightweight History API routing; authentication guards and a not-found screen remain open |
 | Session-level motion/density preferences and responsive navigation | Implemented; preferences are not persisted |
-| Visual system, responsive layout, and reduced-motion behaviour | Initial implementation |
-| Live case-management API workflows and persistence | Planned; backend required |
+| Visual system, responsive layout, reduced-motion behaviour and enhanced page/case transitions | Initial implementation; supplied Instagram references still need review and exact motion recreation |
+| Live case-management API workflows and server persistence | Planned; Java backend required; current case records persist only in this browser |
 | Evidence upload and trusted integrity processing | Planned; backend required |
 | Forensic parsing and normalisation | Planned; tool selection required |
 | AI-agent execution | Planned; orchestration decision and backend required |
@@ -200,7 +200,7 @@ npm run typecheck
 npm run build
 ~~~
 
-Navigation currently switches views using React state; it does not yet use URL routes, browser history, or deep links. A case created in the Investigations view is temporary and is cleared when you leave that view or refresh. Selected details also reset when their view is remounted. Motion and density preferences remain in app-level React state until refresh. Evidence file selection is local-only: file bytes are not uploaded. Evidence, graph, timeline, findings, report and audit content use synthetic fixtures. The interface is not connected to the Java backend. Do not use it to conduct a real investigation or store real evidence.
+Navigation now uses lightweight URL paths and browser history for the investigator dashboard, cases log, global modules and case-specific sections. The case register can create demo cases and store them in this browser's localStorage; this is not server persistence and will not sync between investigators/devices. Case workspaces have independent route paths and display only matching demo evidence/events where fixtures exist. Motion and density preferences remain in app-level React state until refresh. Evidence file selection is local-only: file bytes are not uploaded. Evidence, graph, timeline, findings, report and audit content use synthetic fixtures. The interface is not connected to the Java backend. All metrics, cases and fixtures remain illustrative. Do not use it to conduct a real investigation or store real evidence.
 
 ## 11. Quality and acceptance principles
 
