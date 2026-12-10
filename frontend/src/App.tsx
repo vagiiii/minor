@@ -123,7 +123,10 @@ function App() {
   const [search, setSearch] = useState("");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [showAllActivity, setShowAllActivity] = useState(false);
-  const reducedMotion = useReducedMotion();
+  const [motionEnabled, setMotionEnabled] = useState(true);
+  const [density, setDensity] = useState<"Comfortable" | "Compact">("Comfortable");
+  const systemPrefersReducedMotion = useReducedMotion();
+  const reducedMotion = Boolean(systemPrefersReducedMotion) || !motionEnabled;
 
   const filteredActivity = activity.filter((item) =>
     `${item.title} ${item.detail}`.toLowerCase().includes(search.toLowerCase()),
@@ -135,7 +138,7 @@ function App() {
     : { duration: 0.28, ease: [0.22, 1, 0.36, 1] as const };
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${density === "Compact" ? "density-compact" : ""} ${!motionEnabled ? "motion-disabled" : ""}`}>
       <div className="ambient ambient-one" />
       <div className="ambient ambient-two" />
       <aside className={`sidebar ${mobileNavOpen ? "sidebar-open" : ""}`}>
@@ -182,8 +185,8 @@ function App() {
           <div className="storage-track"><span /></div>
           <div className="storage-note">Demo workspace · no evidence stored</div>
         </div>
-        <button className="nav-item bottom-nav" onClick={() => setActivePage("Settings")}><Settings2 size={17} /><span>Settings</span></button>
-        <button className="nav-item bottom-nav" onClick={() => setActivePage("Help")}><CircleHelp size={17} /><span>Help & documentation</span></button>
+        <button className={`nav-item bottom-nav ${activePage === "Settings" ? "nav-item-active" : ""}`} aria-current={activePage === "Settings" ? "page" : undefined} onClick={() => setActivePage("Settings")}><Settings2 size={17} /><span>Settings</span></button>
+        <button className={`nav-item bottom-nav ${activePage === "Help" ? "nav-item-active" : ""}`} aria-current={activePage === "Help" ? "page" : undefined} onClick={() => setActivePage("Help")}><CircleHelp size={17} /><span>Help & documentation</span></button>
         <div className="profile-row">
           <div className="profile-avatar">VG</div>
           <div className="profile-copy"><strong>Investigator</strong><span>Demo session</span></div>
@@ -339,7 +342,14 @@ function App() {
               </footer>
             </motion.div>
             ) : (
-              <WorkspacePage page={activePage as WorkspacePageName} />
+              <WorkspacePage
+                page={activePage as WorkspacePageName}
+                reducedMotion={reducedMotion}
+                motionEnabled={motionEnabled}
+                onMotionEnabledChange={setMotionEnabled}
+                density={density}
+                onDensityChange={setDensity}
+              />
             )}
           </AnimatePresence>
         </div>
