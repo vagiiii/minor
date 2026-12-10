@@ -2,15 +2,15 @@ import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import {
   Activity, AlertTriangle, BrainCircuit, CalendarClock, CheckCircle2,
   ChevronDown, ChevronRight, Clock3, FileClock, FileText, Filter,
-  Fingerprint, FolderOpen, HardDrive, Network, Plus, Search,
-  ShieldCheck, Sparkles, Upload, X, LockKeyhole
+  Fingerprint, FolderOpen, GitBranch, HardDrive, Layers3, Network, Plus,
+  ScanSearch, Search, ShieldCheck, Sparkles, Upload, UserRound, X, LockKeyhole
 } from "lucide-react";
 import { motion } from "motion/react";
 import { graphEdges, graphNodes } from "./data";
 
 export type WorkspacePageName =
   | "Investigations" | "Evidence lab" | "Intelligence graph" | "Timeline"
-  | "AI agents" | "Findings" | "Reports" | "Audit trail" | "Settings";
+  | "AI agents" | "Findings" | "Reports" | "Audit trail" | "Settings" | "Help";
 
 type CaseItem = {
   id: string; name: string; category: string; owner: string; evidence: number;
@@ -135,7 +135,7 @@ function AgentsPage() {
 }
 
 function GraphPage() {
-  const [selected, setSelected] = useState(graphNodes[0].id);
+  const [selected, setSelected] = useState<string>(graphNodes[0].id);
   const node = graphNodes.find((item) => item.id === selected) ?? graphNodes[0];
   const positions = Object.fromEntries(graphNodes.map((item) => [item.id, item]));
   return <>
