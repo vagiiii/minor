@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { motion } from "motion/react";
 import {
   Activity, ArrowLeft, ArrowUpRight, Bot, CalendarClock, Minus, Pencil, Plus, RotateCcw, Search,
@@ -85,6 +85,11 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   ), [graphFilter, graphQuery]);
   const selectedGraphNode = graphNodes.find((node) => node.id === selectedNodeId) ?? graphNodes[0];
   const visibleNodeIds = new Set(visibleGraphNodes.map((node) => node.id));
+  useEffect(() => {
+    if (visibleGraphNodes.length > 0 && !visibleNodeIds.has(selectedNodeId)) {
+      setSelectedNodeId(visibleGraphNodes[0].id);
+    }
+  }, [visibleGraphNodes, selectedNodeId]);
   if (!item) {
     return <div className="case-not-found"><span className="module-kicker">CASE NOT FOUND</span><h1>This case is unavailable.</h1><p>The case may have been removed from this browser's demo records.</p><button className="button-primary" onClick={() => onNavigate("/cases")}><ArrowLeft size={15} /> Return to cases log</button></div>;
   }
