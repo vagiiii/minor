@@ -19,6 +19,7 @@ export function CasesLog({ onNavigate, reducedMotion }: {
   const [category, setCategory] = useState("Digital evidence review");
   const [owner, setOwner] = useState("Vagisha Goyal");
   const [formStatus, setFormStatus] = useState<CaseStatus>("Active");
+  const [confirmClose, setConfirmClose] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -37,10 +38,12 @@ export function CasesLog({ onNavigate, reducedMotion }: {
 
   const openCreate = () => {
     setEditingId(null);
+    setConfirmClose(false);
     setName("");
     setCategory("Digital evidence review");
     setOwner("Vagisha Goyal");
     setFormStatus("Active");
+    setConfirmClose(false);
     setCreating(true);
   };
 
@@ -50,6 +53,7 @@ export function CasesLog({ onNavigate, reducedMotion }: {
     setCategory(record.category);
     setOwner(record.owner);
     setFormStatus(record.status);
+    setConfirmClose(false);
     setCreating(true);
   };
 
@@ -65,6 +69,11 @@ export function CasesLog({ onNavigate, reducedMotion }: {
     event.preventDefault();
     const cleanName = name.trim();
     if (!cleanName) return;
+    const currentRecord = editingId ? cases.find((item) => item.id === editingId) : undefined;
+    if (editingId && currentRecord && currentRecord.status !== "Closed" && formStatus === "Closed" && !confirmClose) {
+      setConfirmClose(true);
+      return;
+    }
     const updatedAt = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric" }).format(new Date());
     let updated: CaseRecord[];
     let savedId: string;
@@ -136,8 +145,8 @@ export function CasesLog({ onNavigate, reducedMotion }: {
         <label>Investigation category<select value={category} onChange={e=>setCategory(e.target.value)}><option>Digital evidence review</option><option>Endpoint investigation</option><option>Network forensics</option><option>Account compromise</option><option>Artifact examination</option></select></label>
         <label>Assigned investigator<select value={owner} onChange={e=>setOwner(e.target.value)}><option>Vagisha Goyal</option><option>Vaidika Rai</option></select></label>
         <label>Case status<select value={formStatus} onChange={e=>setFormStatus(e.target.value as CaseStatus)}><option>Active</option><option>Processing</option><option>Review</option><option>Closed</option></select></label>
-        <div className="module-callout"><Filter size={15}/><div><strong>{formStatus === "Closed" ? "This case will be marked closed." : "Browser-only demo record."}</strong><span>{editingId ? "Changes are saved only in this browser. Setting status to Closed closes the demo case; it does not trigger a server workflow." : "This sample case will be saved in this browser's local storage. It is not sent to a server and is not a real investigation record."}</span></div></div>
-        <div className="module-modal-actions"><button type="button" className="secondary-button" onClick={()=>setCreating(false)}>Cancel</button><button type="submit" className="button-primary"><Plus size={14}/>{editingId ? "Save changes" : "Create demo case"}</button></div>
+        <div className="module-callout"><Filter size={15}/><div><strong>{confirmClose ? "Confirm case closure." : formStatus === "Closed" ? "This case will be marked closed." : "Browser-only demo record."}</strong><span>{confirmClose ? "Closing a case is a deliberate action. Confirm to set its demo status to Closed; you can reopen it later by editing its status." : editingId ? "Changes are saved only in this browser. Status edits are demonstration behaviour and do not trigger a server workflow." : "This sample case will be saved in this browser's local storage. It is not sent to a server and is not a real investigation record."}</span></div></div>
+        <div className="module-modal-actions"><button type="button" className="secondary-button" onClick={()=>{setCreating(false);setConfirmClose(false);}}>Cancel</button>{confirmClose && <button type="button" className="secondary-button" onClick={()=>{setConfirmClose(false);setFormStatus(cases.find((item)=>item.id===editingId)?.status ?? "Active");}}>Keep open</button>}<button type="submit" className="button-primary"><Plus size={14}/>{confirmClose ? "Confirm closure" : editingId ? "Save changes" : "Create demo case"}</button></div>
       </form></div>}
     </motion.div>
   );
