@@ -8,7 +8,6 @@ import {
   ChevronRight,
   CircleHelp,
   Clock3,
-  Command,
   FileChartColumn,
   FileCheck2,
   FileClock,
@@ -207,7 +206,7 @@ function App() {
               <label className="search-box">
                 <Search size={15} />
                 <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search activity..." aria-label="Search activity" />
-                <kbd><Command size={10} /> K</kbd>
+                
               </label>
             )}
             <button className="icon-button notification-button" aria-label="Notifications unavailable in preview" title="Notifications will be available after backend integration" disabled><Bell size={17} /></button>
