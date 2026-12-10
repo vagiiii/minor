@@ -30,7 +30,7 @@ export function CasesLog({ onNavigate, reducedMotion }: {
     return cases.filter((item) =>
       (status === "All" || item.status === status) &&
       (!needle || [item.id, item.name, item.category, item.owner].some((value) => value.toLowerCase().includes(needle))),
-    ).sort((a, b) => sort === "name" ? a.name.localeCompare(b.name) : sort === "evidence" ? b.evidence - a.evidence : b.updatedAt.localeCompare(a.updatedAt));
+    ).sort((a, b) => sort === "name" ? a.name.localeCompare(b.name) : sort === "evidence" ? b.evidence - a.evidence : Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   }, [cases, query, status, sort]);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
