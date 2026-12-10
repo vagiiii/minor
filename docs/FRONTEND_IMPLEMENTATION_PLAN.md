@@ -9,15 +9,15 @@ For overall two-person sequencing, see [TEAM_ROADMAP.md](TEAM_ROADMAP.md). For e
 
 ## 1. Current frontend baseline — verified against the code
 
-The repository currently contains a React + TypeScript + Vite single-page application. It has a command-centre overview and client-side module views, but it does not yet have URL-based routing or a Java API connection.
+The repository currently contains a React + TypeScript + Vite single-page application with a dedicated investigator dashboard, cases register, lightweight URL routing and case-scoped workspace routes. The routes and demo records are client-side only; there is no Java API connection.
 
 ### Implemented prototype foundation
 
 | Area | What is present | Current limitation |
 |---|---|---|
-| App shell | Sidebar, top bar, responsive mobile navigation and overview | Navigation uses React state; no route URLs, deep links or browser history |
-| Overview | Sample metrics, activity search, sample relationship network, lifecycle and integrity panels | All values and states are static demo fixtures |
-| Investigations | Case list, local search/status filter, temporary case creation and selected-case details | No server persistence, edit, assignment, tabs or real permissions |
+| App shell | Sidebar, top bar, responsive mobile navigation, lightweight URL paths and browser back/forward | No authentication guards, not-found page or Java API connection |
+| Investigator Dashboard | Assigned-case summary, review queue, work shortcuts and calculated demo metrics | Synthetic/local browser data; no live alerts, identity, tasks or server metrics |
+| Cases Log | Multi-case register, search, status filter, sorting, create case and case opening | Demo cases stored in this browser localStorage only; edit, assignment, status/close history, pagination and real permissions are not implemented |
 | Evidence Lab | Synthetic inventory, search/selection, metadata display and local file selection | No upload, processing, trusted integrity verification, custody history or parser |
 | AI Operations | Four proposed agent-role cards | No task submission, model execution, output, polling or approval |
 | Intelligence Graph | Six sample nodes, sample edges, selectable node and inspector | No graph API, pan/zoom, filtering, search, fit-to-view or accessible relationship list |
@@ -25,7 +25,7 @@ The repository currently contains a React + TypeScript + Vite single-page applic
 | Findings | Static draft findings with list/detail selection | No create/edit or review decisions |
 | Reports | Sample register and static outline preview | No report generation, export or history |
 | Audit Trail | Static sample entries | Not an authoritative server audit log |
-| Settings | App-wide motion and compact-density controls | Settings last only in React memory and are lost on refresh |
+| Case Workspaces | Dedicated routes for Overview, Evidence, Forensic Analysis, Graph, Timeline, AI, Findings, Reports, Custody and Case Audit | Case-specific sample fixtures only; backend operations are not connected |\n| Settings | App-wide motion and compact-density controls | Settings last only in React memory and are lost on refresh |
 | Help | Static guidance about prototype behaviour | No dynamic help content |
 
 ### Cross-cutting implementation
@@ -40,7 +40,7 @@ The repository currently contains a React + TypeScript + Vite single-page applic
 
 ### Not implemented as production workflows
 
-- URL routing, deep links, browser history and route guards.
+- Authentication route guards and a dedicated not-found route.
 - Authentication, session renewal, roles and permission enforcement.
 - Typed API client, generated DTOs, request/error handling and live service integration.
 - Persistent case CRUD, assignment, editing, closure and server-side activity.
@@ -245,14 +245,14 @@ frontend/src/
 
 ## 8. Remaining frontend work — Vagisha only
 
-The module screens already exist as prototypes. Do not rebuild them from scratch. Your remaining work is to turn those prototypes into a reliable, maintainable frontend. Some integration tasks depend on agreed APIs, but frontend preparation and UI work can proceed independently.
+The investigator dashboard, multi-case register and case-scoped workspace routes are now added as client-side demo foundations. Do not treat them as a completed product. Your remaining work is to make the workflows complete, integrate the API and finish visual QA. Some integration tasks depend on agreed APIs, but frontend preparation and UI work can proceed independently.
 
 ### Priority A — Start immediately
 
 1. **Run and inspect the application locally.** Open every sidebar item, create a temporary demo case, search/filter cases and evidence, select graph nodes, filter timeline events, inspect findings/reports and toggle settings. Test desktop and mobile widths.
 2. **Add real URL routing.** Add routes for Overview, Investigations, Evidence Lab, Intelligence Graph, Timeline, AI Operations, Findings, Reports, Audit Trail, Settings and Help. Support direct links, refresh, browser back/forward and a not-found route.
 3. **Refactor the page module.** Move each module into feature folders. Extract buttons, fields, tables, dialogs, notices, status tags, loading/empty/error states and layouts into reusable components. Add shared TypeScript domain types.
-4. **Complete case interactions.** Add create/edit validation, case detail tabs, status change and close confirmation, sorting/pagination and clear empty/error states. Keep demo writes visibly temporary until persistence exists.
+4. **Complete case interactions.** Add edit, assignment, status change, close confirmation, sorting/pagination and clear loading/empty/error states. Keep localStorage demo writes clearly separate from the future API adapter. Keep demo writes visibly temporary until persistence exists.
 5. **Complete evidence UI.** Add accessible drag/drop, accepted type/size guidance, upload progress/success/failure/cancel/retry states, evidence source form, custody-history and artifact-detail views. Do not calculate a browser hash and label it forensic verification.
 
 ### Priority B — Complete module experiences
