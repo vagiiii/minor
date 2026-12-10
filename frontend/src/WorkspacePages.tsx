@@ -71,7 +71,7 @@ function PanelTitle({ eyebrow, title, right }: { eyebrow: string; title: string;
   return <div className="module-panel-head"><div><span className="module-kicker">{eyebrow}</span><h2>{title}</h2></div>{right}</div>;
 }
 function SearchInput({ value, onChange, placeholder }: { value: string; onChange: (value: string) => void; placeholder: string }) {
-  return <label className="module-search"><Search size={15} /><input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} /></label>;
+  return <label className="module-search"><Search size={15} /><input aria-label={placeholder} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} /></label>;
 }
 
 function CasesPage() {
@@ -112,6 +112,7 @@ function CasesPage() {
     const value = name.trim();
     if (!value) return;
     const item: CaseItem = { id: "DEMO-" + String(items.length + 1).padStart(3, "0"), name: value, category, owner: "Current demo user", evidence: 0, status: "Active" };
+    focusReturnRef.current = null;
     setItems((current) => [item, ...current]);
     setSelected(item); setName(""); setCreating(false);
   };
@@ -124,7 +125,7 @@ function CasesPage() {
       <div className="module-metrics"><Metric title="REGISTERED EVIDENCE" value={String(selected.evidence).padStart(2, "0")} icon={Fingerprint} note="Illustrative count" /><Metric title="CASE OWNER" value="Demo user" icon={UserRound} note="No auth service connected" /><Metric title="CASE STATE" value={selected.status} icon={FolderOpen} note="Temporary local record" /></div>
       <div className="module-callout"><LockKeyhole size={17} /><div><strong>Backend case services are pending.</strong><span>Persistence, permissions, assignments and audit history will be supplied by Vaidika's Spring Boot APIs.</span></div></div>
     </Panel> : <Panel>
-      <div className="module-toolbar"><SearchInput value={query} onChange={setQuery} placeholder="Search case ID, name or category" /><label className="module-select"><Filter size={14} /><select value={status} onChange={(event) => setStatus(event.target.value)}><option>All</option><option>Active</option><option>Review</option><option>Processing</option><option>Closed</option></select><ChevronDown size={13} /></label><span className="module-record-count">{filtered.length} SAMPLE CASES</span></div>
+      <div className="module-toolbar"><SearchInput value={query} onChange={setQuery} placeholder="Search case ID, name or category" /><label className="module-select"><Filter size={14} /><select aria-label="Filter cases by status" value={status} onChange={(event) => setStatus(event.target.value)}><option>All</option><option>Active</option><option>Review</option><option>Processing</option><option>Closed</option></select><ChevronDown size={13} /></label><span className="module-record-count">{filtered.length} SAMPLE CASES</span></div>
       <div className="module-table-wrap"><table className="module-table"><thead><tr><th>CASE</th><th>CATEGORY</th><th>OWNER</th><th>EVIDENCE</th><th>STATUS</th><th /></tr></thead><tbody>{filtered.map((item) => <tr key={item.id}><td><button type="button" className="case-row-open" aria-label={`Open ${item.name}, case ${item.id}`} onClick={() => setSelected(item)}><strong>{item.name}</strong><small>{item.id}</small></button></td><td>{item.category}</td><td>{item.owner}</td><td className="mono-value">{String(item.evidence).padStart(2, "0")}</td><td><Tag tone={item.status === "Active" ? "cyan" : item.status === "Review" ? "violet" : item.status === "Closed" ? "green" : "amber"}>{item.status}</Tag></td><td><ChevronRight size={15} /></td></tr>)}{!filtered.length && <tr><td colSpan={6} className="module-empty">No sample cases match your search.</td></tr>}</tbody></table></div>
     </Panel>}
     {creating && <div className="module-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setCreating(false); }}><form ref={dialogRef} className="module-modal" role="dialog" aria-modal="true" aria-labelledby="create-demo-case-title" onKeyDown={(event) => {
@@ -185,7 +186,7 @@ function TimelinePage() {
     <ModuleHeader number="06" title="Timeline reconstruction" description="Review chronological events alongside their source references." />
     <DemoNote>Events are fictional fixtures. No source data has been parsed and timezone normalisation is not implemented.</DemoNote>
     <div className="module-metrics"><Metric title="SAMPLE EVENTS" value="05" icon={CalendarClock} note="Static examples" /><Metric title="SOURCE TYPES" value="04" icon={Layers3} note="Case, evidence, integrity, review" /><Metric title="TIMEZONE NORMALISATION" value="Pending" icon={Clock3} note="Backend service required" /></div>
-    <Panel><div className="module-toolbar"><PanelTitle eyebrow="CHRONOLOGY / SAMPLE CASE SET" title="Event sequence" /><label className="module-select"><Filter size={14} /><select value={filter} onChange={(event) => setFilter(event.target.value)}><option>All</option><option>Case</option><option>Evidence</option><option>Integrity</option><option>Review</option></select><ChevronDown size={13} /></label></div><div className="timeline-list">{rows.map((event) => <div className="timeline-item" key={event.id}><div className="timeline-axis"><span /><i /></div><div className="timeline-date"><strong>{event.time}</strong><small>{event.date}</small></div><div className="timeline-content"><div className="timeline-content-top"><strong>{event.title}</strong><Tag tone="violet">{event.category}</Tag></div><p>{event.source}</p><small>{event.id} · Sample event</small></div></div>)}{!rows.length && <div className="module-empty">No events match the selected filter.</div>}</div></Panel>
+    <Panel><div className="module-toolbar"><PanelTitle eyebrow="CHRONOLOGY / SAMPLE CASE SET" title="Event sequence" /><label className="module-select"><Filter size={14} /><select aria-label="Filter timeline by event category" value={filter} onChange={(event) => setFilter(event.target.value)}><option>All</option><option>Case</option><option>Evidence</option><option>Integrity</option><option>Review</option></select><ChevronDown size={13} /></label></div><div className="timeline-list">{rows.map((event) => <div className="timeline-item" key={event.id}><div className="timeline-axis"><span /><i /></div><div className="timeline-date"><strong>{event.time}</strong><small>{event.date}</small></div><div className="timeline-content"><div className="timeline-content-top"><strong>{event.title}</strong><Tag tone="violet">{event.category}</Tag></div><p>{event.source}</p><small>{event.id} · Sample event</small></div></div>)}{!rows.length && <div className="module-empty">No events match the selected filter.</div>}</div></Panel>
   </>;
 }
 
