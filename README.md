@@ -161,7 +161,7 @@ All values, activity entries, graph nodes, and processing indicators shown in th
 - Implement forensic processing jobs, artifact normalisation, graph/timeline services, AI task orchestration, and report data services.
 - Own backend unit/integration tests, API documentation, and deployment configuration.
 
-Both team members share requirements, API contract decisions, integration testing, security review, and final acceptance. The detailed work breakdown is maintained in [docs/TEAM_ROADMAP.md](docs/TEAM_ROADMAP.md).
+Both team members share requirements, API contract decisions, integration testing, security review, and final acceptance. The detailed work breakdown is maintained in [docs/TEAM_ROADMAP.md](docs/TEAM_ROADMAP.md). The practical branch, pull-request and integration instructions are in [docs/TEAM_GIT_WORKFLOW.md](docs/TEAM_GIT_WORKFLOW.md).
 
 ## 9. Repository structure
 
