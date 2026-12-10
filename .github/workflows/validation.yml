@@ -3,8 +3,10 @@ name: Repository validation
 on:
   pull_request:
     branches: [main]
+  # Feature branches are validated through their pull request to avoid
+  # running the same two jobs once on push and again on pull_request.
   push:
-    branches: [main, "feature/**"]
+    branches: [main]
 
 permissions:
   contents: read
