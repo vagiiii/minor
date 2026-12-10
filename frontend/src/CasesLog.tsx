@@ -19,7 +19,10 @@ export function CasesLog({ onNavigate, reducedMotion }: {
   const [owner, setOwner] = useState("Vagisha Goyal");
 
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("create") === "1") setCreating(true);
+    if (new URLSearchParams(window.location.search).get("create") === "1") {
+      setCreating(true);
+      window.history.replaceState({}, "", "/cases");
+    }
   }, []);
 
   const filtered = useMemo(() => {
