@@ -14,7 +14,8 @@ type RouteState =
   | { kind: "dashboard" }
   | { kind: "cases" }
   | { kind: "case"; caseId: string; section: CaseSection }
-  | { kind: "module"; page: WorkspacePageName };
+  | { kind: "module"; page: WorkspacePageName }
+  | { kind: "notFound"; path: string };
 
 const globalRoutes: Record<string, WorkspacePageName> = {
   evidence: "Evidence lab",
@@ -40,13 +41,14 @@ function parseRoute(pathname: string): RouteState {
     return { kind: "case", caseId, section };
   }
   const page = globalRoutes[parts[0]];
-  return page ? { kind: "module", page } : { kind: "dashboard" };
+  return page ? { kind: "module", page } : { kind: "notFound", path: pathname };
 }
 
 function routePath(route: RouteState): string {
   if (route.kind === "dashboard") return "/dashboard";
   if (route.kind === "cases") return "/cases";
   if (route.kind === "case") return "/cases/" + encodeURIComponent(route.caseId) + "/" + route.section;
+  if (route.kind === "notFound") return route.path;
   const map: Record<WorkspacePageName, string> = {
     Investigations: "cases", "Evidence lab": "evidence", "Intelligence graph": "graph",
     Timeline: "timeline", "AI agents": "agents", Findings: "findings", Reports: "reports",
@@ -96,6 +98,7 @@ function App() {
     if (route.kind === "dashboard") return "Investigator dashboard";
     if (route.kind === "cases") return "Cases log";
     if (route.kind === "case") return "Case workspace";
+    if (route.kind === "notFound") return "Page not found";
     return route.page;
   }, [route]);
   const transition = reducedMotion ? { duration: 0 } : { duration: 0.38, ease: [0.2, 0.8, 0.2, 1] as const };
@@ -104,6 +107,7 @@ function App() {
     if (route.kind === "dashboard") return <InvestigatorDashboard onNavigate={navigate} reducedMotion={reducedMotion}/>;
     if (route.kind === "cases") return <CasesLog onNavigate={navigate} reducedMotion={reducedMotion}/>;
     if (route.kind === "case") return <CaseWorkspace caseId={route.caseId} section={route.section} onNavigate={navigate} reducedMotion={reducedMotion}/>;
+    if (route.kind === "notFound") return <div className="case-not-found"><span className="module-kicker">ROUTE NOT FOUND · 404</span><h1>This workspace route does not exist.</h1><p>The address <code>{route.path}</code> does not match a TRACE-DF module.</p><button className="button-primary" onClick={() => navigate("/dashboard")}>Return to investigator dashboard <ChevronRight size={15}/></button></div>;
     return <WorkspacePage page={route.page} reducedMotion={reducedMotion} motionEnabled={motionEnabled} onMotionEnabledChange={setMotionEnabled} density={density} onDensityChange={setDensity}/>;
   };
 
