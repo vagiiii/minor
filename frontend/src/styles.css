@@ -535,3 +535,6 @@ h1 span { color: var(--cyan); font-weight: 500; }
   border: 0 !important;
 }
 .file-picker:focus-within { outline: 2px solid var(--cyan); outline-offset: 3px; }
+
+/* Keep the file input visually hidden but keyboard-focusable through its label. */
+.file-picker .visually-hidden-file-input { display: block; }
