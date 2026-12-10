@@ -1,0 +1,64 @@
+name: Repository validation
+
+on:
+  pull_request:
+    branches: [main]
+  # Feature branches are validated through their pull request to avoid
+  # running the same two jobs once on push and again on pull_request.
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  frontend-build:
+    name: Frontend typecheck and production build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+
+      - name: Install frontend dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Type-check frontend
+        run: npm run typecheck
+
+      - name: Build production bundle
+        run: npm run build
+
+  validate-docs:
+    name: Validate repository documentation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Check required project documents
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s README.md
+          test -s docs/FRONTEND_IMPLEMENTATION_PLAN.md
+          test -s frontend/package.json
+          test -s frontend/src/App.tsx
+          test -s frontend/src/main.tsx
+          test -s frontend/src/styles.css
+
+      - name: Check for accidental conflict markers
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -RInE '^(<<<<<<< |=======|>>>>>>> )' README.md docs frontend/src .github; then
+            echo "Conflict markers found."
+            exit 1
+          fi
