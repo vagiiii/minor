@@ -337,21 +337,29 @@ Suggested processing states: QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED. Fina
 
 ## 8. Immediate next actions
 
-**Vagisha**
-1. Review the existing dashboard prototype and finalise navigation labels.
-2. Build the dedicated Cases screen and case detail workspace.
-3. Build Evidence Lab UI and chain-of-custody presentation against the agreed draft contract.
-4. Build the forensic artifact explorer.
-5. Build AI Operations and its input/output review surfaces.
-6. Build the Intelligence Graph and Timeline.
-7. Build Findings, Reports, and Audit screens.
-8. Integrate each module incrementally as Vaidika's endpoints become available.
-9. Complete accessibility, responsiveness, visual regression, and end-to-end validation.
+### Vagisha — frontend work remaining
 
-**Vaidika**
+The current React branch already has prototype views for Overview, Investigations, Evidence Lab, Intelligence Graph, Timeline, AI Operations, Findings, Reports, Audit Trail, Settings and Help. Focus next on:
+
+1. Run the frontend locally and complete desktop/mobile visual and interaction QA.
+2. Add URL routing, deep links, browser history and a not-found route.
+3. Refactor the workspace page into feature modules and reusable design-system components.
+4. Complete case forms, edit/status/close UI, validation, pagination and all loading/empty/error states.
+5. Complete evidence drag/drop, type/size guidance, upload UX states, custody-history and artifact-detail views. Keep upload/verification disabled until server endpoints exist.
+6. Complete graph pan/zoom/filter/search and keyboard-accessible relationship list; complete timeline range/timezone/source filters.
+7. Complete AI task detail/review, findings editor/history, report composer/export UX, and audit filters.
+8. Add unit/component/E2E tests and browser-based accessibility checks.
+9. Integrate one vertical slice at a time from the approved OpenAPI contract.
+
+See [FRONTEND_IMPLEMENTATION_PLAN.md](FRONTEND_IMPLEMENTATION_PLAN.md) for the frontend-only sequence and implementation notes.
+
+### Vaidika — backend work
+
 1. Confirm Java and Spring Boot versions and create the backend project.
-2. Propose the first domain model for users, cases, evidence, custody events, and processing jobs.
-3. Publish the initial OpenAPI contract for authentication, cases, and evidence.
-4. Implement and test those endpoints before expanding into parsers, agents, graph, and reports.
+2. Propose the initial domain model for users, cases, evidence, custody events and processing jobs.
+3. Publish the first OpenAPI contract for authentication, cases and evidence.
+4. Implement and test those endpoints before expanding into parsers, agents, graph and reports.
 
-**Shared first checkpoint:** both teammates sign off on the initial case and evidence API contract before the first end-to-end integration.
+### Shared first checkpoint
+
+Both teammates sign off on the initial case and evidence API contract before the first end-to-end integration.
