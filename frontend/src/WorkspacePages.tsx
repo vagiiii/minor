@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   Activity, AlertTriangle, BrainCircuit, CalendarClock, CheckCircle2,
   ChevronDown, ChevronRight, Clock3, FileClock, FileText, Filter,
@@ -82,6 +82,16 @@ function CasesPage() {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [category, setCategory] = useState("Digital evidence review");
+  const createCaseButtonRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!creating) return;
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialogRef.current?.querySelector<HTMLElement>("[autofocus]")?.focus();
+    return () => {
+      (previouslyFocused ?? createCaseButtonRef.current)?.focus();
+    };
+  }, [creating]);
   const filtered = useMemo(() => items.filter((item) =>
     (item.id + " " + item.name + " " + item.category).toLowerCase().includes(query.toLowerCase())
     && (status === "All" || item.status === status)), [items, query, status]);
@@ -94,7 +104,7 @@ function CasesPage() {
     setSelected(item); setName(""); setCreating(false);
   };
   return <>
-    <ModuleHeader number="02" title="Investigations" description="Create, organise and review case workspaces." action={<button className="button-primary" onClick={() => setCreating(true)}><Plus size={15} /> New demo case</button>} />
+    <ModuleHeader number="02" title="Investigations" description="Create, organise and review case workspaces." action={<button ref={createCaseButtonRef} className="button-primary" onClick={() => setCreating(true)}><Plus size={15} /> New demo case</button>} />
     <DemoNote>Case records and changes are local to this page only. No backend case is created.</DemoNote>
     {selected ? <Panel className="case-detail-card">
       <button className="module-back" onClick={() => setSelected(null)}>← Back to investigations</button>
@@ -105,22 +115,33 @@ function CasesPage() {
       <div className="module-toolbar"><SearchInput value={query} onChange={setQuery} placeholder="Search case ID, name or category" /><label className="module-select"><Filter size={14} /><select value={status} onChange={(event) => setStatus(event.target.value)}><option>All</option><option>Active</option><option>Review</option><option>Processing</option><option>Closed</option></select><ChevronDown size={13} /></label><span className="module-record-count">{filtered.length} SAMPLE CASES</span></div>
       <div className="module-table-wrap"><table className="module-table"><thead><tr><th>CASE</th><th>CATEGORY</th><th>OWNER</th><th>EVIDENCE</th><th>STATUS</th><th /></tr></thead><tbody>{filtered.map((item) => <tr key={item.id}><td><button type="button" className="case-row-open" aria-label={`Open ${item.name}, case ${item.id}`} onClick={() => setSelected(item)}><strong>{item.name}</strong><small>{item.id}</small></button></td><td>{item.category}</td><td>{item.owner}</td><td className="mono-value">{String(item.evidence).padStart(2, "0")}</td><td><Tag tone={item.status === "Active" ? "cyan" : item.status === "Review" ? "violet" : item.status === "Closed" ? "green" : "amber"}>{item.status}</Tag></td><td><ChevronRight size={15} /></td></tr>)}{!filtered.length && <tr><td colSpan={6} className="module-empty">No sample cases match your search.</td></tr>}</tbody></table></div>
     </Panel>}
-    {creating && <div className="module-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setCreating(false); }}><form className="module-modal" role="dialog" aria-modal="true" aria-labelledby="create-demo-case-title" onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); setCreating(false); } }} onSubmit={submit}><div className="module-modal-head"><div><span className="module-kicker">LOCAL INTERACTION / DEMO</span><h2 id="create-demo-case-title">Create sample case</h2></div><button type="button" className="icon-button" onClick={() => setCreating(false)} aria-label="Close"><X size={17} /></button></div><label>Case title<input autoFocus required maxLength={90} value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Operation Northstar" /></label><label>Category<select value={category} onChange={(event) => setCategory(event.target.value)}><option>Digital evidence review</option><option>Endpoint investigation</option><option>Network forensics</option><option>Account compromise</option><option>Artifact examination</option></select></label><div className="module-callout"><AlertTriangle size={16} /><div><strong>This creates a temporary demo record only.</strong><span>It is not saved to TRACE-DF's server and will disappear when the page is refreshed.</span></div></div><div className="module-modal-actions"><button type="button" className="secondary-button" onClick={() => setCreating(false)}>Cancel</button><button type="submit" className="button-primary"><Plus size={15} /> Create demo case</button></div></form></div>}
+    {creating && <div className="module-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setCreating(false); }}><form ref={dialogRef} className="module-modal" role="dialog" aria-modal="true" aria-labelledby="create-demo-case-title" onKeyDown={(event) => {
+      if (event.key === "Escape") { event.preventDefault(); setCreating(false); return; }
+      if (event.key === "Tab") {
+        const focusable = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? []);
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      }
+    }} onSubmit={submit}><div className="module-modal-head"><div><span className="module-kicker">LOCAL INTERACTION / DEMO</span><h2 id="create-demo-case-title">Create sample case</h2></div><button type="button" className="icon-button" onClick={() => setCreating(false)} aria-label="Close"><X size={17} /></button></div><label>Case title<input autoFocus required maxLength={90} value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Operation Northstar" /></label><label>Category<select value={category} onChange={(event) => setCategory(event.target.value)}><option>Digital evidence review</option><option>Endpoint investigation</option><option>Network forensics</option><option>Account compromise</option><option>Artifact examination</option></select></label><div className="module-callout"><AlertTriangle size={16} /><div><strong>This creates a temporary demo record only.</strong><span>It is not saved to TRACE-DF's server and will disappear when the page is refreshed.</span></div></div><div className="module-modal-actions"><button type="button" className="secondary-button" onClick={() => setCreating(false)}>Cancel</button><button type="submit" className="button-primary"><Plus size={15} /> Create demo case</button></div></form></div>}
   </>;
 }
 
 function EvidencePage() {
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState(evidence[0]);
+  const [selectedId, setSelectedId] = useState(evidence[0].id);
   const [localFile, setLocalFile] = useState("");
   const rows = evidence.filter((item) => (item.name + " " + item.id + " " + item.caseId).toLowerCase().includes(query.toLowerCase()));
+  const selected = rows.find((item) => item.id === selectedId) ?? rows[0] ?? null;
   return <>
     <ModuleHeader number="03" title="Evidence laboratory" description="Inspect registered artifacts, provenance and integrity metadata." />
     <DemoNote>File selection is local only. These records and digest strings are synthetic placeholders; nothing is uploaded, hashed or verified.</DemoNote>
     <div className="module-metrics"><Metric title="REGISTERED ITEMS" value="04" icon={Fingerprint} note="Synthetic records" /><Metric title="SAMPLE SIZE" value="2.5 GB" icon={HardDrive} note="Illustrative only" /><Metric title="INTEGRITY CHECKS" value="Not run" icon={ShieldCheck} note="No real digest verified" /></div>
     <div className="module-two-column">
-      <Panel><PanelTitle eyebrow="EVIDENCE INVENTORY" title="Registered artifacts" right={<span className="module-record-count">SAMPLE / 04</span>} /><SearchInput value={query} onChange={setQuery} placeholder="Search evidence or case ID" /><div className="evidence-list">{rows.map((item) => <button key={item.id} className={"evidence-row " + (selected.id === item.id ? "evidence-row-selected" : "")} onClick={() => setSelected(item)}><div className="evidence-file-icon"><FileText size={17} /></div><div className="evidence-file-copy"><strong>{item.name}</strong><span>{item.id} · {item.type}</span><small>{item.size} · {item.caseId}</small></div><ChevronRight size={15} /></button>)}{!rows.length && <div className="module-empty">No evidence matches.</div>}</div></Panel>
-      <Panel className="evidence-detail"><PanelTitle eyebrow="ARTIFACT RECORD" title={selected.name} right={<Tag tone="cyan">Demo record</Tag>} /><dl className="detail-grid-list"><div><dt>Evidence ID</dt><dd>{selected.id}</dd></div><div><dt>Case reference</dt><dd>{selected.caseId}</dd></div><div><dt>Source</dt><dd>Synthetic training fixture</dd></div><div><dt>Type / size</dt><dd>{selected.type} · {selected.size}</dd></div><div><dt>Hash algorithm</dt><dd>SHA-256 · sample only</dd></div><div><dt>Digest placeholder</dt><dd className="hash-value">{selected.hash}</dd></div></dl><div className="module-callout"><ShieldCheck size={17} /><div><strong>Trusted integrity service is not connected.</strong><span>The real digest must be calculated and returned by the backend. This value is not a verification result.</span></div></div><div className="module-file-intake"><span className="module-kicker">UPLOAD INTERFACE PREVIEW</span><label className="file-picker"><Upload size={17} /><span>{localFile || "Choose a local sample file"}</span><input id="local-evidence-file" className="visually-hidden-file-input" type="file" onChange={(event) => { const file = event.target.files?.[0]; if (file) setLocalFile(file.name + " · " + (file.size / 1024 / 1024).toFixed(2) + " MB"); }} /></label><small>File selection does not send data to a server.</small></div><button className="secondary-button" disabled title="Available after the backend integrity API is implemented"><Activity size={14} /> Request integrity re-check <span className="button-soon">API PENDING</span></button></Panel>
+      <Panel><PanelTitle eyebrow="EVIDENCE INVENTORY" title="Registered artifacts" right={<span className="module-record-count">SAMPLE / 04</span>} /><SearchInput value={query} onChange={setQuery} placeholder="Search evidence or case ID" /><div className="evidence-list">{rows.map((item) => <button key={item.id} className={"evidence-row " + (selected?.id === item.id ? "evidence-row-selected" : "")} onClick={() => setSelectedId(item.id)}><div className="evidence-file-icon"><FileText size={17} /></div><div className="evidence-file-copy"><strong>{item.name}</strong><span>{item.id} · {item.type}</span><small>{item.size} · {item.caseId}</small></div><ChevronRight size={15} /></button>)}{!rows.length && <div className="module-empty">No evidence matches.</div>}</div></Panel>
+      <Panel className="evidence-detail">{selected ? <><PanelTitle eyebrow="ARTIFACT RECORD" title={selected.name} right={<Tag tone="cyan">Demo record</Tag>} /><dl className="detail-grid-list"><div><dt>Evidence ID</dt><dd>{selected.id}</dd></div><div><dt>Case reference</dt><dd>{selected.caseId}</dd></div><div><dt>Source</dt><dd>Synthetic training fixture</dd></div><div><dt>Type / size</dt><dd>{selected.type} · {selected.size}</dd></div><div><dt>Hash algorithm</dt><dd>SHA-256 · sample only</dd></div><div><dt>Digest placeholder</dt><dd className="hash-value">{selected.hash}</dd></div></dl><div className="module-callout"><ShieldCheck size={17} /><div><strong>Trusted integrity service is not connected.</strong><span>The real digest must be calculated and returned by the backend. This value is not a verification result.</span></div></div><div className="module-file-intake"><span className="module-kicker">UPLOAD INTERFACE PREVIEW</span><label className="file-picker" htmlFor="local-evidence-file"><Upload size={17} /><span>{localFile || "Choose a local sample file"}</span><input id="local-evidence-file" className="visually-hidden-file-input" type="file" onChange={(event) => { const file = event.target.files?.[0]; if (file) setLocalFile(file.name + " · " + (file.size / 1024 / 1024).toFixed(2) + " MB"); }} /></label><small>File selection does not send data to a server.</small></div><button className="secondary-button" disabled title="Available after the backend integrity API is implemented"><Activity size={14} /> Request integrity re-check <span className="button-soon">API PENDING</span></button></> : <div className="module-empty evidence-no-selection">No sample evidence matches the search. Clear the search to select an item.</div>}</Panel>
     </div>
   </>;
 }
