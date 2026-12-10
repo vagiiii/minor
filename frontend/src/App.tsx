@@ -290,7 +290,7 @@ function App() {
                   </div>
                   <div className="activity-list">
                     {displayedActivity.length > 0 ? displayedActivity.map((item, index) => (
-                      <motion.div className="activity-item" key={item.id} initial={reducedMotion ? false : { opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: reducedMotion ? 0 : index * 0.07 }}>
+                      <motion.div className="activity-item" key={item.id} initial={reducedMotion ? false : { opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} transition={reducedMotion ? { duration: 0 } : { delay: index * 0.07 }}>
                         <div className={`activity-icon activity-icon-${item.status}`}>{item.status === "verified" ? <ShieldCheck size={16} /> : item.status === "processing" ? <Activity size={16} /> : <Clock3 size={16} />}</div>
                         <div className="activity-copy"><strong>{item.title}</strong><span>{item.detail}</span><StatusPill status={item.status} /></div>
                         <time>{item.time}</time>
