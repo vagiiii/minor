@@ -10,6 +10,8 @@ import {
   Clock3,
   Command,
   FileChartColumn,
+  FileCheck2,
+  FileClock,
   FolderSearch,
   Grid2X2,
   Hexagon,
@@ -28,6 +30,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { activity, graphEdges, graphNodes, navigation } from "./data";
+import { WorkspacePage, type WorkspacePageName } from "./WorkspacePages";
 
 const iconMap = {
   grid: Grid2X2,
@@ -37,6 +40,9 @@ const iconMap = {
   "clock-3": Clock3,
   workflow: Workflow,
   "file-chart-column": FileChartColumn,
+  "file-check": FileCheck2,
+  "file-clock": FileClock,
+  "settings-2": Settings2,
 } as const;
 
 type Status = "verified" | "processing" | "review";
@@ -208,6 +214,7 @@ function App() {
 
         <div className="page-content">
           <AnimatePresence mode="wait">
+            {activePage === "Overview" ? (
             <motion.div
               key={activePage}
               initial={reducedMotion ? false : { opacity: 0, y: 10, filter: "blur(5px)" }}
@@ -332,6 +339,9 @@ function App() {
                 <span>DESIGNED FOR INVESTIGATOR OVERSIGHT</span>
               </footer>
             </motion.div>
+            ) : (
+              <WorkspacePage page={activePage as WorkspacePageName} />
+            )}
           </AnimatePresence>
         </div>
       </main>

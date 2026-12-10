@@ -21,6 +21,9 @@ export const navigation: NavigationItem[] = [
   { label: "Timeline", icon: "clock-3" },
   { label: "AI agents", icon: "workflow" },
   { label: "Reports", icon: "file-chart-column" },
+  { label: "Findings", icon: "file-check" },
+  { label: "Audit trail", icon: "file-clock" },
+  { label: "Settings", icon: "settings-2" },
 ];
 
 export const activity: ActivityItem[] = [
