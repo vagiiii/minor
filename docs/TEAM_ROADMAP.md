@@ -314,9 +314,13 @@ Suggested processing states: QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED. Fina
 
 ## 6. Branching and review workflow
 
+For the exact clone, branch, push, pull-request, update and conflict-resolution commands, follow [TEAM_GIT_WORKFLOW.md](TEAM_GIT_WORKFLOW.md). The current frontend foundation PR remains separate from `main`; Vaidika should create her Java backend branch independently from `main` and keep backend code under `backend/`.
+
 - main stays the stable integration branch.
-- Vagisha works on feature/frontend-* branches.
-- Vaidika works on feature/backend-* branches.
+- Vagisha continues on `feature/trace-df-frontend-foundation` while PR #1 is under review; later frontend slices can use `feature/frontend-*` branches.
+- Vaidika uses `feature/backend-*` branches and owns the `backend/` directory.
+- Keep PRs focused and target `main`; merge frontend and backend independently when the changes do not depend on unmerged shared files.
+- Coordinate edits to shared API/docs/workflow files to avoid simultaneous conflicting changes.
 - Each feature is submitted as a pull request with tests and screenshots/logs where appropriate.
 - Merge only after relevant checks pass and the other teammate has reviewed the API/UI impact.
 - Do not push unfinished work directly to main.
