@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { motion } from "motion/react";
-import { ArrowUpRight, ChevronDown, ChevronRight, Filter, FolderKanban, Plus, Search } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronRight, Filter, FolderKanban, Pencil, Plus, Search, X } from "lucide-react";
 import { loadCases, nextDemoCaseId, saveCases, type CaseRecord, type CaseStatus } from "./caseStore";
 
 const statusOptions: Array<"All" | CaseStatus> = ["All", "Active", "Processing", "Review", "Closed"];
@@ -14,16 +14,44 @@ export function CasesLog({ onNavigate, reducedMotion }: {
   const [status, setStatus] = useState<"All" | CaseStatus>("All");
   const [sort, setSort] = useState<"updated" | "name" | "evidence">("updated");
   const [creating, setCreating] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [category, setCategory] = useState("Digital evidence review");
   const [owner, setOwner] = useState("Vagisha Goyal");
+  const [formStatus, setFormStatus] = useState<CaseStatus>("Active");
 
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("create") === "1") {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("create") === "1") {
       setCreating(true);
+      window.history.replaceState({}, "", "/cases");
+      return;
+    }
+    const editId = params.get("edit");
+    if (editId) {
+      const record = loadCases().find((item) => item.id === editId);
+      if (record) openEdit(record);
       window.history.replaceState({}, "", "/cases");
     }
   }, []);
+
+  const openCreate = () => {
+    setEditingId(null);
+    setName("");
+    setCategory("Digital evidence review");
+    setOwner("Vagisha Goyal");
+    setFormStatus("Active");
+    setCreating(true);
+  };
+
+  const openEdit = (record: CaseRecord) => {
+    setEditingId(record.id);
+    setName(record.name);
+    setCategory(record.category);
+    setOwner(record.owner);
+    setFormStatus(record.status);
+    setCreating(true);
+  };
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -37,16 +65,25 @@ export function CasesLog({ onNavigate, reducedMotion }: {
     event.preventDefault();
     const cleanName = name.trim();
     if (!cleanName) return;
-    const next: CaseRecord = {
-      id: nextDemoCaseId(cases), name: cleanName, category, owner,
-      evidence: 0, status: "Active", updatedAt: new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric" }).format(new Date()),
-    };
-    const updated = [next, ...cases];
+    const updatedAt = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric" }).format(new Date());
+    let updated: CaseRecord[];
+    let savedId: string;
+    if (editingId) {
+      savedId = editingId;
+      updated = cases.map((item) => item.id === editingId
+        ? { ...item, name: cleanName, category, owner, status: formStatus, updatedAt }
+        : item);
+    } else {
+      savedId = nextDemoCaseId(cases);
+      const next: CaseRecord = { id: savedId, name: cleanName, category, owner, evidence: 0, status: formStatus, updatedAt };
+      updated = [next, ...cases];
+    }
     setCases(updated);
     saveCases(updated);
     setCreating(false);
+    setEditingId(null);
     setName("");
-    onNavigate("/cases/" + encodeURIComponent(next.id) + "/overview");
+    onNavigate("/cases/" + encodeURIComponent(savedId) + "/overview");
   };
 
   const statusClass = (value: CaseStatus) => "case-status-chip case-status-" + value.toLowerCase();
@@ -55,7 +92,7 @@ export function CasesLog({ onNavigate, reducedMotion }: {
     <motion.div className="cases-log-page" initial={reducedMotion ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={reducedMotion ? { duration: 0 } : { duration: .42, ease: [0.2, .8, .2, 1] }}>
       <header className="page-heading">
         <div><div className="eyebrow"><span className="eyebrow-line" /> INVESTIGATION REGISTER <span className="eyebrow-index">/ 002</span></div><h1>Cases <span>log.</span></h1><p className="page-subtitle">Every investigation, one controlled register. Open a case to enter its own workspace.</p></div>
-        <div className="heading-actions"><span className="sync-label"><span className="sync-dot" /> LOCAL DEMO DATA</span><button className="button-primary" onClick={() => setCreating(true)}><Plus size={16} /> New case <span className="button-shortcut">↗</span></button></div>
+        <div className="heading-actions"><span className="sync-label"><span className="sync-dot" /> LOCAL DEMO DATA</span><button className="button-primary" onClick={openCreate}><Plus size={16} /> New case <span className="button-shortcut">↗</span></button></div>
       </header>
 
       <div className="investigator-banner cases-log-banner"><div className="investigator-banner-mark"><FolderKanban size={18} /></div><div><strong>Multi-case register</strong><span>Cases are stored in this browser for demonstration only. This is not shared or server-backed storage.</span></div><span className="investigator-banner-code">REGISTER / ALL</span></div>
@@ -76,14 +113,17 @@ export function CasesLog({ onNavigate, reducedMotion }: {
         </div>
         <div className="cases-card-list">
           {filtered.map((item,index)=>(
-            <motion.button key={item.id} className="cases-directory-row" onClick={()=>onNavigate("/cases/"+encodeURIComponent(item.id)+"/overview")} initial={reducedMotion?false:{opacity:0,y:10}} animate={{opacity:1,y:0}} transition={{delay:reducedMotion?0:index*.035}}>
-              <span className="cases-directory-symbol"><FolderKanban size={17}/></span>
-              <span className="cases-directory-main"><strong>{item.name}</strong><small>{item.id} <i/> {item.category}</small></span>
-              <span className="cases-directory-owner"><small>INVESTIGATOR</small><strong>{item.owner}</strong></span>
-              <span className="cases-directory-evidence"><strong>{String(item.evidence).padStart(2,"0")}</strong><small>EVIDENCE</small></span>
-              <span className={statusClass(item.status)}>{item.status}</span>
-              <ChevronRight size={16}/>
-            </motion.button>
+            <motion.article key={item.id} className="cases-directory-row" initial={reducedMotion?false:{opacity:0,y:10}} animate={{opacity:1,y:0}} transition={{delay:reducedMotion?0:index*.035}}>
+              <button className="cases-directory-open" onClick={()=>onNavigate("/cases/"+encodeURIComponent(item.id)+"/overview")} aria-label={`Open ${item.name}, case ${item.id}`}>
+                <span className="cases-directory-symbol"><FolderKanban size={17}/></span>
+                <span className="cases-directory-main"><strong>{item.name}</strong><small>{item.id} <i/> {item.category}</small></span>
+                <span className="cases-directory-owner"><small>INVESTIGATOR</small><strong>{item.owner}</strong></span>
+                <span className="cases-directory-evidence"><strong>{String(item.evidence).padStart(2,"0")}</strong><small>EVIDENCE</small></span>
+                <span className={statusClass(item.status)}>{item.status}</span>
+                <ChevronRight size={16}/>
+              </button>
+              <button className="cases-directory-edit" onClick={()=>openEdit(item)} aria-label={`Edit ${item.name}`} title="Edit case"><Pencil size={14}/></button>
+            </motion.article>
           ))}
           {!filtered.length && <div className="cases-directory-empty"><FolderKanban size={22}/><strong>No cases found</strong><span>Try another search or remove the status filter.</span><button className="secondary-button" onClick={()=>{setQuery("");setStatus("All");}}>Clear filters</button></div>}
         </div>
@@ -91,12 +131,13 @@ export function CasesLog({ onNavigate, reducedMotion }: {
       </section>
 
       {creating && <div className="module-modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setCreating(false);}}><form className="module-modal" role="dialog" aria-modal="true" aria-labelledby="new-case-title" onSubmit={submit}>
-        <div className="module-modal-head"><div><span className="module-kicker">NEW INVESTIGATION / LOCAL DEMO</span><h2 id="new-case-title">Create a case</h2></div><button type="button" className="icon-button" onClick={()=>setCreating(false)} aria-label="Close">×</button></div>
+        <div className="module-modal-head"><div><span className="module-kicker">{editingId ? "CASE DETAILS / LOCAL DEMO" : "NEW INVESTIGATION / LOCAL DEMO"}</span><h2 id="new-case-title">{editingId ? "Edit case" : "Create a case"}</h2></div><button type="button" className="icon-button" onClick={()=>setCreating(false)} aria-label="Close"><X size={17}/></button></div>
         <label>Case title<input autoFocus required maxLength={100} value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Operation Northstar"/></label>
         <label>Investigation category<select value={category} onChange={e=>setCategory(e.target.value)}><option>Digital evidence review</option><option>Endpoint investigation</option><option>Network forensics</option><option>Account compromise</option><option>Artifact examination</option></select></label>
         <label>Assigned investigator<select value={owner} onChange={e=>setOwner(e.target.value)}><option>Vagisha Goyal</option><option>Vaidika Rai</option></select></label>
-        <div className="module-callout"><Filter size={15}/><div><strong>Browser-only demo record.</strong><span>This sample case will be saved in this browser's local storage. It is not sent to a server and is not a real investigation record.</span></div></div>
-        <div className="module-modal-actions"><button type="button" className="secondary-button" onClick={()=>setCreating(false)}>Cancel</button><button type="submit" className="button-primary"><Plus size={14}/> Create demo case</button></div>
+        <label>Case status<select value={formStatus} onChange={e=>setFormStatus(e.target.value as CaseStatus)}><option>Active</option><option>Processing</option><option>Review</option><option>Closed</option></select></label>
+        <div className="module-callout"><Filter size={15}/><div><strong>{formStatus === "Closed" ? "This case will be marked closed." : "Browser-only demo record."}</strong><span>{editingId ? "Changes are saved only in this browser. Setting status to Closed closes the demo case; it does not trigger a server workflow." : "This sample case will be saved in this browser's local storage. It is not sent to a server and is not a real investigation record."}</span></div></div>
+        <div className="module-modal-actions"><button type="button" className="secondary-button" onClick={()=>setCreating(false)}>Cancel</button><button type="submit" className="button-primary"><Plus size={14}/>{editingId ? "Save changes" : "Create demo case"}</button></div>
       </form></div>}
     </motion.div>
   );
