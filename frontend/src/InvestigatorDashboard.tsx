@@ -1,0 +1,99 @@
+import { useMemo, useState } from "react";
+import { motion } from "motion/react";
+import {
+  Activity, ArrowUpRight, BellRing, CheckCircle2, Clock3, FolderKanban,
+  Plus, ShieldAlert, Sparkles, Workflow
+} from "lucide-react";
+import { loadCases, type CaseRecord } from "./caseStore";
+
+const reveal = {
+  hidden: { opacity: 0, y: 18, filter: "blur(7px)" },
+  visible: { opacity: 1, y: 0, filter: "blur(0px)" },
+};
+
+export function InvestigatorDashboard({ onNavigate, reducedMotion }: {
+  onNavigate: (path: string) => void;
+  reducedMotion: boolean;
+}) {
+  const [cases] = useState<CaseRecord[]>(loadCases);
+  const active = useMemo(() => cases.filter((item) => item.status === "Active" || item.status === "Processing"), [cases]);
+  const review = cases.filter((item) => item.status === "Review").length;
+  const assigned = cases.filter((item) => item.owner === "Vagisha Goyal" && item.status !== "Closed");
+  const evidenceTotal = cases.reduce((total, item) => total + item.evidence, 0);
+  const variants = reducedMotion ? undefined : {
+    hidden: {},
+    visible: { transition: { staggerChildren: 0.075, delayChildren: 0.04 } },
+  };
+
+  return (
+    <motion.div className="investigator-dashboard" initial={reducedMotion ? false : "hidden"} animate="visible" variants={variants}>
+      <motion.header className="page-heading dashboard-heading" variants={reducedMotion ? undefined : reveal}>
+        <div>
+          <div className="eyebrow"><span className="eyebrow-line" /> INVESTIGATOR CONSOLE <span className="eyebrow-index">/ 001</span></div>
+          <h1>Good evening, <span>Investigator.</span></h1>
+          <p className="page-subtitle">Your investigation workspace, case activity and review queue.</p>
+        </div>
+        <div className="heading-actions">
+          <span className="sync-label"><span className="sync-dot" /> LOCAL DEMO DATA</span>
+          <button className="button-primary" onClick={() => onNavigate("/cases?create=1")}><Plus size={16} /> Create case <span className="button-shortcut">↗</span></button>
+        </div>
+      </motion.header>
+
+      <motion.div className="investigator-banner" variants={reducedMotion ? undefined : reveal}>
+        <div className="investigator-banner-mark"><Sparkles size={18} /></div>
+        <div><strong>Investigator workspace</strong><span>Start from your assigned cases, review queue or the complete cases register. All displayed records are synthetic demo data.</span></div>
+        <span className="investigator-banner-code">TRACE-DF / 0.2</span>
+      </motion.div>
+
+      <motion.section className="investigator-metrics" aria-label="Investigator metrics" variants={reducedMotion ? undefined : reveal}>
+        <article className="investigator-metric metric-cyan"><div><span>MY OPEN CASES</span><FolderKanban size={16} /></div><strong>{String(assigned.length).padStart(2, "0")}</strong><small>Assigned to Vagisha Goyal</small></article>
+        <article className="investigator-metric"><div><span>ACTIVE / PROCESSING</span><Activity size={16} /></div><strong>{String(active.length).padStart(2, "0")}</strong><small>Across the demo workspace</small></article>
+        <article className="investigator-metric metric-amber"><div><span>AWAITING REVIEW</span><ShieldAlert size={16} /></div><strong>{String(review).padStart(2, "0")}</strong><small>Cases marked for review</small></article>
+        <article className="investigator-metric"><div><span>REGISTERED EVIDENCE</span><CheckCircle2 size={16} /></div><strong>{String(evidenceTotal).padStart(2, "0")}</strong><small>Fixture counts · not verified</small></article>
+      </motion.section>
+
+      <section className="investigator-dashboard-grid">
+        <motion.article className="panel investigator-cases-panel" variants={reducedMotion ? undefined : reveal}>
+          <div className="panel-header">
+            <div><div className="panel-kicker">ASSIGNED WORK <span>01.01</span></div><h2>My investigations</h2></div>
+            <button className="panel-action" onClick={() => onNavigate("/cases")}>Open cases log <ArrowUpRight size={14} /></button>
+          </div>
+          <div className="investigator-case-list">
+            {assigned.length ? assigned.map((item, index) => (
+              <motion.button key={item.id} className="investigator-case-row" onClick={() => onNavigate("/cases/" + encodeURIComponent(item.id) + "/overview")} initial={reducedMotion ? false : { opacity: 0, x: 14 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: reducedMotion ? 0 : index * 0.07 }}>
+                <span className="investigator-case-index">0{index + 1}</span>
+                <span className="investigator-case-main"><strong>{item.name}</strong><small>{item.id} · {item.category}</small></span>
+                <span className={"case-status-chip case-status-" + item.status.toLowerCase()}>{item.status}</span>
+                <ArrowUpRight size={15} />
+              </motion.button>
+            )) : <div className="investigator-empty">No cases are assigned to this investigator yet.</div>}
+          </div>
+          <button className="investigator-panel-footer" onClick={() => onNavigate("/cases")}>View all {cases.length} cases <ArrowUpRight size={14} /></button>
+        </motion.article>
+
+        <motion.article className="panel investigator-queue-panel" variants={reducedMotion ? undefined : reveal}>
+          <div className="panel-header"><div><div className="panel-kicker">REVIEW QUEUE <span>01.02</span></div><h2>Needs attention</h2></div><BellRing size={17} className="dashboard-muted-icon" /></div>
+          {cases.filter((item) => item.status === "Review" || item.status === "Processing").map((item) => (
+            <button className="review-queue-row" key={item.id} onClick={() => onNavigate("/cases/" + encodeURIComponent(item.id) + "/overview")}>
+              <span className="review-queue-icon"><Clock3 size={15} /></span><span><strong>{item.name}</strong><small>{item.id} · {item.status === "Review" ? "Investigator review" : "Processing status"}</small></span><ArrowUpRight size={14} />
+            </button>
+          ))}
+          <div className="queue-note">No live alerts are connected. Queue items are derived from sample case statuses.</div>
+        </motion.article>
+
+        <motion.article className="panel investigator-shortcuts-panel" variants={reducedMotion ? undefined : reveal}>
+          <div className="panel-header"><div><div className="panel-kicker">WORKSPACE ACCESS <span>01.03</span></div><h2>Jump back into work</h2></div><Workflow size={17} className="dashboard-muted-icon" /></div>
+          <div className="investigator-shortcuts">
+            <button onClick={() => onNavigate("/cases")}><FolderKanban size={17} /><span><strong>Cases log</strong><small>Browse and open investigations</small></span><ArrowUpRight size={14} /></button>
+            <button onClick={() => onNavigate("/evidence")}><CheckCircle2 size={17} /><span><strong>Evidence register</strong><small>Cross-case evidence inventory</small></span><ArrowUpRight size={14} /></button>
+            <button onClick={() => onNavigate("/audit")}><Clock3 size={17} /><span><strong>Activity & audit</strong><small>Review demo activity records</small></span><ArrowUpRight size={14} /></button>
+          </div>
+        </motion.article>
+      </section>
+      <motion.footer className="page-footer" variants={reducedMotion ? undefined : reveal}>
+        <div><span className="footer-mark">T</span><span>TRACE-DF <small>INVESTIGATION INTELLIGENCE</small></span></div>
+        <span>INVESTIGATOR CONSOLE <b>0.2.0</b></span><span>ALL VALUES ARE ILLUSTRATIVE</span>
+      </motion.footer>
+    </motion.div>
+  );
+}
