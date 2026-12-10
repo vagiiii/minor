@@ -771,3 +771,22 @@ h1 span { color: var(--cyan); font-weight: 500; }
 @media (prefers-reduced-motion:reduce) {
   .case-graph-viewport { transition:none; }
 }
+
+/* Case evidence intake draft form */
+.case-evidence-actions { display:flex; align-items:center; gap:10px; }
+.evidence-draft-modal { max-height:min(90vh,820px); overflow-y:auto; }
+.evidence-draft-warning { display:flex; align-items:flex-start; gap:9px; padding:11px; border:1px solid rgba(231,189,129,.22); border-radius:7px; background:rgba(231,189,129,.055); color:#d9b77f; font-size:8px; line-height:1.55; }
+.evidence-draft-warning svg { flex:none; margin-top:1px; }
+.evidence-draft-warning strong { color:#f0d4a5; }
+.evidence-draft-modal > label { min-width:0; }
+.evidence-draft-modal input[type="file"] { padding:8px; font-size:9px; }
+.evidence-file-note { color:#7d91a3; font-size:8px; line-height:1.45; }
+.evidence-draft-fields { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.evidence-draft-fields > label { display:grid; gap:7px; min-width:0; color:#98acbd; font-size:9px; }
+.evidence-draft-modal textarea { width:100%; resize:vertical; padding:10px; border:1px solid var(--border-strong); border-radius:6px; background:#0a111b; color:#e9f0f7; font:10px var(--sans); }
+.evidence-draft-modal textarea:focus-visible,.evidence-draft-modal input:focus-visible,.evidence-draft-modal select:focus-visible { outline:2px solid var(--cyan); outline-offset:2px; }
+.case-evidence-row .module-tag { white-space:normal; }
+@media (max-width:620px) {
+  .case-evidence-actions { align-items:flex-end; flex-direction:column; }
+  .evidence-draft-fields { grid-template-columns:1fr; }
+}
