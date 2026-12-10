@@ -83,6 +83,7 @@ function CasesPage() {
   const [name, setName] = useState("");
   const [category, setCategory] = useState("Digital evidence review");
   const createCaseButtonRef = useRef<HTMLButtonElement>(null);
+  const selectedCaseHeadingRef = useRef<HTMLHeadingElement>(null);
   const dialogRef = useRef<HTMLFormElement>(null);
   const focusReturnRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -90,7 +91,11 @@ function CasesPage() {
       dialogRef.current?.querySelector<HTMLElement>("[autofocus]")?.focus();
       return;
     }
-    focusReturnRef.current?.focus();
+    if (focusReturnRef.current?.isConnected) {
+      focusReturnRef.current.focus();
+    } else {
+      selectedCaseHeadingRef.current?.focus();
+    }
     focusReturnRef.current = null;
   }, [creating]);
   const openCreateDialog = () => {
@@ -115,7 +120,7 @@ function CasesPage() {
     <DemoNote>Case records and changes are local to this page only. No backend case is created.</DemoNote>
     {selected ? <Panel className="case-detail-card">
       <button className="module-back" onClick={() => setSelected(null)}>← Back to investigations</button>
-      <div className="case-detail-head"><div><span className="module-kicker">{selected.id} / CASE WORKSPACE</span><h2>{selected.name}</h2><p>{selected.category} · Owner: {selected.owner}</p></div><Tag tone={selected.status === "Active" ? "cyan" : selected.status === "Review" ? "violet" : selected.status === "Closed" ? "green" : "amber"}>{selected.status}</Tag></div>
+      <div className="case-detail-head"><div><span className="module-kicker">{selected.id} / CASE WORKSPACE</span><h2 ref={selectedCaseHeadingRef} tabIndex={-1}>{selected.name}</h2><p>{selected.category} · Owner: {selected.owner}</p></div><Tag tone={selected.status === "Active" ? "cyan" : selected.status === "Review" ? "violet" : selected.status === "Closed" ? "green" : "amber"}>{selected.status}</Tag></div>
       <div className="module-metrics"><Metric title="REGISTERED EVIDENCE" value={String(selected.evidence).padStart(2, "0")} icon={Fingerprint} note="Illustrative count" /><Metric title="CASE OWNER" value="Demo user" icon={UserRound} note="No auth service connected" /><Metric title="CASE STATE" value={selected.status} icon={FolderOpen} note="Temporary local record" /></div>
       <div className="module-callout"><LockKeyhole size={17} /><div><strong>Backend case services are pending.</strong><span>Persistence, permissions, assignments and audit history will be supplied by Vaidika's Spring Boot APIs.</span></div></div>
     </Panel> : <Panel>
