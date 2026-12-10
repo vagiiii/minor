@@ -42,7 +42,6 @@ const iconMap = {
   "file-chart-column": FileChartColumn,
   "file-check": FileCheck2,
   "file-clock": FileClock,
-  "settings-2": Settings2,
 } as const;
 
 type Status = "verified" | "processing" | "review";
