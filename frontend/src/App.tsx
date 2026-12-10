@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Activity, Bell, Bot, ChevronDown, ChevronRight, CircleHelp, Clock3,
+  Bell, Bot, ChevronDown, ChevronRight, CircleHelp, Clock3,
   FileChartColumn, FileCheck2, FileClock, FolderKanban, Fingerprint,
-  Grid2X2, Hexagon, Layers3, Menu, Network, ScanSearch, Settings2, ShieldCheck, Workflow, X,
+  Grid2X2, Hexagon, Layers3, Menu, Network, Settings2, X,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { WorkspacePage, type WorkspacePageName } from "./WorkspacePages";
