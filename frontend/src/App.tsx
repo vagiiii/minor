@@ -61,8 +61,7 @@ function StatusPill({ status }: { status: Status }) {
   );
 }
 
-function NetworkPreview() {
-  const reducedMotion = useReducedMotion();
+function NetworkPreview({ reducedMotion }: { reducedMotion: boolean }) {
   const nodeById = useMemo(
     () => Object.fromEntries(graphNodes.map((node) => [node.id, node])),
     [],
@@ -190,7 +189,7 @@ function App() {
         <div className="profile-row">
           <div className="profile-avatar">VG</div>
           <div className="profile-copy"><strong>Investigator</strong><span>Demo session</span></div>
-          <button className="icon-button" aria-label="Profile options"><ChevronDown size={16} /></button>
+          <button className="icon-button" aria-label="Profile options unavailable in preview" title="Profile settings are not connected" disabled><ChevronDown size={16} /></button>
         </div>
       </aside>
 
@@ -204,13 +203,15 @@ function App() {
             <span className="topbar-separator">/</span><span className="environment-label">PREVIEW</span>
           </div>
           <div className="topbar-actions">
-            <label className="search-box">
-              <Search size={15} />
-              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search activity..." aria-label="Search activity" />
-              <kbd><Command size={10} /> K</kbd>
-            </label>
-            <button className="icon-button notification-button" aria-label="Notifications"><Bell size={17} /><i /></button>
-            <div className="topbar-avatar">VG</div>
+            {activePage === "Overview" && (
+              <label className="search-box">
+                <Search size={15} />
+                <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search activity..." aria-label="Search activity" />
+                <kbd><Command size={10} /> K</kbd>
+              </label>
+            )}
+            <button className="icon-button notification-button" aria-label="Notifications unavailable in preview" title="Notifications will be available after backend integration" disabled><Bell size={17} /></button>
+            <div className="topbar-avatar" aria-label="Demo user avatar">VG</div>
           </div>
         </header>
 
@@ -275,7 +276,7 @@ function App() {
                     <div><div className="panel-kicker">RELATIONSHIP INTELLIGENCE <span>02.01</span></div><h2>Evidence network</h2></div>
                     <button className="panel-action" onClick={() => setActivePage("Intelligence graph")}>Explore graph <ArrowUpRight size={14} /></button>
                   </div>
-                  <NetworkPreview />
+                  <NetworkPreview reducedMotion={reducedMotion} />
                   <div className="graph-legend">
                     <span><i className="legend-core" /> Case</span><span><i className="legend-entity" /> Entity</span><span><i className="legend-evidence" /> Evidence</span><span><i className="legend-event" /> Event</span>
                     <span className="graph-legend-note">ILLUSTRATIVE MODEL</span>
