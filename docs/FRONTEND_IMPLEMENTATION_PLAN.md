@@ -7,30 +7,51 @@
 
 For overall two-person sequencing, see [TEAM_ROADMAP.md](TEAM_ROADMAP.md). For endpoint shapes, see [API_CONTRACT_DRAFT.md](API_CONTRACT_DRAFT.md).
 
-## 1. Current frontend baseline
+## 1. Current frontend baseline — verified against the code
 
-The repository contains a React + TypeScript + Vite application and a first command-centre prototype.
+The repository currently contains a React + TypeScript + Vite single-page application. It has a command-centre overview and client-side module views, but it does not yet have URL-based routing or a Java API connection.
 
-Existing foundation:
-- React application entry point and Vite configuration.
-- TypeScript strict checking.
-- Motion for React and Lucide icons.
-- Dark visual foundation with responsive layout rules.
-- Command-centre prototype with navigation, sample metrics, activity, relationship graph, and lifecycle visual.
-- Reduced-motion CSS and Motion preference hook.
+### Implemented prototype foundation
 
-Not yet implemented as real product workflows:
-- Routing and dedicated pages for every module.
-- Real authentication/session integration.
-- Case CRUD against the backend.
-- Evidence upload/storage/integrity processing.
-- Parser job status and artifact explorer.
-- Real agent task execution and outputs.
-- Persistent graph and timeline data.
-- Findings, report export, and audit integration.
+| Area | What is present | Current limitation |
+|---|---|---|
+| App shell | Sidebar, top bar, responsive mobile navigation and overview | Navigation uses React state; no route URLs, deep links or browser history |
+| Overview | Sample metrics, activity search, sample relationship network, lifecycle and integrity panels | All values and states are static demo fixtures |
+| Investigations | Case list, local search/status filter, temporary case creation and selected-case details | No server persistence, edit, assignment, tabs or real permissions |
+| Evidence Lab | Synthetic inventory, search/selection, metadata display and local file selection | No upload, processing, trusted integrity verification, custody history or parser |
+| AI Operations | Four proposed agent-role cards | No task submission, model execution, output, polling or approval |
+| Intelligence Graph | Six sample nodes, sample edges, selectable node and inspector | No graph API, pan/zoom, filtering, search, fit-to-view or accessible relationship list |
+| Timeline | Sample events and category filter | No range controls, timezone normalisation or real source events |
+| Findings | Static draft findings with list/detail selection | No create/edit or review decisions |
+| Reports | Sample register and static outline preview | No report generation, export or history |
+| Audit Trail | Static sample entries | Not an authoritative server audit log |
+| Settings | App-wide motion and compact-density controls | Settings last only in React memory and are lost on refresh |
+| Help | Static guidance about prototype behaviour | No dynamic help content |
 
-All current dashboard values/events/nodes are demo data and must remain visibly identified as such until replaced by API data.
+### Cross-cutting implementation
 
+- Strict TypeScript, React, Vite, Motion for React and Lucide icons.
+- Responsive CSS breakpoints and reduced-motion support.
+- Motion preference affects app transitions and the overview relationship graph.
+- Compact density affects cards, metrics and several lists/tables.
+- Keyboard-accessible case selector, create-case dialog focus handling, Escape dismissal, Tab focus loop and labelled file picker.
+- Synthetic SHA-256 placeholders are 64 hexadecimal characters, but they are not real digests or verification results.
+- GitHub Actions checks dependency installation, TypeScript, production build and basic documentation/conflict markers.
+
+### Not implemented as production workflows
+
+- URL routing, deep links, browser history and route guards.
+- Authentication, session renewal, roles and permission enforcement.
+- Typed API client, generated DTOs, request/error handling and live service integration.
+- Persistent case CRUD, assignment, editing, closure and server-side activity.
+- Evidence upload, progress/retry/cancel, trusted server hashing, integrity checks and chain-of-custody events.
+- Processing jobs, parser adapters, artifact explorer and provenance.
+- Agent execution, task history, structured outputs and investigator review.
+- Persistent graph data, full graph interactions and real timeline reconstruction.
+- Finding creation/review, report generation/export and server audit history.
+- Browser-based E2E, visual-regression, screen-reader and automated accessibility tests.
+
+All names, counts, timestamps, hashes, findings, events, reports and graph relationships are synthetic fixtures. Never upload private or real forensic evidence to this prototype.
 ## 2. Frontend outcomes
 
 Vagisha's frontend deliverable is a complete, responsive, accessible investigator-facing application that can:
@@ -45,9 +66,11 @@ Vagisha's frontend deliverable is a complete, responsive, accessible investigato
 9. Expose audit history and permissions-aware administration.
 10. Integrate with Vaidika's documented Java APIs.
 
-## 3. Screen and route inventory
+## 3. Screen inventory and proposed future routes
 
-| Screen | Main route | Primary UI responsibilities |
+The paths below are proposals for the router task. They are not active URLs yet; current navigation is held in React state.
+
+| Screen | Proposed route | Primary UI responsibilities |
 |---|---|---|
 | Authentication | `/login` | Sign-in, session expiry, access errors |
 | Command centre | `/workspace` | Case overview, activity, actual service/processing states |
@@ -72,13 +95,11 @@ Vagisha's frontend deliverable is a complete, responsive, accessible investigato
 - Create motion tokens and reusable transition variants.
 - Add consistent icon sizing and accessible labels.
 
-**Acceptance:** every route has consistent shell, responsive behaviour, keyboard focus, and documented visual tokens.
+**Acceptance:** every current view has a consistent shell, responsive behaviour, keyboard focus and documented visual tokens. After routing is added, direct URLs, refresh, browser history, unknown routes and route-level errors must also work.
 
 ### FE-02 — Cinematic motion foundation
 - Use Motion for React as the default animation layer.
-- Use GSAP only for sequences requiring timeline choreography.
-- Use React Three Fiber only for isolated 3D scenes where it helps explain investigation context.
-- Use Rive only for specialised state-driven animation assets.
+- Keep Motion for React as the current animation dependency. Add GSAP, React Three Fiber or Rive only when a specific interaction needs them; they are not dependencies in the current package.
 - Implement reduced-motion variants and a preference control.
 - Avoid expensive infinite animation in evidence tables, long lists, and graph nodes.
 - Pause/reduce decorative effects when off-screen or when performance is constrained.
@@ -222,16 +243,42 @@ frontend/src/
 - [ ] Typecheck and production build pass.
 - [ ] PR reviewed and CI green.
 
-## 8. Immediate priority order for Vagisha
+## 8. Remaining frontend work — Vagisha only
 
-1. Establish routing and shared app shell.
-2. Build the dedicated Cases screen and case detail workspace.
-3. Build Evidence Lab UI and chain-of-custody presentation against the agreed draft contract.
-4. Build the forensic artifact explorer.
-5. Build AI Operations and its input/output review surfaces.
-6. Build the Intelligence Graph and Timeline.
-7. Build Findings, Reports, and Audit screens.
-8. Integrate each module incrementally as Vaidika's endpoints become available.
-9. Complete accessibility, responsiveness, visual regression, and end-to-end validation.
+The module screens already exist as prototypes. Do not rebuild them from scratch. Your remaining work is to turn those prototypes into a reliable, maintainable frontend. Some integration tasks depend on agreed APIs, but frontend preparation and UI work can proceed independently.
 
-Do not begin all screens as disconnected mockups. Each page should use shared components, agreed domain types, and the same state/error conventions.
+### Priority A — Start immediately
+
+1. **Run and inspect the application locally.** Open every sidebar item, create a temporary demo case, search/filter cases and evidence, select graph nodes, filter timeline events, inspect findings/reports and toggle settings. Test desktop and mobile widths.
+2. **Add real URL routing.** Add routes for Overview, Investigations, Evidence Lab, Intelligence Graph, Timeline, AI Operations, Findings, Reports, Audit Trail, Settings and Help. Support direct links, refresh, browser back/forward and a not-found route.
+3. **Refactor the page module.** Move each module into feature folders. Extract buttons, fields, tables, dialogs, notices, status tags, loading/empty/error states and layouts into reusable components. Add shared TypeScript domain types.
+4. **Complete case interactions.** Add create/edit validation, case detail tabs, status change and close confirmation, sorting/pagination and clear empty/error states. Keep demo writes visibly temporary until persistence exists.
+5. **Complete evidence UI.** Add accessible drag/drop, accepted type/size guidance, upload progress/success/failure/cancel/retry states, evidence source form, custody-history and artifact-detail views. Do not calculate a browser hash and label it forensic verification.
+
+### Priority B — Complete module experiences
+
+6. **Intelligence Graph:** add pan/zoom, fit-to-view, node/edge filtering, search, relationship inspection and a keyboard-accessible list/table alternative.
+7. **Timeline:** add date/time range, source/entity filters, selected-event details, timezone display and treatment of ambiguous/conflicting timestamps.
+8. **AI Operations:** add task detail with inputs, outputs, schema, warnings, sources, status history and review controls. Keep task actions disabled until real endpoints exist.
+9. **Findings and reports:** add finding editor, rationale/source links, reviewer state/history, report composer, preview and export-state UX. Never display export success without a service response.
+10. **Audit and administration:** add actor/action/date filters and detail views. Keep the audit view labelled as demo until authoritative server events exist.
+
+### Priority C — Quality and integration
+
+11. **Accessibility:** verify keyboard-only use, focus visibility/return, screen-reader labels, contrast, 200% zoom and reduced motion. The current improvements are a starting point, not a completed WCAG audit.
+12. **Testing:** add unit/component tests and browser E2E tests for the case-to-report journey. Cover validation errors, empty results, failed requests, expired sessions and forbidden actions.
+13. **Typed API layer:** build an API client, shared DTOs, central error handling, cancellation, pagination and session handling from the agreed OpenAPI contract.
+14. **Integrate one vertical slice at a time:** begin with read/create case, then evidence registration/upload and server digest, then processing jobs, graph/timeline, AI, findings, reports and audit.
+15. **Release checks:** responsive visual QA, graph performance checks, type-check, production build, automated tests and PR review.
+
+### Local working routine
+
+Run these commands from the repository:
+
+    cd frontend
+    npm install
+    npm run typecheck
+    npm run build
+    npm run dev
+
+**Frontend definition of done:** every required view and interaction works, real services are used where available, demo states remain clearly labelled, loading/empty/error/forbidden states exist, accessibility and responsive checks pass, and automated checks are green.
