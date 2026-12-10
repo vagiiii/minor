@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
 import {
-  Activity, AlertTriangle, ArrowLeft, ArrowUpRight, Bot, CalendarClock,
+  Activity, ArrowLeft, ArrowUpRight, Bot, CalendarClock,
   CheckCircle2, ChevronRight, Clock3, FileClock, FileText, Fingerprint,
-  GitBranch, HardDrive, Layers3, LockKeyhole, Network, ScanSearch,
+  GitBranch, Layers3, LockKeyhole, Network, ScanSearch,
   ShieldCheck, Sparkles, Workflow
 } from "lucide-react";
 import { findCase } from "./caseStore";
@@ -110,6 +110,6 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   );
 }
 
-function TagLabel({ children }: { children: string }) {
+function TagLabel({ children }: { children: ReactNode }) {
   return <span className="module-tag tag-amber">{children}</span>;
 }
