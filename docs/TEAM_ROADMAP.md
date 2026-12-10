@@ -339,7 +339,7 @@ Suggested processing states: QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED. Fina
 
 ### Vagisha — frontend work remaining
 
-The current React branch already has prototype views for Overview, Investigations, Evidence Lab, Intelligence Graph, Timeline, AI Operations, Findings, Reports, Audit Trail, Settings and Help. Focus next on:
+The current React branch now includes an investigator dashboard, multi-case log, case-specific workspace routes and the existing global module views. The case register uses browser-local demo storage, not a shared backend. Focus next on:
 
 1. Run the frontend locally and complete desktop/mobile visual and interaction QA.
 2. Add URL routing, deep links, browser history and a not-found route.
