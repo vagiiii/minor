@@ -7,7 +7,7 @@ TRACE-DF is an academic digital-forensics project that aims to bring evidence ha
 
 The platform is being designed around a complete investigation lifecycle: creating a case, registering evidence, preserving and verifying its integrity, extracting and analysing artifacts, connecting entities and events, reviewing findings, producing reports, and closing the case with an auditable history.
 
-> **Project status:** Under development — frontend prototype; backend implementation pending  
+> **Project status:** Under development — multi-screen frontend prototype; backend implementation pending  
 > **Academic session:** 2026–2027  
 > **Domain:** Cybersecurity, Digital Forensics, Artificial Intelligence  
 > **Project guide:** Prof. Sweta Gupta
@@ -129,9 +129,10 @@ Real evidence must not be uploaded to the current demo interface. The present fr
 
 | Area | Status |
 |---|---|
-| React application shell and command-centre prototype | Started |
-| Visual system and responsive layout | Initial prototype |
-| Case-management screens and workflows | Planned |
+| React application shell and command-centre overview | Implemented as prototype |
+| Multi-screen module layouts and local demo interactions | Implemented as prototype |
+| Visual system, responsive layout, and reduced-motion behaviour | Initial implementation |
+| Live case-management API workflows and persistence | Planned; backend required |
 | Evidence upload and trusted integrity processing | Planned; backend required |
 | Forensic parsing and normalisation | Planned; tool selection required |
 | AI-agent execution | Planned; orchestration decision and backend required |
