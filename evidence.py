@@ -1,0 +1,148 @@
+import hashlib
+import json
+import mimetypes
+import os
+import re
+import uuid
+
+from flask import Blueprint, current_app, g, jsonify, request
+
+from . import forensic
+from .auth import WRITE, require_role
+from .cases import get_case
+from .custody import event_dict, record
+from .db import get_db
+from .util import err, now_iso
+
+bp = Blueprint("evidence", __name__, url_prefix="/api/evidence")
+STRICT_MIMES = {"image/png", "image/jpeg", "application/pdf", "application/x-elf", "application/x-dosexec"}
+
+
+def evidence_path(ev):
+    return os.path.join(current_app.config["QUARANTINE_DIR"], ev["stored_name"])
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def get_evidence(db, evidence_id):
+    return db.execute("SELECT * FROM evidence WHERE evidence_id=?", (evidence_id,)).fetchone()
+
+
+def ev_dict(row):
+    d = dict(row)
+    d.pop("id"), d.pop("stored_name")
+    d["metadata"] = json.loads(d.pop("metadata_json"))
+    return d
+
+
+def check_integrity(db, ev, actor):
+    """Re-hash the stored original and compare with the hash taken at acquisition."""
+    path = evidence_path(ev)
+    actual = sha256_file(path) if os.path.exists(path) else None
+    status = "missing" if actual is None else ("verified" if actual == ev["sha256"] else "tampered")
+    now = now_iso()
+    db.execute("UPDATE evidence SET status=?, last_verified_at=? WHERE evidence_id=?",
+               (status, now, ev["evidence_id"]))
+    record(db, ev["case_id"], ev["evidence_id"],
+           "integrity_verified" if status == "verified" else "integrity_check_failed", actor,
+           {"expected": ev["sha256"], "actual": actual, "result": status})
+    return {"evidence_id": ev["evidence_id"], "expected_sha256": ev["sha256"], "actual_sha256": actual,
+            "match": status == "verified", "status": status, "checked_at": now}
+
+
+def clean_name(raw):
+    name = os.path.basename((raw or "").replace("\\", "/"))
+    name = re.sub(r"[\x00-\x1f\x7f]", "", name).strip()[:255]
+    return name or "unnamed"
+
+
+@bp.post("/upload")
+@require_role(*WRITE)
+def upload():
+    db = get_db()
+    case = get_case(db, request.form.get("case_id", ""))
+    f = request.files.get("file")
+    if not case:
+        return err("case_id missing or unknown", 404)
+    if f is None:
+        return err("multipart field 'file' is required")
+    if case["status"] in ("closed", "archived"):
+        return err(f"case is {case['status']}; evidence cannot be added", 409)
+
+    qdir = current_app.config["QUARANTINE_DIR"]
+    tmp = os.path.join(qdir, f".incoming-{uuid.uuid4().hex}")
+    sha, size, head = hashlib.sha256(), 0, b""
+    with open(tmp, "wb") as out:
+        for chunk in iter(lambda: f.stream.read(1 << 20), b""):
+            sha.update(chunk)
+            size += len(chunk)
+            if len(head) < 4096:
+                head += chunk[: 4096 - len(head)]
+            out.write(chunk)
+    if size == 0:
+        os.remove(tmp)
+        return err("empty file")
+
+    name = clean_name(f.filename)
+    ident = forensic.identify(head)
+    claimed = mimetypes.guess_type(name)[0]
+    metadata = {"size": size, "mime": ident["mime"], "type_label": ident["label"], "is_text": ident["is_text"],
+                "identified_by": ident["basis"], "claimed_mime_from_extension": claimed,
+                "extension_mismatch": bool(claimed and ident["mime"] in STRICT_MIMES and claimed != ident["mime"])}
+    classification = (request.form.get("classification") or "unclassified").strip()[:50]
+    now = now_iso()
+    cur = db.execute(
+        "INSERT INTO evidence(case_id, original_name, size, sha256, mime, classification, metadata_json,"
+        " added_by, added_at) VALUES(?,?,?,?,?,?,?,?,?)",
+        (case["case_id"], name, size, sha.hexdigest(), ident["mime"], classification,
+         json.dumps(metadata), g.user, now))
+    evidence_id = f"EVD-{cur.lastrowid:03d}"
+    final = os.path.join(qdir, evidence_id)
+    os.replace(tmp, final)
+    os.chmod(final, 0o444)  # quarantined originals are read-only
+    db.execute("UPDATE evidence SET evidence_id=?, stored_name=? WHERE id=?", (evidence_id, evidence_id, cur.lastrowid))
+    record(db, case["case_id"], evidence_id, "acquired", g.user,
+           {"original_name": name, "size": size, "sha256": sha.hexdigest()})
+    record(db, case["case_id"], evidence_id, "quarantined", g.user, {"stored_as": evidence_id, "read_only": True})
+    return jsonify(ev_dict(get_evidence(db, evidence_id))), 201
+
+
+@bp.get("")
+@require_role()
+def list_evidence():
+    db, case_id = get_db(), request.args.get("case_id")
+    sql, args = "SELECT * FROM evidence", ()
+    if case_id:
+        sql, args = sql + " WHERE case_id=?", (case_id,)
+    return jsonify([ev_dict(r) for r in db.execute(sql + " ORDER BY id", args)])
+
+
+@bp.get("/<evidence_id>")
+@require_role()
+def read_evidence(evidence_id):
+    row = get_evidence(get_db(), evidence_id)
+    return jsonify(ev_dict(row)) if row else err("evidence not found", 404)
+
+
+@bp.post("/<evidence_id>/verify")
+@require_role(*WRITE, "reviewer")
+def verify(evidence_id):
+    db = get_db()
+    ev = get_evidence(db, evidence_id)
+    return jsonify(check_integrity(db, ev, g.user)) if ev else err("evidence not found", 404)
+
+
+@bp.get("/<evidence_id>/custody")
+@require_role()
+def custody(evidence_id):
+    db = get_db()
+    if not get_evidence(db, evidence_id):
+        return err("evidence not found", 404)
+    return jsonify([event_dict(r) for r in db.execute(
+        "SELECT * FROM custody_events WHERE evidence_id=? ORDER BY id", (evidence_id,))])
