@@ -2,22 +2,22 @@
 
 **Owner:** Vagisha Goyal  
 **Stack:** React, TypeScript, Vite, Motion for React, Lucide  
-**Backend partner:** Vaidika Rai — Java / Spring Boot  
+**Backend partner:** Vaidika Rai — Python/Flask / Flask  
 **Design direction:** experimental futuristic, high-impact cinematic motion, applied consistently across the complete application.
 
 For overall two-person sequencing, see [TEAM_ROADMAP.md](TEAM_ROADMAP.md). For endpoint shapes, see [API_CONTRACT_DRAFT.md](API_CONTRACT_DRAFT.md).
 
 ## 1. Current frontend baseline — verified against the code
 
-The repository currently contains a React + TypeScript + Vite single-page application with a dedicated investigator dashboard, cases register, lightweight URL routing and case-scoped workspace routes. The routes and demo records are client-side only; there is no Java API connection.
+The repository currently contains a React + TypeScript + Vite single-page application with a dedicated investigator dashboard, cases register, lightweight URL routing and case-scoped workspace routes. The routes and demo records are client-side only; there is no Python/Flask API connection.
 
 ### Implemented prototype foundation
 
 | Area | What is present | Current limitation |
 |---|---|---|
-| App shell | Sidebar, top bar, responsive mobile navigation, lightweight URL paths, browser back/forward and explicit not-found page | No authentication guards or Java API connection |
+| App shell | Sidebar, top bar, responsive mobile navigation, lightweight URL paths, browser back/forward and explicit not-found page | No authentication guards or Python/Flask API connection |
 | Investigator Dashboard | Assigned-case summary, review queue, work shortcuts and calculated demo metrics | Synthetic/local browser data; no live alerts, identity, tasks or server metrics |
-| Cases Log | Multi-case register, search, status filter, sorting, create/edit, assignment and status change with closure confirmation | Demo cases stored in this browser localStorage only; no server persistence, pagination or real permissions |
+| Cases Log | Multi-case register, search, status filter, sorting, create/edit, assignment and status change with closure confirmation | Demo cases stored in this browser sessionStorage only; no server persistence, pagination or real permissions |
 | Global Evidence Lab | Synthetic inventory, search/selection, metadata display and local file selection | No upload, processing, trusted integrity verification, custody history or parser |
 | AI Operations | Four proposed agent-role cards | No task submission, model execution, output, polling or approval |
 | Global Intelligence Graph | Six sample nodes, sample edges, selectable node and inspector | Not connected to a graph API; advanced graph navigation remains incomplete |
@@ -64,7 +64,7 @@ Vagisha's frontend deliverable is a complete, responsive, accessible investigato
 7. Present timeline reconstruction and correlations.
 8. Support findings review and report preparation.
 9. Expose audit history and permissions-aware administration.
-10. Integrate with Vaidika's documented Java APIs.
+10. Integrate with Vaidika's documented Python/Flask APIs.
 
 ## 3. Screen inventory and proposed future routes
 
