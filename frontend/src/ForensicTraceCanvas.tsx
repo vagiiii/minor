@@ -26,9 +26,11 @@ export function ForensicTraceCanvas({ reducedMotion = false }: { reducedMotion: 
     let targetX = 0.5;
     let targetY = 0.5;
     let lastMove = 0;
-    let frameTime = 0;
+    let inViewport = true;
+    let lastFrameAt = 0;
+    const frameInterval = 1000 / 30;
     const particles: Particle[] = [];
-    const count = 88;
+    const count = 72;
 
     // Deterministic positions: no random identifiers, external assets or network calls.
     for (let i = 0; i < count; i += 1) {
@@ -66,8 +68,11 @@ export function ForensicTraceCanvas({ reducedMotion = false }: { reducedMotion: 
 
     const paint = (time: number, staticFrame = false) => {
       ctx.clearRect(0, 0, width, height);
-      const elapsed = Math.min(40, time - (frameTime || time));
-      frameTime = time;
+      if (!staticFrame && !reducedMotion && time - lastFrameAt < frameInterval) {
+        raf = window.requestAnimationFrame((next) => paint(next));
+        return;
+      }
+      lastFrameAt = time;
       const t = time * 0.00018;
       pointerX += (targetX - pointerX) * 0.11;
       pointerY += (targetY - pointerY) * 0.11;
@@ -94,7 +99,7 @@ export function ForensicTraceCanvas({ reducedMotion = false }: { reducedMotion: 
       const positions = particles.map((particle) => {
         const drift = reducedMotion || staticFrame ? 0 : Math.sin(t + particle.phase) * 0.006;
         const ax = particle.ox + drift;
-        const ay = particle.oy + Math.cos(t * 1.1 + particle.phase) * 0.006;
+        const ay = particle.oy + (reducedMotion || staticFrame ? 0 : Math.cos(t * 1.1 + particle.phase) * 0.006);
         const dx = ax - focusX;
         const dy = ay - focusY;
         const distance = Math.sqrt(dx * dx + dy * dy);
@@ -169,7 +174,7 @@ export function ForensicTraceCanvas({ reducedMotion = false }: { reducedMotion: 
     };
 
     const start = () => {
-      if (running || reducedMotion) return;
+      if (running || reducedMotion || !inViewport || document.hidden) return;
       running = true;
       raf = window.requestAnimationFrame((time) => paint(time));
     };
@@ -180,6 +185,17 @@ export function ForensicTraceCanvas({ reducedMotion = false }: { reducedMotion: 
 
     const observer = new ResizeObserver(resize);
     observer.observe(host);
+    const visibilityObserver = new IntersectionObserver((entries) => {
+      inViewport = Boolean(entries[0]?.isIntersecting);
+      if (inViewport) start();
+      else stop();
+    }, { threshold: 0.05 });
+    visibilityObserver.observe(host);
+    const onDocumentVisibility = () => {
+      if (document.hidden) stop();
+      else start();
+    };
+    document.addEventListener("visibilitychange", onDocumentVisibility);
     host.addEventListener("pointermove", onPointerMove, { passive: true });
     host.addEventListener("pointerleave", onPointerLeave, { passive: true });
     resize();
@@ -189,6 +205,8 @@ export function ForensicTraceCanvas({ reducedMotion = false }: { reducedMotion: 
     return () => {
       stop();
       observer.disconnect();
+      visibilityObserver.disconnect();
+      document.removeEventListener("visibilitychange", onDocumentVisibility);
       host.removeEventListener("pointermove", onPointerMove);
       host.removeEventListener("pointerleave", onPointerLeave);
     };
