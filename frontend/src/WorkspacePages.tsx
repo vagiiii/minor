@@ -123,7 +123,7 @@ function CasesPage() {
       <button className="module-back" onClick={() => setSelected(null)}>← Back to investigations</button>
       <div className="case-detail-head"><div><span className="module-kicker">{selected.id} / CASE WORKSPACE</span><h2 ref={selectedCaseHeadingRef} tabIndex={-1}>{selected.name}</h2><p>{selected.category} · Owner: {selected.owner}</p></div><Tag tone={selected.status === "Active" ? "cyan" : selected.status === "Review" ? "violet" : selected.status === "Closed" ? "green" : "amber"}>{selected.status}</Tag></div>
       <div className="module-metrics"><Metric title="REGISTERED EVIDENCE" value={String(selected.evidence).padStart(2, "0")} icon={Fingerprint} note="Illustrative count" /><Metric title="CASE OWNER" value="Demo user" icon={UserRound} note="No auth service connected" /><Metric title="CASE STATE" value={selected.status} icon={FolderOpen} note="Temporary local record" /></div>
-      <div className="module-callout"><LockKeyhole size={17} /><div><strong>Backend case services are pending.</strong><span>Persistence, permissions, assignments and audit history will be supplied by Vaidika's Spring Boot APIs.</span></div></div>
+      <div className="module-callout"><LockKeyhole size={17} /><div><strong>Backend case services are pending.</strong><span>Persistence, permissions, assignments and audit history will be supplied by Vaidika's Flask APIs.</span></div></div>
     </Panel> : <Panel>
       <div className="module-toolbar"><SearchInput value={query} onChange={setQuery} placeholder="Search case ID, name or category" /><label className="module-select"><Filter size={14} /><select aria-label="Filter cases by status" value={status} onChange={(event) => setStatus(event.target.value)}><option>All</option><option>Active</option><option>Review</option><option>Processing</option><option>Closed</option></select><ChevronDown size={13} /></label><span className="module-record-count">{filtered.length} SAMPLE CASES</span></div>
       <div className="module-table-wrap"><table className="module-table"><thead><tr><th>CASE</th><th>CATEGORY</th><th>OWNER</th><th>EVIDENCE</th><th>STATUS</th><th /></tr></thead><tbody>{filtered.map((item) => <tr key={item.id}><td><button type="button" className="case-row-open" aria-label={`Open ${item.name}, case ${item.id}`} onClick={() => setSelected(item)}><strong>{item.name}</strong><small>{item.id}</small></button></td><td>{item.category}</td><td>{item.owner}</td><td className="mono-value">{String(item.evidence).padStart(2, "0")}</td><td><Tag tone={item.status === "Active" ? "cyan" : item.status === "Review" ? "violet" : item.status === "Closed" ? "green" : "amber"}>{item.status}</Tag></td><td><ChevronRight size={15} /></td></tr>)}{!filtered.length && <tr><td colSpan={6} className="module-empty">No sample cases match your search.</td></tr>}</tbody></table></div>
@@ -168,17 +168,100 @@ function AgentsPage() {
   </>;
 }
 
-function GraphPage() {
+function GraphPage({ reducedMotion }: { reducedMotion: boolean }) {
   const [selected, setSelected] = useState<string>(graphNodes[0].id);
-  const node = graphNodes.find((item) => item.id === selected) ?? graphNodes[0];
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("All");
+  const visibleNodes = useMemo(() => graphNodes.filter((item) =>
+    (filter === "All" || item.kind === filter) &&
+    (!query.trim() || (item.label + " " + item.id).toLowerCase().includes(query.trim().toLowerCase())),
+  ), [filter, query]);
+  const visibleIds = new Set<string>(visibleNodes.map((item) => item.id));
+  useEffect(() => {
+    if (visibleNodes.length > 0 && !visibleIds.has(selected)) setSelected(visibleNodes[0].id);
+  }, [visibleNodes, selected]);
+  const node = visibleNodes.find((item) => item.id === selected) ?? visibleNodes[0] ?? graphNodes[0];
+  const activeId = hovered ?? node.id;
   const positions = Object.fromEntries(graphNodes.map((item) => [item.id, item]));
+  const descriptions: Record<string, string> = {
+    case: "Central case reference for this synthetic relationship example.",
+    device: "Illustrative device entity. A real entity must reference its source artifact.",
+    account: "Illustrative account entity. No account data has been extracted.",
+    file: "Illustrative evidence artifact. No original file is stored in this graph.",
+    event: "Illustrative event node. It is not a parsed event or verified timestamp.",
+    hash: "Illustrative integrity-related node. It is not a real digest or verification result.",
+  };
   return <>
     <ModuleHeader number="04" title="Intelligence graph" description="Explore the relationships that connect evidence, entities and events." />
     <DemoNote>The graph is synthetic. It is not derived from uploaded evidence or a persisted knowledge graph.</DemoNote>
-    <Panel><PanelTitle eyebrow="RELATIONSHIP EXPLORER" title="Case context map" right={<Tag>Sample graph</Tag>} /><div className="intelligence-workspace"><div className="intelligence-canvas"><div className="network-grid" /><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Sample graph edges">{graphEdges.map(([from, to]) => <line key={from + "-" + to} x1={positions[from].x} y1={positions[from].y} x2={positions[to].x} y2={positions[to].y} stroke="#55dff1" strokeOpacity=".5" strokeWidth=".35" strokeDasharray="1.5 1.2" />)}</svg>{graphNodes.map((item) => <button key={item.id} className={"intelligence-node node-" + item.kind + (selected === item.id ? " node-selected" : "")} style={{ left: item.x + "%", top: item.y + "%" }} onClick={() => setSelected(item.id)}><i /><span>{item.label}</span></button>)}<span className="graph-canvas-caption">DEMO GRAPH / {graphNodes.length} NODES</span></div><aside className="intelligence-inspector"><span className="module-kicker">SELECTED NODE</span><div className="inspector-node-icon"><Network size={20} /></div><h3>{node.label}</h3><p>Node ID: {node.id}</p><dl className="detail-grid-list"><div><dt>Category</dt><dd>{node.kind}</dd></div><div><dt>Source</dt><dd>Synthetic fixture</dd></div><div><dt>Verification</dt><dd>Not assessed</dd></div></dl><div className="module-callout"><AlertTriangle size={15} /><div><strong>Illustrative relationship</strong><span>Real nodes and edges need source artifact references and backend provenance.</span></div></div></aside></div></Panel>
+    <Panel>
+      <PanelTitle eyebrow="RELATIONSHIP EXPLORER" title="Case context map" right={<Tag>Sample graph</Tag>} />
+      <div className="relationship-graph-toolbar">
+        <SearchInput value={query} onChange={setQuery} placeholder="Find a node or identifier" />
+        <label className="module-select"><Filter size={14} /><select aria-label="Filter relationship node type" value={filter} onChange={(event) => setFilter(event.target.value)}>
+          <option>All</option><option value="core">Case</option><option value="entity">Entity</option><option value="evidence">Evidence</option><option value="event">Event</option><option value="verified">Integrity</option>
+        </select><ChevronDown size={13} /></label>
+        <span className="module-record-count">{visibleNodes.length} / {graphNodes.length} NODES</span>
+      </div>
+      <div className="intelligence-workspace">
+        <div className="intelligence-canvas" role="group" aria-label="Synthetic evidence relationship graph">
+          <div className="network-grid" />
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            {graphEdges.filter(([from, to]) => visibleIds.has(from) && visibleIds.has(to)).map(([from, to]) => {
+              const a = positions[from];
+              const b = positions[to];
+              const active = activeId === from || activeId === to;
+              return <motion.line key={from + "-" + to} x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+                stroke="#c78761" strokeDasharray="1.8 1.4"
+                initial={reducedMotion ? false : { opacity: 0 }}
+                animate={{ opacity: active ? 0.9 : 0.28, strokeWidth: active ? 0.55 : 0.3 }}
+                transition={{ duration: reducedMotion ? 0 : 0.24 }} />;
+            })}
+          </svg>
+          {visibleNodes.map((item, index) => (
+            <motion.button type="button" key={item.id}
+              className={"intelligence-node node-" + item.kind + (node.id === item.id ? " node-selected" : "")}
+              style={{ left: item.x + "%", top: item.y + "%", x: "-50%", y: "-50%" }}
+              aria-label={item.label + " node, " + item.kind}
+              aria-pressed={node.id === item.id}
+              onClick={() => setSelected(item.id)}
+              onMouseEnter={() => setHovered(item.id)}
+              onMouseLeave={() => setHovered(null)}
+              onFocus={() => setHovered(item.id)}
+              onBlur={() => setHovered(null)}
+              initial={reducedMotion ? false : { opacity: 0, scale: 0.82 }}
+              animate={{ opacity: 1, scale: node.id === item.id ? 1.08 : 1 }}
+              whileHover={reducedMotion ? undefined : { scale: 1.14 }}
+              whileTap={reducedMotion ? undefined : { scale: 0.96 }}
+              transition={{ duration: reducedMotion ? 0 : 0.3, delay: reducedMotion ? 0 : index * 0.045 }}
+            ><i /><span>{item.label}</span></motion.button>
+          ))}
+          {!visibleNodes.length && <div className="case-graph-empty">No nodes match this search or filter.</div>}
+          <span className="graph-canvas-caption">SYNTHETIC TRAINING FIXTURE · SELECT A NODE</span>
+        </div>
+        <aside className="intelligence-inspector" aria-live="polite">
+          <span className="module-kicker">SELECTED NODE / {node.id.toUpperCase()}</span>
+          <div className={"inspector-node-icon inspector-" + node.kind}><Network size={20} /></div>
+          <h3>{node.label}</h3>
+          <p>NODE TYPE · {node.kind.toUpperCase()}</p>
+          <p className="relationship-node-description">{descriptions[node.id]}</p>
+          <dl className="detail-grid-list">
+            <div><dt>Fixture ID</dt><dd>{node.id}</dd></div>
+            <div><dt>Source reference</dt><dd>Not available</dd></div>
+            <div><dt>Provenance</dt><dd>Synthetic only</dd></div>
+          </dl>
+          <div className="module-callout"><AlertTriangle size={15} /><div><strong>Not an evidentiary conclusion</strong><span>A production edge must retain the method and source artifact references that support it.</span></div></div>
+        </aside>
+      </div>
+      <div className="relationship-legend" aria-label="Graph node legend">
+        <span><i className="legend-core" /> Case</span><span><i className="legend-entity" /> Entity</span>
+        <span><i className="legend-evidence" /> Evidence</span><span><i className="legend-event" /> Event</span>
+        <span><i className="legend-integrity" /> Integrity</span>
+      </div>
+    </Panel>
   </>;
 }
-
 function TimelinePage() {
   const [filter, setFilter] = useState("All");
   const rows = sampleEvents.filter((event) => filter === "All" || event.category === filter);
@@ -219,7 +302,7 @@ function AuditPage() {
       ["09 Dec 2026 · 09:21:51", "Case workspace preview opened", "TRC-2026-001"],
       ["08 Dec 2026 · 16:31:22", "Network evidence sample listed", "TRC-EV-0018"],
       ["08 Dec 2026 · 14:08:09", "Sample review requested", "TRC-2026-004"],
-    ].map(([time, title, id]) => <div className="audit-row" key={time}><div className="audit-icon"><FileClock size={16} /></div><div className="audit-main"><strong>{title}</strong><span>{id}</span></div><div className="audit-meta"><span>DEMO USER</span><time>{time}</time></div></div>)}</div><div className="module-callout"><ShieldCheck size={16} /><div><strong>Audit integrity is a backend responsibility.</strong><span>The Java service must record actor, time, action and request context and protect audit history from silent edits.</span></div></div></Panel>
+    ].map(([time, title, id]) => <div className="audit-row" key={time}><div className="audit-icon"><FileClock size={16} /></div><div className="audit-main"><strong>{title}</strong><span>{id}</span></div><div className="audit-meta"><span>DEMO USER</span><time>{time}</time></div></div>)}</div><div className="module-callout"><ShieldCheck size={16} /><div><strong>Audit integrity is a backend responsibility.</strong><span>The Python/Flask service must record actor, time, action and request context and protect audit history from silent edits.</span></div></div></Panel>
   </>;
 }
 
@@ -252,7 +335,7 @@ function HelpPage() {
       ["03", "Integrity is server-side", "The authoritative digest and re-check result must be calculated and recorded by the trusted backend."],
       ["04", "AI supports investigators", "Machine-generated suggestions require source references and investigator review."],
       ["05", "Prototype data is fictional", "Names, timestamps, hashes, metrics and relationships in this build are synthetic examples."],
-      ["06", "Team hand-off", "Vagisha owns the React interface; Vaidika owns Java/Spring Boot services and the API contract."],
+      ["06", "Team hand-off", "Vagisha owns the React interface; Vaidika owns Python/Flask/Flask services and the API contract."],
     ].map(([number, title, description]) => <Panel className="help-card" key={number}><span className="module-kicker">GUIDE / {number}</span><h3>{title}</h3><p>{description}</p></Panel>)}</div>
   </>;
 }
@@ -272,10 +355,9 @@ export function WorkspacePage({
   density: "Comfortable" | "Compact";
   onDensityChange: (density: "Comfortable" | "Compact") => void;
 }) {
-  const pages: Record<Exclude<WorkspacePageName, "Settings">, () => ReactNode> = {
+  const pages: Record<Exclude<WorkspacePageName, "Settings" | "Intelligence graph">, () => ReactNode> = {
     Investigations: CasesPage,
     "Evidence lab": EvidencePage,
-    "Intelligence graph": GraphPage,
     Timeline: TimelinePage,
     "AI agents": AgentsPage,
     Findings: FindingsPage,
@@ -290,7 +372,9 @@ export function WorkspacePage({
         density={density}
         onDensityChange={onDensityChange}
       />
-    : (() => {
+    : page === "Intelligence graph"
+      ? <GraphPage reducedMotion={reducedMotion} />
+      : (() => {
         const Page = pages[page];
         return <Page />;
       })();
