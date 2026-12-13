@@ -1,0 +1,158 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  Bell, Bot, ChevronDown, ChevronRight, CircleHelp, Clock3,
+  FileChartColumn, FileCheck2, FileClock, FolderKanban, Fingerprint,
+  Grid2X2, Hexagon, Layers3, Menu, Network, Settings2, X,
+} from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { WorkspacePage, type WorkspacePageName } from "./WorkspacePages";
+import { InvestigatorDashboard } from "./InvestigatorDashboard";
+import { CaseWorkspace, type CaseSection } from "./CaseWorkspace";
+import { CasesLog } from "./CasesLog";
+
+type RouteState =
+  | { kind: "dashboard" }
+  | { kind: "cases" }
+  | { kind: "case"; caseId: string; section: CaseSection }
+  | { kind: "module"; page: WorkspacePageName }
+  | { kind: "notFound"; path: string };
+
+const globalRoutes: Record<string, WorkspacePageName> = {
+  evidence: "Evidence lab",
+  graph: "Intelligence graph",
+  timeline: "Timeline",
+  agents: "AI agents",
+  findings: "Findings",
+  reports: "Reports",
+  audit: "Audit trail",
+  settings: "Settings",
+  help: "Help",
+};
+const sectionNames: CaseSection[] = ["overview","evidence","analysis","graph","timeline","agents","findings","reports","custody","audit"];
+
+function parseRoute(pathname: string): RouteState {
+  const parts = pathname.split("/").filter(Boolean);
+  if (!parts.length || parts[0] === "dashboard") return { kind: "dashboard" };
+  if (parts[0] === "cases" && parts.length === 1) return { kind: "cases" };
+  if (parts[0] === "cases" && parts.length >= 2) {
+    let caseId = parts[1];
+    try { caseId = decodeURIComponent(caseId); } catch { /* keep literal path segment */ }
+    const section = sectionNames.includes(parts[2] as CaseSection) ? parts[2] as CaseSection : "overview";
+    return { kind: "case", caseId, section };
+  }
+  const page = globalRoutes[parts[0]];
+  return page ? { kind: "module", page } : { kind: "notFound", path: pathname };
+}
+
+function routePath(route: RouteState): string {
+  if (route.kind === "dashboard") return "/dashboard";
+  if (route.kind === "cases") return "/cases";
+  if (route.kind === "case") return "/cases/" + encodeURIComponent(route.caseId) + "/" + route.section;
+  if (route.kind === "notFound") return route.path;
+  const map: Record<WorkspacePageName, string> = {
+    Investigations: "cases", "Evidence lab": "evidence", "Intelligence graph": "graph",
+    Timeline: "timeline", "AI agents": "agents", Findings: "findings", Reports: "reports",
+    "Audit trail": "audit", Settings: "settings", Help: "help",
+  };
+  return "/" + map[route.page];
+}
+
+const navItems = [
+  { label: "Investigator dashboard", path: "/dashboard", icon: Grid2X2, group: "PRIMARY" },
+  { label: "Cases log", path: "/cases", icon: FolderKanban, group: "PRIMARY" },
+  { label: "Evidence register", path: "/evidence", icon: Fingerprint, group: "INVESTIGATION TOOLS" },
+  { label: "Intelligence graph", path: "/graph", icon: Network, group: "INVESTIGATION TOOLS" },
+  { label: "Global timeline", path: "/timeline", icon: Clock3, group: "INVESTIGATION TOOLS" },
+  { label: "AI operations", path: "/agents", icon: Bot, group: "INVESTIGATION TOOLS" },
+  { label: "Findings", path: "/findings", icon: FileCheck2, group: "INVESTIGATION TOOLS" },
+  { label: "Reports", path: "/reports", icon: FileChartColumn, group: "INVESTIGATION TOOLS" },
+  { label: "Audit trail", path: "/audit", icon: FileClock, group: "INVESTIGATION TOOLS" },
+  { label: "Settings", path: "/settings", icon: Settings2, group: "ADMINISTRATION" },
+  { label: "Help & documentation", path: "/help", icon: CircleHelp, group: "ADMINISTRATION" },
+];
+
+function App() {
+  const [route, setRoute] = useState<RouteState>(() => parseRoute(window.location.pathname));
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [motionEnabled, setMotionEnabled] = useState(true);
+  const [density, setDensity] = useState<"Comfortable" | "Compact">("Comfortable");
+  const systemPrefersReducedMotion = useReducedMotion();
+  const reducedMotion = Boolean(systemPrefersReducedMotion) || !motionEnabled;
+
+  const navigate = (path: string) => {
+    const nextPath = path.startsWith("/") ? path : "/" + path;
+    window.history.pushState({}, "", nextPath);
+    setRoute(parseRoute(window.location.pathname));
+    setMobileNavOpen(false);
+    window.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
+  };
+
+  useEffect(() => {
+    const onPopState = () => setRoute(parseRoute(window.location.pathname));
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  const activePath = routePath(route);
+  const title = useMemo(() => {
+    if (route.kind === "dashboard") return "Investigator dashboard";
+    if (route.kind === "cases") return "Cases log";
+    if (route.kind === "case") return "Case workspace";
+    if (route.kind === "notFound") return "Page not found";
+    return route.page;
+  }, [route]);
+  const transition = reducedMotion ? { duration: 0 } : { duration: 0.38, ease: [0.2, 0.8, 0.2, 1] as const };
+
+  const renderContent = () => {
+    if (route.kind === "dashboard") return <InvestigatorDashboard onNavigate={navigate} reducedMotion={reducedMotion}/>;
+    if (route.kind === "cases") return <CasesLog onNavigate={navigate} reducedMotion={reducedMotion}/>;
+    if (route.kind === "case") return <CaseWorkspace caseId={route.caseId} section={route.section} onNavigate={navigate} reducedMotion={reducedMotion}/>;
+    if (route.kind === "notFound") return <div className="case-not-found"><span className="module-kicker">ROUTE NOT FOUND · 404</span><h1>This workspace route does not exist.</h1><p>The address <code>{route.path}</code> does not match a TRACE-DF module.</p><button className="button-primary" onClick={() => navigate("/dashboard")}>Return to investigator dashboard <ChevronRight size={15}/></button></div>;
+    return <WorkspacePage page={route.page} reducedMotion={reducedMotion} motionEnabled={motionEnabled} onMotionEnabledChange={setMotionEnabled} density={density} onDensityChange={setDensity}/>;
+  };
+
+  return (
+    <div className={`app-shell ${density === "Compact" ? "density-compact" : ""} ${!motionEnabled ? "motion-disabled" : ""}`}>
+      <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
+      <aside className={`sidebar ${mobileNavOpen ? "sidebar-open" : ""}`}>
+        <div className="brand-row">
+          <div className="brand-mark"><Hexagon size={22} strokeWidth={1.7}/><span/></div>
+          <div><div className="brand-name">TRACE<span>-DF</span></div><div className="brand-caption">FORENSIC INTELLIGENCE</div></div>
+          <button className="icon-button mobile-close" aria-label="Close navigation" onClick={()=>setMobileNavOpen(false)}><X size={18}/></button>
+        </div>
+        <div className="workspace-switcher"><div className="workspace-avatar">TF</div><div className="workspace-copy"><strong>Investigation unit</strong><span>Academic workspace</span></div><ChevronDown size={15}/></div>
+        <nav className="main-nav" aria-label="Main navigation">
+          {(["PRIMARY","INVESTIGATION TOOLS","ADMINISTRATION"] as const).map(group=>(
+            <div className="nav-group" key={group}>
+              <div className="nav-heading">{group}</div>
+              {navItems.filter(item=>item.group===group).map(item=>{
+                const Icon=item.icon;
+                const selected=activePath===item.path || (route.kind==="case" && item.path==="/cases") || (route.kind==="module" && item.path===routePath(route));
+                return <button key={item.path} className={`nav-item ${selected?"nav-item-active":""}`} onClick={()=>navigate(item.path)} aria-current={selected?"page":undefined}><Icon size={17} strokeWidth={1.8}/><span>{item.label}</span>{selected&&<motion.span className="nav-active-rail" layoutId="nav-rail" transition={transition}/>}</button>;
+              })}
+            </div>
+          ))}
+        </nav>
+        <div className="sidebar-spacer"/>
+        <div className="storage-card"><div className="storage-top"><Layers3 size={15}/><span>WORKSPACE STATUS</span></div><div className="storage-value">DEMO <small>MODE</small></div><div className="storage-track"><span/></div><div className="storage-note">Browser-local case register · no server storage</div></div>
+        <div className="profile-row"><div className="profile-avatar">VG</div><div className="profile-copy"><strong>Investigator</strong><span>Local preview session</span></div><span className="profile-status-dot"/></div>
+      </aside>
+      {mobileNavOpen&&<button className="mobile-backdrop" aria-label="Close navigation" onClick={()=>setMobileNavOpen(false)}/>}
+      <main className="main-area">
+        <header className="topbar">
+          <div className="breadcrumbs"><button className="mobile-menu icon-button" aria-label="Open navigation" onClick={()=>setMobileNavOpen(true)}><Menu size={19}/></button><span>TRACE-DF</span><ChevronRight size={14}/><strong>{title}</strong><span className="topbar-separator">/</span><span className="environment-label">LOCAL PREVIEW</span></div>
+          <div className="topbar-actions"><span className="topbar-scope-label">{route.kind==="case" ? route.caseId : "INVESTIGATOR WORKSPACE"}</span><button className="icon-button notification-button" aria-label="Notifications unavailable in preview" title="Notifications require backend services" disabled><Bell size={17}/></button><div className="topbar-avatar" aria-label="Demo investigator avatar">VG</div></div>
+        </header>
+        <div className="page-content">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div key={activePath} className="route-frame" initial={reducedMotion?false:{opacity:0,y:12,filter:"blur(5px)"}} animate={{opacity:1,y:0,filter:"blur(0px)"}} exit={reducedMotion?undefined:{opacity:0,y:-8,filter:"blur(4px)"}} transition={transition}>
+              {renderContent()}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+export default App;
