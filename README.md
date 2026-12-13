@@ -3,236 +3,169 @@
 
 **Beyond Evidence. Towards Intelligence.**
 
-TRACE-DF is an academic cybersecurity project exploring a case-centred digital-forensics workflow. The repository now contains two independently developed parts: a React/TypeScript frontend prototype on the frontend feature branch and an initial Python/Flask backend implementation on `main`.
+TRACE-DF is an academic cybersecurity project exploring an evidence-centred, case-based digital-forensics workflow. The project aims to help investigators organise cases, preserve digital evidence, examine supported artifacts, correlate indicators, reconstruct timelines and document investigative activity.
 
-> **Project status:** Under development. The Python/Flask API foundation exists on `main`; the React investigator workspace is in PR #1. They are not yet connected into a tested end-to-end application.
+> **Project status:** Under development. The repository's `main` branch currently contains an initial Python/Flask backend. The React/TypeScript frontend prototype is being developed separately in [PR #1](https://github.com/vagiiii/minor/pull/1). The two are not yet integrated into a tested end-to-end application.
 >
 > **Academic session:** 2026–2027  
-> **Domain:** Cybersecurity, digital forensics and investigation intelligence.
+> **Domain:** Cybersecurity · Digital Forensics · Investigation Intelligence
 
 ---
 
-## 1. Project goals
+## 1. Project objective
 
-The project is intended to support investigators in organising cases, preserving digital evidence, extracting supported artifacts, exploring relationships, reconstructing timelines, reviewing findings and documenting investigation activity.
+Digital investigations can involve evidence from many devices, formats and sources. Investigators need to preserve source material, understand where extracted artifacts came from, examine relationships, review possible correlations and maintain a defensible record of actions.
 
-The intended investigation lifecycle is:
+TRACE-DF is intended to support this workflow:
 
 1. Create and manage an investigation case.
-2. Register evidence and preserve the original file.
-3. Calculate and record a server-side integrity digest.
-4. Process supported file formats and retain processing provenance.
-5. Explore extracted artifacts and time-based events.
-6. Review cross-evidence indicators and relationships.
-7. Record investigator decisions and produce reports.
-8. Maintain case history and evidence chain-of-custody records.
+2. Register evidence and preserve the original source material.
+3. Calculate and record a trusted integrity digest.
+4. Process supported formats and retain processing provenance.
+5. Review extracted artifacts and time-based events.
+6. Explore cross-evidence indicators and relationships.
+7. Record investigator decisions and findings.
+8. Prepare structured reports and maintain case history.
 
-Not every step is implemented. The current implementation and limitations are documented below.
+This is the intended product workflow. Not every capability is implemented.
 
-## 2. Repository implementation status
+## 2. Current repository state
 
-| Area | Current state | Important boundary |
+The current `main` branch contains an initial Flask backend at the repository root:
+
+| Area | Current state | Boundary |
 |---|---|---|
-| React application | Present on `feature/trace-df-frontend-foundation` | Frontend prototype; not yet connected to the Flask APIs |
-| Investigator dashboard | Frontend prototype | Metrics and case lists use browser-local demonstration records |
-| Cases log and case workspaces | Frontend prototype | Demo records use localStorage; not the backend database |
-| Python API | Present on `main` | Initial Flask application and API modules |
-| Database | SQLite schema in backend code | No migration framework or production database deployment |
-| Authentication | Backend bearer-token checks and CLI user creation | No browser login/session/token-management API |
-| Evidence acquisition | Multipart upload, quarantine storage and SHA-256 calculation | Local-development implementation; production storage/security review required |
-| Integrity re-check | Re-hashes the stored original and compares digests | Does not independently establish authenticity or legal admissibility |
-| Chain of custody | Append-only-style, hash-linked event records with verification function | Not a blockchain; no external anchoring or digital signatures |
-| Forensic processing | File identification, text indicators and supported timestamp extraction | Disk images, memory dumps and PCAP/EWF are not fully parsed |
-| Timeline | API derives events from completed processing artifacts | Only events extracted by the implemented text parser are available |
-| Correlation | Exact indicator matching across evidence items in a case | A shared string does not prove a real-world relationship |
-| Graph | API returns evidence and shared-indicator nodes/edges | No graph database or advanced entity-resolution engine |
-| AI agents | Not implemented | No model orchestration, agent workers or AI-generated conclusions |
-| Findings and reports | Not implemented as backend workflows | No finding review API or report-generation/export service |
-| Automated tests | Initial backend pytest suite and frontend CI are being added in the frontend integration PR | Confirm the latest PR checks before treating tests as passed |
-| Deployment | Not implemented | No production deployment, secrets management or operational runbook |
+| Python API | Flask application factory and JSON API blueprints | Initial implementation; not production deployed |
+| Database | SQLite schema | No migration framework or production database deployment |
+| Authentication | Bearer-token checks and CLI user creation | No browser login, token expiry, revocation or refresh API |
+| Case management | Create, list, read, status transitions, manifest and activity routes | No general case editing, assignment, pagination or case-level ACLs |
+| Evidence intake | Multipart upload to a quarantine directory | Development implementation; security hardening still required |
+| Integrity | SHA-256 acquisition digest and re-verification | Detects changes to stored originals; does not establish authenticity/admissibility |
+| Chain of custody | Hash-linked event records and verification | Application log, not blockchain or digitally signed evidence |
+| Processing | File identification and deterministic text indicator/timestamp extraction | Narrow support; not full disk, memory or PCAP parsing |
+| Timeline | Events derived from supported completed processing artifacts | Limited to what the current parser extracts |
+| Correlation | Exact indicator type/value matches across evidence items | A match is a lead for review, not proof of a relationship |
+| Graph | Evidence and shared-indicator nodes/edges | No graph database or semantic entity-resolution engine |
+| AI agents | Not implemented | No agent orchestration or model execution |
+| Findings and reports | Not implemented as backend workflows | No finding approval or report-generation/export APIs |
+| Frontend | React/TypeScript prototype in PR #1 | Not yet part of `main` and not connected to Flask |
 
-The backend source currently lives at the repository root on `main` (for example `__init__.py`, `cases.py`, `evidence.py`, `processing.py`). The frontend lives under `frontend/` on the frontend feature branch. The intended integrated repository layout is described in [docs/TEAM_GIT_WORKFLOW.md](docs/TEAM_GIT_WORKFLOW.md).
-
-## 3. Actual technology stack
+## 3. Technology stack
 
 | Layer | Technology currently present |
 |---|---|
-| Frontend | React 19, TypeScript, Vite |
+| Frontend prototype | React 19, TypeScript, Vite |
 | Frontend motion | Motion for React |
 | Frontend icons | Lucide React |
 | Backend | Python, Flask and Click |
 | Database | SQLite |
-| Evidence digest | Python `hashlib`, SHA-256 |
-| Backend tests | pytest (test foundation added in the frontend integration branch) |
-| API style | Flask JSON endpoints |
-| Candidate future components | Specialist forensic parsers, AI services, graph database and container deployment; none should be treated as installed or operational until selected and tested |
+| Integrity digest | Python `hashlib`, SHA-256 |
+| Backend API | Flask JSON endpoints and multipart evidence upload |
 
-**The backend is Python/Flask, not Java/Spring Boot.** The older team documents that specified Java/Spring Boot are now being corrected to reflect the code Vaidika has pushed. The current backend version and dependency bounds are recorded in `requirements.txt`.
+The backend implementation is **Python/Flask, not Java/Spring Boot**. The frontend uses React and TypeScript. These are independent code areas until API authentication, DTOs and integration are agreed and tested.
 
-## 4. Python backend: current API surface
+Technologies such as Volatility 3, The Sleuth Kit, a graph database, an AI orchestration framework, Docker and external AI services are candidates for future evaluation. They are not represented as installed or integrated in the current backend.
 
-The initial Flask application factory is `create_app` in the repository-root package.
+## 4. Current Python API
 
-| Endpoint | Purpose | Current behaviour |
+The Flask application factory is `create_app` in the repository-root Python package. The current API prefix is `/api`.
+
+| Method | Endpoint | Current purpose |
 |---|---|---|
-| `GET /api/health` | Health check | Public health response |
-| `POST /api/cases` | Create a case | Investigator/admin role required |
-| `GET /api/cases` | List cases | Authenticated user |
-| `GET /api/cases/{case_id}` | Read case | Authenticated user |
-| `PATCH /api/cases/{case_id}/status` | Change status | Enforces the backend transition table |
-| `GET /api/cases/{case_id}/manifest` | Evidence manifest | Returns evidence metadata and a manifest digest |
-| `GET /api/cases/{case_id}/activity` | Case custody/activity records | Returns recorded case events |
-| `POST /api/evidence/upload` | Upload evidence | Multipart form with `case_id` and `file`; investigator/admin role required |
-| `GET /api/evidence` | List evidence | Optional `case_id` filter |
-| `GET /api/evidence/{evidence_id}` | Read evidence metadata | Authenticated user |
-| `POST /api/evidence/{evidence_id}/verify` | Re-check file integrity | Re-hashes the quarantined original |
-| `GET /api/evidence/{evidence_id}/custody` | Evidence custody history | Returns events for the evidence item |
-| `POST /api/processing` | Run a processing profile | Profiles: `identify`, `indicators`, `full`; refuses processing if integrity check fails |
-| `GET /api/processing` | List processing runs | Optional evidence filter |
-| `GET /api/processing/{run_id}` | Read a processing run | Includes artifact counts and limitations |
-| `GET /api/artifacts` | List artifacts | Requires `evidence_id` or `run_id`; supports type/limit/offset filters |
-| `GET /api/timeline?case_id=...` | Timeline from extracted log events | Supports ISO timestamp range and evidence filter |
-| `GET /api/correlation?case_id=...` | Cross-evidence exact-indicator matches | Matches indicator type/value across at least two evidence items |
-| `GET /api/graph?case_id=...` | Relationship response | Evidence nodes linked to shared-indicator nodes |
-| `GET /api/custody/verify` | Verify the hash-linked custody sequence | Reports validity and first invalid event |
+| GET | `/api/health` | Public health check |
+| POST | `/api/cases` | Create a case |
+| GET | `/api/cases` | List cases |
+| GET | `/api/cases/{case_id}` | Retrieve a case |
+| PATCH | `/api/cases/{case_id}/status` | Apply an allowed case status transition |
+| GET | `/api/cases/{case_id}/manifest` | Evidence manifest and digest |
+| GET | `/api/cases/{case_id}/activity` | Case activity/custody records |
+| POST | `/api/evidence/upload` | Multipart evidence upload using `case_id` and `file` |
+| GET | `/api/evidence` | List evidence, optionally filtered by `case_id` |
+| GET | `/api/evidence/{evidence_id}` | Retrieve evidence metadata |
+| POST | `/api/evidence/{evidence_id}/verify` | Re-hash the stored original and record the result |
+| GET | `/api/evidence/{evidence_id}/custody` | Evidence custody history |
+| POST | `/api/processing` | Run a supported processing profile |
+| GET | `/api/processing` | List processing runs |
+| GET | `/api/processing/{run_id}` | Retrieve a processing run |
+| GET | `/api/artifacts` | List artifacts for an evidence item or processing run |
+| GET | `/api/timeline?case_id=...` | Build a timeline from extracted events |
+| GET | `/api/correlation?case_id=...` | Return exact cross-evidence indicator matches |
+| GET | `/api/graph?case_id=...` | Return evidence/indicator nodes and edges |
+| GET | `/api/custody/verify` | Verify the hash-linked custody sequence |
 
-All endpoints other than `GET /api/health` require a bearer token. Tokens are currently created through the Flask CLI, not through a browser login endpoint:
+All routes except `GET /api/health` require a bearer token. User roles currently defined in code are `admin`, `investigator` and `reviewer`. Users and tokens are created through a Flask CLI command; the backend does not yet expose a browser login/session API.
 
-- Roles present in code: `admin`, `investigator`, `reviewer`.
-- Write access is restricted to investigator/admin for the operations that use the `WRITE` role tuple.
-- Reviewer users can read protected resources and perform evidence integrity re-checks.
-- The plaintext token is printed once by the CLI; store it securely and never commit it.
+### Case lifecycle
 
-Case status values in the backend are `open`, `in_progress`, `under_review`, `closed`, and `archived`. The transition table is enforced by the API. The frontend demo currently uses different labels and needs a deliberate DTO/status mapping before integration.
+The backend case statuses are:
 
-## 5. What the forensic processor actually supports
+- `open`
+- `in_progress`
+- `under_review`
+- `closed`
+- `archived`
 
-The current deterministic processor can:
+The API enforces a transition table. The frontend prototype currently has its own local demonstration labels; a deliberate mapping is required before integration.
 
-- Identify several file types from leading magic bytes (including common image/document/container signatures, executables, SQLite, gzip, PCAP/PCAPNG and EWF).
-- Extract pattern-based IPv4, URL, email and 64-character SHA-256 indicators from supported UTF-8 text.
-- Extract timestamps from supported ISO-8601 and syslog-style text lines.
-- Record processing profile, tool version, configuration, artifacts and limitations.
-- Refuse to process an evidence item if its stored original no longer matches its acquisition digest.
+## 5. Current forensic processing boundaries
 
-It does **not** perform full forensic parsing of disk images, memory images, PCAP/PCAPNG or EWF. The code explicitly identifies these formats and reports that specialist adapters are required. UTF-16 logs are not supported by the current text parser. Pattern matches are leads for investigator review, not proof.
+The current deterministic processor can identify a number of file signatures and extract pattern-based indicators and timestamps from supported UTF-8 text.
 
-The current graph and correlation endpoints use stored artifacts and exact indicator matches. They do not run AI reasoning, semantic entity resolution or a graph database.
+It can identify formats including common images/documents, ZIP containers, PE/ELF executables, SQLite, gzip, PCAP/PCAPNG and EWF. Identification does not mean the file is fully parsed.
 
-## 6. Evidence integrity and custody boundaries
+The current source explicitly requires specialist adapters for full EWF/PCAP handling. Full disk-image parsing, memory analysis with Volatility 3, full PCAP analysis, broad structured-log support and AI-assisted analysis are not implemented.
 
-The current evidence upload code streams files into a quarantine directory, calculates SHA-256 during acquisition, identifies file type from content, records metadata and adds custody events. The configured maximum request size is 512 MiB; text processing is capped at 50 MiB. A later integrity check re-hashes the stored original.
+Exact indicator matches and extracted timestamps should be treated as investigative leads. They must retain source references and be reviewed by an investigator.
 
-Custody events include the previous event hash and a hash of the new event payload. This is a **hash-linked, tamper-evident application log**, not a blockchain, digital signature system or externally anchored ledger. The current lock is process-local; a production multi-worker deployment needs a database-level transaction/locking design.
+## 6. Evidence integrity and responsible handling
 
-Before real evidence is handled, the team must implement and review secure deployment, access control, storage permissions, encryption-at-rest requirements, backup/restore, retention/deletion policy, audit monitoring, concurrency behaviour and incident response. Do not use real or confidential case material with the current development build.
+The current backend calculates SHA-256 during evidence acquisition, stores uploaded files in a quarantine directory, and can re-hash the stored original during a later integrity check.
 
-## 7. Known product and integration gaps
+The custody implementation links each event to the previous event hash. This is a hash-linked application log. It is **not blockchain**, a digital-signature system or an externally anchored ledger.
 
-These are confirmed gaps from inspecting the code and current frontend:
+Before real evidence is ever handled, the system requires reviewed access control, private storage, secure configuration, upload failure cleanup, transaction/concurrency design, encryption and backup policy, retention/deletion policy, monitoring and deployment hardening.
 
-1. **Project identity:** `main` previously contained a README titled NEXORA while the active product and frontend are named TRACE-DF. This README adopts TRACE-DF consistently; both teammates should confirm the final project name.
-2. **Frontend/backend contract mismatch:** frontend demo IDs, status names, ownership fields and evidence state labels do not match the Flask response models. The API contract must be rewritten from the actual Flask implementation.
-3. **Authentication integration:** the frontend has no login/session flow and the backend exposes no login/token-revocation endpoint. A secure development authentication workflow must be agreed before protected API integration.
-4. **Case management:** backend currently supports create/list/read and status transitions, but not general case editing, investigator assignment, pagination or case-level permissions.
-5. **Evidence UX/API:** frontend's evidence form currently saves metadata-only local drafts. It must be replaced with a real multipart API client, upload progress/error handling and backend-returned digest/custody details.
-6. **Processing:** the current processor is deterministic and narrow. Specialist parsers and validated adapters remain future work.
-7. **AI, findings and reports:** no AI execution, finding review, report composition or export backend APIs are implemented.
-8. **Testing and operations:** backend dependency management, automated tests, CI, database migration strategy, deployment and operational documentation are being added/defined; do not claim production readiness.
+**Use synthetic training files only. Do not upload real, confidential or personal forensic evidence to the current development build.**
 
-See [docs/BACKEND_IMPLEMENTATION_AUDIT.md](docs/BACKEND_IMPLEMENTATION_AUDIT.md), [docs/API_CONTRACT_DRAFT.md](docs/API_CONTRACT_DRAFT.md), and [docs/FRONTEND_IMPLEMENTATION_PLAN.md](docs/FRONTEND_IMPLEMENTATION_PLAN.md).
+## 7. Frontend prototype
 
-## 8. Run the frontend prototype
+The React frontend is currently developed on [`feature/trace-df-frontend-foundation`](https://github.com/vagiiii/minor/tree/feature/trace-df-frontend-foundation) and proposed for integration through [PR #1](https://github.com/vagiiii/minor/pull/1).
 
-Requirements: Node.js 22 and npm.
+The prototype includes:
+- Investigator Dashboard and multi-case register.
+- Case-specific workspace routes and ten module sections.
+- Local create/edit/status interactions for demonstration records.
+- Sample graph exploration with node search, type filtering, zoom and an inspector.
+- Metadata-only local evidence drafts.
+- Motion-based page transitions and responsive layouts.
 
-```powershell
-git clone https://github.com/vagiiii/minor.git
-cd minor
-git fetch origin
-git switch feature/trace-df-frontend-foundation
-git pull origin feature/trace-df-frontend-foundation
+The frontend is not yet connected to the Flask backend. Its browser-local demo records are not the shared case database. The evidence draft UI does not upload or hash file bytes.
 
-cd frontend
-npm install
-npm run typecheck
-npm run build
-npm run dev
-```
+## 8. Team ownership
 
-Open the local URL printed by Vite. The frontend currently uses illustrative browser-local data and is not connected to the backend API.
-
-## 9. Run the Python backend locally
-
-The backend source currently lives at the repository root on `main`. The example below assumes the repository folder is named `minor` and uses Windows PowerShell.
-
-```powershell
-git clone https://github.com/vagiiii/minor.git
-cd minor
-git switch main
-git pull origin main
-
-py -3.11 -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-
-# Keep runtime database and quarantine files inside the repository's ignored data folder.
-$env:TRACEDF_DATA = (Join-Path $PWD "data")
-
-# Run Flask from the parent directory so the repository root is importable as a package.
-cd ..
-flask --app minor:create_app run --debug
-```
-
-The API is available at `http://127.0.0.1:5000`; its public health check is `GET /api/health`.
-
-In a second PowerShell terminal, from the parent directory:
-
-```powershell
-flask --app minor:create_app create-user vagisha investigator
-```
-
-The command prints a bearer token once. Keep it private; do not place it in source code, screenshots, chat, README files or Git. For development tests, use generated synthetic fixtures only.
-
-## 10. Validation
-
-Frontend checks:
-
-```powershell
-cd frontend
-npm install
-npm run typecheck
-npm run build
-```
-
-Backend checks (from the repository root, after installing development requirements):
-
-```powershell
-pip install -r requirements-dev.txt
-pytest -q
-```
-
-The GitHub Actions workflow is being extended to run both frontend checks and backend tests on pull requests. Check the latest run rather than assuming an earlier run covers a newer commit.
-
-## 11. Team ownership and repository workflow
-
-| Team member | Current ownership |
+| Team member | Responsibility |
 |---|---|
 | Vagisha Goyal — 0827CY241071 | React/TypeScript frontend, UI/UX, animation, accessibility and frontend integration |
 | Vaidika Rai — 0827CY241072 | Python/Flask backend, data model, API, evidence handling, processing and backend tests |
-| Shared | Requirements, API/DTO contract, security review, integration tests and final acceptance |
+| Shared | Requirements, API contract, security review, integration testing and final acceptance |
 
-**Guide:** Prof. Sweta Gupta.  
-**Institution:** Acropolis Institute of Technology and Research.  
-**Department:** CSIT, Cybersecurity.  
-**Academic session:** 2026–2027.
+**Project guide:** Prof. Sweta Gupta  
+**Institution:** Acropolis Institute of Technology and Research  
+**Department:** CSIT · Cybersecurity  
+**Academic session:** 2026–2027
 
-Use focused feature branches and pull requests. Do not push new work directly to `main`. Follow [docs/TEAM_GIT_WORKFLOW.md](docs/TEAM_GIT_WORKFLOW.md) for the current branch and integration procedure.
+## 9. Research foundations
 
-## 12. Research foundations
+The design is informed by established digital-forensics guidance and standards, including:
 
-The project uses established digital-forensics guidance as design references, including NIST SP 800-86, RFC 3227, CASE/UCO and relevant forensic tool documentation. These references guide requirements; mentioning a standard or tool does not mean a corresponding integration is already implemented.
+- NIST SP 800-86, *Guide to Integrating Forensic Techniques into Incident Response*.
+- RFC 3227, *Guidelines for Evidence Collection and Archiving*.
+- CASE — Cyber-investigation Analysis Standard Expression.
+- UCO — Unified Cyber Ontology.
+- Relevant forensic tool documentation, including The Sleuth Kit and Volatility 3.
+
+These are research and design references. Listing a standard or tool does not imply that a corresponding integration exists in the current code.
 
 ---
 
-*TRACE-DF is an academic project under development. The repository contains prototype code and an initial backend implementation, not a production-ready forensic platform. All demonstrations should use synthetic test material.*
+*TRACE-DF is an academic project under development. The repository contains an initial Python/Flask backend and a separately developed frontend prototype; it is not a production-ready forensic platform.*
