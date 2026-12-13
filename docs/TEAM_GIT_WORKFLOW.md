@@ -1,138 +1,119 @@
 # TRACE-DF — Team Git and integration workflow
 
-This guide is for Vagisha (React/TypeScript frontend) and Vaidika (Java/Spring Boot backend). The aim is to keep the work independent while making integration through GitHub predictable.
+This guide reflects the repository after Vaidika's Python backend commit was pushed to main and Vagisha's React frontend is maintained in the frontend feature branch.
 
-## 1. Important terms
+## 1. Repository layout and current ownership
 
-- **Repository:** the shared project, `vagiiii/minor`.
-- **Branch:** an isolated line of work. A branch lets one person change code without replacing another person's work.
-- **Commit:** a saved snapshot of changes on a branch.
-- **Push:** sends local commits to GitHub.
-- **Pull request (PR):** asks the team to review and merge a branch into another branch.
-- **Merge:** brings the reviewed branch changes into the target branch. No manual copy/paste between project folders is needed.
+Repository: https://github.com/vagiiii/minor
 
-Do not work directly on `main`. Do not force-push a shared branch.
+- main contains Vaidika's initial Python/Flask backend at the repository root.
+- feature/trace-df-frontend-foundation contains Vagisha's React/TypeScript application, project documentation, backend dependency/test foundation, and integration workflow.
+- PR #1 brings the frontend/docs/test foundation into main: https://github.com/vagiiii/minor/pull/1
+- Backend source currently lives at repository root (__init__.py, cases.py, evidence.py, etc.); it has not been moved into a backend/ directory.
+- Backend stack is Python + Flask + SQLite, not Java/Spring Boot.
 
-## 2. Current branch situation
+## 2. Branch safety rules
 
-- `main` is the default integration branch.
-- `feature/trace-df-frontend-foundation` contains Vagisha's current React application, investigator dashboard, multi-case register, case workspaces, and frontend planning documents.
-- PR #1 is the frontend foundation PR: https://github.com/vagiiii/minor/pull/1
-- The frontend branch is intentionally separate from `main` while it is reviewed.
-- The Java backend is not yet present in this branch/repository baseline. Vaidika should create it in a separate `backend/` folder on her own branch.
+- Do not push work directly to main.
+- Do not force-push a shared branch.
+- Keep frontend and backend tasks in focused feature branches.
+- Open pull requests to main and review changes before merging.
+- Avoid editing the same shared file at the same time, especially README, API contract and GitHub workflow.
+- Never commit credentials, tokens, database files, generated runtime data, private case information or evidence files.
 
-## 3. Vagisha — continue frontend work
+## 3. Vagisha — frontend branch
 
-From the repository folder in VS Code terminal:
+Continue on the current frontend branch while PR #1 is being reviewed:
 
-```powershell
-git status
-git fetch origin
-git switch feature/trace-df-frontend-foundation
-git pull origin feature/trace-df-frontend-foundation
-```
+    git status
+    git fetch origin
+    git switch feature/trace-df-frontend-foundation
+    git pull origin feature/trace-df-frontend-foundation
 
-Work only in frontend-owned paths, primarily `frontend/`. Before pushing:
+Run frontend checks before committing:
 
-```powershell
-cd frontend
-npm install
-npm run typecheck
-npm run build
-cd ..
-git status
-git add frontend
-git commit -m "Describe the frontend change"
-git push origin feature/trace-df-frontend-foundation
-```
+    cd frontend
+    npm install
+    npm run typecheck
+    npm run build
+    cd ..
+    git status
+    git add frontend docs README.md .github requirements.txt requirements-dev.txt tests .gitignore
+    git commit -m "Describe the frontend or integration change"
+    git push origin feature/trace-df-frontend-foundation
 
-The existing PR #1 updates automatically when new commits are pushed to its head branch.
+PR #1 updates as commits are pushed to its head branch.
 
-## 4. Vaidika — create the Java backend branch
+## 4. Vaidika — Python backend work
 
-First ensure she has **Write** access to the GitHub repository. She can clone the same repository, then create a backend branch from the current `main`:
+Vaidika's initial Python/Flask implementation has already been pushed to main. She should not recreate a Java backend or create a duplicate backend folder. For subsequent work, create a new branch from the latest main:
 
-```powershell
-git clone https://github.com/vagiiii/minor.git
-cd minor
-git switch main
-git pull origin main
-git switch -c feature/backend-foundation
-```
+    git clone https://github.com/vagiiii/minor.git
+    cd minor
+    git switch main
+    git pull origin main
+    git switch -c feature/backend-short-task-name
 
-Create the Spring Boot project under:
+Work on backend-owned files. The current backend source is at repository root; if the team later decides to move it to backend/, make that a coordinated structural PR with updated imports, package invocation, tests and CI—not an ad-hoc folder move.
 
-```text
-backend/
-```
+Install and test:
 
-Keep Java source, Maven/Gradle files, backend tests, application configuration templates and backend documentation in `backend/`. Do not add passwords, API keys, private keys, database dumps or real forensic evidence to Git.
+    py -3.11 -m venv .venv
+    .venv\Scripts\Activate.ps1
+    pip install -r requirements-dev.txt
+    pytest -q
 
-When ready:
+After a backend change:
 
-```powershell
-git add backend
-git commit -m "Add Spring Boot backend foundation"
-git push -u origin feature/backend-foundation
-```
+    git status
+    git add __init__.py auth.py cases.py custody.py db.py evidence.py forensic.py processing.py analysis.py util.py tests requirements.txt requirements-dev.txt
+    git commit -m "Describe the backend change"
+    git push -u origin feature/backend-short-task-name
 
-Then on GitHub, open a pull request:
-- **Base:** `main`
-- **Compare:** `feature/backend-foundation`
-- Describe the endpoints, database choice, setup instructions, tests and anything not yet implemented.
-- Request Vagisha's review before merging.
+Open a pull request:
+- Base: main
+- Compare: your feature/backend-short-task-name branch
+- Include routes/DTO changes, setup instructions, tests and limitations.
+- Request Vagisha's review where frontend behaviour or the API contract changes.
 
-## 5. How the two codebases become one application
+## 5. How frontend and backend work combine
 
-You do not combine the folders manually. Git does this through reviewed pull requests.
+Both parts are in one Git repository. They do not need to be manually copied into each other's folders.
 
-1. Vagisha pushes frontend commits to her frontend branch and keeps PR #1 updated.
-2. Vaidika pushes Java commits to her backend branch and opens a separate backend PR to `main`.
-3. Both review each other's PRs and check the CI results.
-4. Merge the PRs into `main` after review. The repository then contains both `frontend/` and `backend/`.
-5. For API integration, Vagisha updates her frontend branch from the newly merged `main`, then implements the typed API client against the agreed OpenAPI contract.
-6. Test the complete browser-to-Java workflow before declaring a module complete.
-
-The PRs may be merged independently if their changes are in separate files. If both people edit the same shared file—especially `docs/API_CONTRACT_DRAFT.md`, README or a workflow file—coordinate first and resolve that change in one PR before the other depends on it.
+1. Vagisha develops frontend code on the frontend branch and updates PR #1.
+2. Vaidika develops backend code on her own feature branch and opens a separate PR to main.
+3. Each PR is reviewed and passes the applicable CI checks.
+4. Once PR #1 is merged, main contains the React frontend and Python backend together.
+5. Vaidika's future backend PRs add changes to the shared backend code; Vagisha's frontend PRs consume the approved API contracts.
+6. Integrate one vertical slice at a time, beginning with case list/create/read, then evidence upload/hash/custody, then processing, timeline and graph.
 
 ## 6. Updating a feature branch after main changes
 
-After a reviewed PR is merged into `main`, refresh the other local branch. Example for Vagisha:
+After a PR is merged to main:
 
-```powershell
-git fetch origin
-git switch main
-git pull origin main
-git switch feature/trace-df-frontend-foundation
-git merge main
-```
+    git fetch origin
+    git switch main
+    git pull origin main
+    git switch feature/trace-df-frontend-foundation
+    git merge main
 
-If Git reports conflicts, stop and resolve each marked file in VS Code. Then run the frontend checks and commit the merge. Do not delete conflict markers by guessing, and do not use `git reset --hard` or `git push --force` to make a conflict disappear.
+For Vaidika, replace the last branch name with her current backend feature branch. Resolve conflicts in VS Code, run all relevant tests, then commit and push the merge.
 
-Vaidika follows the same process on `feature/backend-foundation`, running backend tests after merging `main`.
+Do not use git reset --hard or git push --force to hide conflicts. If a shared file conflicts, coordinate and preserve both sets of required changes.
 
-## 7. API agreement before integration
+## 7. API contract and integration rules
 
-The endpoint and DTO shapes in `docs/API_CONTRACT_DRAFT.md` are proposals, not an implemented service. Before connecting a frontend feature:
+The Flask backend currently uses unversioned /api routes, bearer tokens created via a CLI command, and SQLite. The frontend demo's IDs/statuses/fields do not yet match the Flask DTOs.
 
-- Vaidika confirms the route, request/response DTOs, validation rules, permissions and status transitions.
-- Vaidika publishes or updates the OpenAPI specification and provides a working local example.
-- Vagisha maps the approved contract into TypeScript types and the API client.
-- Both agree on success, empty, validation, forbidden, not-found, server-error and retry behaviour.
-- Test one complete vertical slice before adding another.
+Before integration:
+- Vaidika confirms request/response shapes, validation, roles and status transitions from actual route implementations.
+- Vaidika publishes OpenAPI documentation for the real routes.
+- Vagisha maps server DTOs into typed frontend models and implements request/error/loading states.
+- Both agree on token provisioning for development and a secure production login/identity solution.
+- Server responses remain authoritative for IDs, statuses, timestamps, hashes, processing output and custody.
 
-Recommended first slice: login/session (once approved), list cases, create a case, read a case, update case details. Next: register evidence metadata and upload using server-side storage/hash services.
+See docs/API_CONTRACT_DRAFT.md and docs/BACKEND_IMPLEMENTATION_AUDIT.md.
 
-## 8. Definition of done for a PR
+## 8. Forensic data safety
 
-- The branch contains only its intended work.
-- Setup and run instructions are included.
-- Relevant tests, type-checks and production builds pass.
-- No secrets, personal evidence or generated build directories are committed.
-- Demo fixtures are labelled and not represented as real investigation records.
-- The PR explains what is implemented and what remains.
-- At least one teammate reviews the changes before merge.
-
-## 9. Safety note for forensic data
-
-Git is not an evidence vault. Never commit real case evidence, disk images, memory captures, personal data, credentials or private acquisition records. Production evidence storage, integrity calculations, custody recording, access control, backup and retention must be designed and implemented in the backend—not simulated using browser storage or Git.
+Git is not an evidence vault. Do not commit disk images, memory dumps, PCAPs, private evidence, user data, tokens or generated SQLite files. Runtime data is excluded by .gitignore. Use synthetic fixtures for tests and demos only. Production storage, integrity, custody, retention, backup, access control and incident response must be designed and reviewed before real evidence is handled.
