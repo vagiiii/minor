@@ -2,7 +2,7 @@
 
 **Frontend owner:** Vagisha Goyal  
 **Backend owner:** Vaidika Rai  
-**Stack:** React + TypeScript frontend; Java + Spring Boot backend
+**Stack:** React + TypeScript frontend; Python + Flask backend; SQLite
 
 This roadmap divides the work so both people can develop in parallel without duplicating responsibilities or guessing each other's interfaces. It is a delivery checklist, not a calendar estimate. Complete and verify each milestone before treating its dependent integration as finished.
 
@@ -36,17 +36,17 @@ You own the browser-facing product:
 - User journeys, page structure, navigation, visual design system, responsive layouts, and motion system.
 - React/TypeScript components, frontend state, forms, client-side validation, file-selection UX, and accessible interactions.
 - Case and evidence workspaces, agent console, graph, timeline, findings, reports, audit views, and settings screens.
-- Typed API client and integration with Vaidika's documented Spring Boot endpoints.
+- Typed API client and integration with Vaidika's documented Flask API endpoints.
 - Loading, empty, error, retry, permission-denied, success, and offline states.
 - Frontend test coverage, responsive QA, accessibility, and animation performance.
 
 You do not implement backend authentication, trusted evidence storage, server-side hashing, parser execution, database writes, AI model calls, or access-control enforcement. The UI requests these operations through APIs; the server owns them.
 
-### Vaidika Rai — Java / Spring Boot backend
+### Vaidika Rai — Python / Flask backend
 
 Vaidika owns the server-side system:
 
-- Spring Boot project foundation, configuration, persistence, migrations, domain models, and service boundaries.
+- Python/Flask application, configuration, persistence, database schema/migrations, domain models, and service boundaries.
 - Authentication, user/role handling, and server-side authorisation.
 - Case lifecycle and case membership/ownership.
 - Evidence registration, upload handling, secure storage integration, metadata records, trusted hashing, integrity checks, and chain-of-custody events.
@@ -75,7 +75,7 @@ Vaidika does not own the browser UI, React design system, page animations, or fr
 **Both**
 - Review the README and this roadmap together.
 - Confirm the feature inventory in Section 4.
-- Confirm React + TypeScript and Java + Spring Boot.
+- Confirm React + TypeScript and Python + Flask (backend source now exists on main).
 - Agree the minimum viable evidence types and supported parsing scope.
 - Decide which features are MVP and which are stretch goals.
 - Create issues for tasks and keep work on feature branches.
@@ -86,7 +86,7 @@ Vaidika does not own the browser UI, React design system, page animations, or fr
 - Create a screen-to-feature checklist.
 
 **Vaidika**
-- Create the Spring Boot project skeleton and document Java/Spring versions.
+- Confirm supported Python version and document Flask/runtime dependency versions; the initial Flask app is already on main.
 - Propose domain entities and persistence choices.
 - Identify external forensic tools and platform dependencies before committing to them.
 
@@ -121,7 +121,7 @@ Vaidika does not own the browser UI, React design system, page animations, or fr
 - Add reduced-motion behaviour and keyboard focus rules.
 
 **Vaidika**
-- Complete Spring Boot structure: controllers, services, repositories, DTOs, validation, exception handling, configuration profiles, and migration tooling.
+- Harden the Flask structure: blueprints, service boundaries, DTOs, validation, exception handling, configuration profiles, and migration tooling.
 - Add authentication and server-side role/permission checks.
 - Add health checks and structured application logs without logging evidence contents or secrets.
 
@@ -195,7 +195,7 @@ Vaidika does not own the browser UI, React design system, page animations, or fr
 - Persist relevant model/configuration versions without leaking secrets.
 - Validate model output against schemas and mark ungrounded/unsupported claims.
 - Store outputs as suggestions requiring investigator review.
-- Agree the implementation approach: Java orchestration or a separate internal AI service behind a documented API. Do not add a separate runtime without agreement.
+- Agree the implementation approach: Python orchestration or a separate internal AI service behind a documented API. Do not add a separate runtime without agreement.
 
 **Acceptance:** one controlled test task can be submitted, tracked, and completed/failed; output is schema-validated and carries source references; UI shows it as a suggestion until reviewed.
 
@@ -314,11 +314,11 @@ Suggested processing states: QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED. Fina
 
 ## 6. Branching and review workflow
 
-For the exact clone, branch, push, pull-request, update and conflict-resolution commands, follow [TEAM_GIT_WORKFLOW.md](TEAM_GIT_WORKFLOW.md). The current frontend foundation PR remains separate from `main`; Vaidika should create her Java backend branch independently from `main` and keep backend code under `backend/`.
+For the exact clone, branch, push, pull-request, update and conflict-resolution commands, follow [TEAM_GIT_WORKFLOW.md](TEAM_GIT_WORKFLOW.md). Vaidika's initial Python/Flask backend is already on `main`; Vagisha's frontend branch now needs to merge that backend commit before PR #1 can be treated as an integrated application. Backend code currently lives at the repository root, not under `backend/`.
 
 - main stays the stable integration branch.
 - Vagisha continues on `feature/trace-df-frontend-foundation` while PR #1 is under review; later frontend slices can use `feature/frontend-*` branches.
-- Vaidika uses `feature/backend-*` branches and owns the `backend/` directory.
+- Vaidika uses `feature/backend-*` branches and owns the current root-level Python backend files (`__init__.py`, `auth.py`, `cases.py`, `custody.py`, `db.py`, `evidence.py`, `forensic.py`, `processing.py`, `analysis.py`, `util.py`).
 - Keep PRs focused and target `main`; merge frontend and backend independently when the changes do not depend on unmerged shared files.
 - Coordinate edits to shared API/docs/workflow files to avoid simultaneous conflicting changes.
 - Each feature is submitted as a pull request with tests and screenshots/logs where appropriate.
@@ -343,17 +343,17 @@ For the exact clone, branch, push, pull-request, update and conflict-resolution 
 
 ### Vagisha — frontend work remaining
 
-The current React branch now includes an investigator dashboard, multi-case log, case-specific workspace routes, case editing/status controls, a sample graph explorer and metadata-only evidence draft intake. All records remain browser-local demo data. Focus next on:
+The current React branch includes an investigator dashboard, multi-case log, case-specific workspace routes, case edit/status controls, a sample graph explorer and metadata-only evidence intake. Flask backend endpoints now also exist on `main`, but the frontend is not connected to them yet. Focus next on:
 
 1. Run the frontend locally and complete desktop/mobile visual and interaction QA.
-2. Add URL routing, deep links, browser history and a not-found route.
+2. Harden URL routing with authentication guards, route-level error handling and deep-link tests; URL paths, browser history and a not-found view are already implemented.
 3. Refactor the workspace page into feature modules and reusable design-system components.
 4. Complete case forms, edit/status/close UI, validation, pagination and all loading/empty/error states.
-5. Complete evidence drag/drop, type/size guidance, upload UX states, custody-history and artifact-detail views. Keep upload/verification disabled until server endpoints exist.
-6. Complete graph pan/zoom/filter/search and keyboard-accessible relationship list; complete timeline range/timezone/source filters.
+5. Replace metadata-only browser drafts with the Flask multipart upload, backend hash verification, evidence detail and custody history; add upload progress/failure/retry states and align the endpoint contract.
+6. Connect graph and timeline to Flask analysis endpoints; add pan/drag, fit-to-view, keyboard-accessible relationship list, source links and richer timeline filters.
 7. Complete AI task detail/review, findings editor/history, report composer/export UX, and audit filters.
 8. Add unit/component/E2E tests and browser-based accessibility checks.
-9. Integrate one vertical slice at a time from the approved OpenAPI contract.
+9. Integrate one vertical slice at a time from an OpenAPI specification generated from the actual Flask routes.
 
 See [FRONTEND_IMPLEMENTATION_PLAN.md](FRONTEND_IMPLEMENTATION_PLAN.md) for the frontend-only sequence and implementation notes.
 
