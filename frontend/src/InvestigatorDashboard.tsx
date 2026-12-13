@@ -5,6 +5,8 @@ import {
   Plus, ShieldAlert, Sparkles, Workflow
 } from "lucide-react";
 import { loadCases, type CaseRecord } from "./caseStore";
+import { ForensicTraceCanvas } from "./ForensicTraceCanvas";
+import { InvestigationJourney } from "./InvestigationJourney";
 
 const reveal = {
   hidden: { opacity: 0, y: 18, filter: "blur(7px)" },
@@ -27,17 +29,24 @@ export function InvestigatorDashboard({ onNavigate, reducedMotion }: {
 
   return (
     <motion.div className="investigator-dashboard" initial={reducedMotion ? false : "hidden"} animate="visible" variants={variants}>
-      <motion.header className="page-heading dashboard-heading" variants={reducedMotion ? undefined : reveal}>
-        <div>
+      <motion.section className="dashboard-hero" variants={reducedMotion ? undefined : reveal} aria-labelledby="dashboard-title">
+        <div className="dashboard-hero-copy">
           <div className="eyebrow"><span className="eyebrow-line" /> INVESTIGATOR CONSOLE <span className="eyebrow-index">/ 001</span></div>
-          <h1>Good evening, <span>Investigator.</span></h1>
-          <p className="page-subtitle">Your investigation workspace, case activity and review queue.</p>
+          <div className="dashboard-hero-overline">EVIDENCE / CONTEXT / INTELLIGENCE</div>
+          <h1 id="dashboard-title">Find the signal.<br/><em>Preserve the truth.</em></h1>
+          <p className="page-subtitle">A case-centred workspace for collecting, examining and connecting digital evidence—with the investigator in control.</p>
+          <div className="dashboard-hero-actions">
+            <button className="button-primary" onClick={() => onNavigate("/cases?create=1")}><Plus size={16}/> Start an investigation <span className="button-shortcut">↗</span></button>
+            <button className="dashboard-text-action" onClick={() => onNavigate("/cases")}>Explore case register <ArrowUpRight size={15}/></button>
+          </div>
+          <div className="dashboard-hero-foot"><span><i/> LOCAL DEMONSTRATION ENVIRONMENT</span><span>TRACE-DF / FIELD CONSOLE 01</span></div>
         </div>
-        <div className="heading-actions">
-          <span className="sync-label"><span className="sync-dot" /> LOCAL DEMO DATA</span>
-          <button className="button-primary" onClick={() => onNavigate("/cases?create=1")}><Plus size={16} /> Create case <span className="button-shortcut">↗</span></button>
+        <div className="dashboard-hero-visual" aria-label="Decorative cursor-reactive forensic trace visual">
+          <ForensicTraceCanvas reducedMotion={reducedMotion}/>
+          <div className="dashboard-hero-visual-caption"><span>RELATIONSHIP FIELD</span><strong>01—05 / SIGNAL MAP</strong></div>
         </div>
-      </motion.header>
+        <div className="dashboard-hero-index" aria-hidden="true">T—DF</div>
+      </motion.section>
 
       <motion.div className="investigator-banner" variants={reducedMotion ? undefined : reveal}>
         <div className="investigator-banner-mark"><Sparkles size={18} /></div>
@@ -90,6 +99,7 @@ export function InvestigatorDashboard({ onNavigate, reducedMotion }: {
           </div>
         </motion.article>
       </section>
+      <InvestigationJourney reducedMotion={reducedMotion}/>
       <motion.footer className="page-footer" variants={reducedMotion ? undefined : reveal}>
         <div><span className="footer-mark">T</span><span>TRACE-DF <small>INVESTIGATION INTELLIGENCE</small></span></div>
         <span>INVESTIGATOR CONSOLE <b>0.2.0</b></span><span>ALL VALUES ARE ILLUSTRATIVE</span>
