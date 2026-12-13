@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   # Feature branches are validated through their pull request to avoid
-  # running the same two jobs once on push and again on pull_request.
+  # duplicate push-plus-PR runs.
   push:
     branches: [main]
 
@@ -36,29 +36,62 @@ jobs:
       - name: Build production bundle
         run: npm run build
 
-  validate-docs:
-    name: Validate repository documentation
+  backend-tests:
+    name: Python Flask backend tests
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Check required project documents
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install backend test dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements-dev.txt
+
+      - name: Run backend tests
+        run: pytest -q
+
+  validate-docs:
+    name: Validate repository documentation and project files
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Check required project documents and backend files
         shell: bash
         run: |
           set -euo pipefail
           test -s README.md
           test -s docs/FRONTEND_IMPLEMENTATION_PLAN.md
+          test -s docs/TEAM_ROADMAP.md
+          test -s docs/API_CONTRACT_DRAFT.md
+          test -s docs/BACKEND_IMPLEMENTATION_AUDIT.md
+          test -s docs/TEAM_GIT_WORKFLOW.md
+          test -s requirements.txt
+          test -s requirements-dev.txt
+          test -s tests/test_backend.py
           test -s frontend/package.json
           test -s frontend/src/App.tsx
           test -s frontend/src/main.tsx
           test -s frontend/src/styles.css
+          test -s __init__.py
+          test -s cases.py
+          test -s evidence.py
+          test -s processing.py
 
       - name: Check for accidental conflict markers
         shell: bash
         run: |
           set -euo pipefail
-          if grep -RInE '^(<<<<<<< |=======|>>>>>>> )' README.md docs frontend/src .github; then
+          if grep -RInE '^(<<<<<<< |=======|>>>>>>> )' README.md docs frontend/src .github tests *.py; then
             echo "Conflict markers found."
             exit 1
           fi
