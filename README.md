@@ -3,245 +3,236 @@
 
 **Beyond Evidence. Towards Intelligence.**
 
-TRACE-DF is an academic digital-forensics project that aims to bring evidence handling, forensic artifact analysis, investigation timelines, relationship discovery, and AI-assisted investigative support into one case-centred platform.
+TRACE-DF is an academic cybersecurity project exploring a case-centred digital-forensics workflow. The repository now contains two independently developed parts: a React/TypeScript frontend prototype on the frontend feature branch and an initial Python/Flask backend implementation on `main`.
 
-The platform is being designed around a complete investigation lifecycle: creating a case, registering evidence, preserving and verifying its integrity, extracting and analysing artifacts, connecting entities and events, reviewing findings, producing reports, and closing the case with an auditable history.
-
-> **Project status:** Under development — multi-screen frontend prototype; backend implementation pending  
+> **Project status:** Under development. The Python/Flask API foundation exists on `main`; the React investigator workspace is in PR #1. They are not yet connected into a tested end-to-end application.
+>
 > **Academic session:** 2026–2027  
-> **Domain:** Cybersecurity, Digital Forensics, Artificial Intelligence  
-> **Project guide:** Prof. Sweta Gupta
+> **Domain:** Cybersecurity, digital forensics and investigation intelligence.
 
 ---
 
-## 1. The problem
+## 1. Project goals
 
-Digital investigations can involve many files, devices, accounts, logs, timestamps, and other artifacts. When evidence is handled in separate tools and records, investigators may find it difficult to:
+The project is intended to support investigators in organising cases, preserving digital evidence, extracting supported artifacts, exploring relationships, reconstructing timelines, reviewing findings and documenting investigation activity.
 
-- Maintain a consistent record of evidence and its handling history.
-- Verify that registered evidence has not changed during later handling.
-- Extract and organise metadata and forensic artifacts from different sources.
-- Reconstruct events from timestamps spread across multiple artifacts.
-- Discover and explain relationships between evidence, entities, and events.
-- Track what automated analysis did, what it produced, and which evidence supports a finding.
-- Prepare reports that connect conclusions back to their sources.
+The intended investigation lifecycle is:
 
-TRACE-DF proposes a unified workflow to make this information easier to organise, examine, correlate, review, and document.
+1. Create and manage an investigation case.
+2. Register evidence and preserve the original file.
+3. Calculate and record a server-side integrity digest.
+4. Process supported file formats and retain processing provenance.
+5. Explore extracted artifacts and time-based events.
+6. Review cross-evidence indicators and relationships.
+7. Record investigator decisions and produce reports.
+8. Maintain case history and evidence chain-of-custody records.
 
-## 2. Project objectives
+Not every step is implemented. The current implementation and limitations are documented below.
 
-1. Provide case-centred management for investigation creation, ownership, progress, review, and closure.
-2. Register and organise digital evidence with source details, metadata, and handling history.
-3. Calculate and re-check cryptographic hashes for evidence-integrity monitoring.
-4. Extract and normalise metadata and forensic artifacts using suitable analysis tools.
-5. Reconstruct event timelines and correlate related artifacts.
-6. Represent relationships between cases, evidence, entities, and events through an investigation graph.
-7. Coordinate AI-assisted analysis tasks with traceable inputs, outputs, and evidence references.
-8. Keep investigators in control of validation, interpretation, and final conclusions.
-9. Generate structured, evidence-linked investigation reports.
-10. Maintain an auditable history of important case and evidence operations.
+## 2. Repository implementation status
 
-## 3. Proposed investigation lifecycle
-
-~~~text
-CREATE CASE
-    |
-    v
-REGISTER / ACQUIRE EVIDENCE
-    |
-    v
-CALCULATE INTEGRITY HASH + RECORD CUSTODY EVENT
-    |
-    v
-EXTRACT METADATA AND FORENSIC ARTIFACTS
-    |
-    v
-NORMALISE ARTIFACTS AND IDENTIFY ENTITIES
-    |
-    +----------------------+----------------------+
-    |                      |                      |
-    v                      v                      v
-TIMELINE             RELATIONSHIP GRAPH      AI-ASSISTED TASKS
-RECONSTRUCTION       AND CORRELATION         AND ANALYSIS
-    |                      |                      |
-    +----------------------+----------------------+
-                           |
-                           v
-                  INVESTIGATOR REVIEW
-                           |
-                           v
-                EVIDENCE-LINKED FINDINGS
-                           |
-                           v
-                 REPORT AND CASE CLOSURE
-~~~
-
-This is the proposed end-to-end workflow. It describes the intended system and does not imply that every stage is implemented today.
-
-## 4. Core modules and expected responsibilities
-
-| Module | Intended responsibility |
-|---|---|
-| Authentication and roles | Sign-in, user identity, permissions, and investigator access |
-| Case management | Create, assign, update, review, and close investigation cases |
-| Evidence management | Register files/artifacts, source information, metadata, and evidence references |
-| Integrity and custody | Hash calculation/re-checks and a traceable chain-of-custody event history |
-| Forensic processing | Metadata extraction, artifact parsing, normalisation, and processing-job status |
-| AI-agent orchestration | Run defined analysis tasks and retain inputs, outputs, status, errors, and evidence references |
-| Investigation graph | Represent and explore relationships between evidence, entities, and events |
-| Timeline reconstruction | Normalise timestamps, order events, and support event correlation |
-| Findings and review | Record investigator-reviewed findings, rationale, and supporting evidence |
-| Reporting | Prepare and export structured investigation reports |
-| Audit and administration | Record important actions and manage system configuration and access |
-
-## 5. Technology direction
-
-The current team division is:
-
-| Layer | Current direction | Owner |
+| Area | Current state | Important boundary |
 |---|---|---|
-| Frontend | React, TypeScript, Vite | Vagisha Goyal |
-| Backend | Java, Spring Boot | Vaidika Rai |
-| Frontend/backend communication | Versioned REST API; API contract and OpenAPI specification to be agreed | Shared |
-| Data persistence | Select and document relational, file/object, and graph storage based on the approved data model | Vaidika, with shared review |
-| Forensic processing | Evaluate suitable parsers/tooling against supported evidence types and the project environment | Vaidika, with shared review |
-| AI orchestration | Decide the execution approach and model/provider boundary before implementation | Shared |
+| React application | Present on `feature/trace-df-frontend-foundation` | Frontend prototype; not yet connected to the Flask APIs |
+| Investigator dashboard | Frontend prototype | Metrics and case lists use browser-local demonstration records |
+| Cases log and case workspaces | Frontend prototype | Demo records use localStorage; not the backend database |
+| Python API | Present on `main` | Initial Flask application and API modules |
+| Database | SQLite schema in backend code | No migration framework or production database deployment |
+| Authentication | Backend bearer-token checks and CLI user creation | No browser login/session/token-management API |
+| Evidence acquisition | Multipart upload, quarantine storage and SHA-256 calculation | Local-development implementation; production storage/security review required |
+| Integrity re-check | Re-hashes the stored original and compares digests | Does not independently establish authenticity or legal admissibility |
+| Chain of custody | Append-only-style, hash-linked event records with verification function | Not a blockchain; no external anchoring or digital signatures |
+| Forensic processing | File identification, text indicators and supported timestamp extraction | Disk images, memory dumps and PCAP/EWF are not fully parsed |
+| Timeline | API derives events from completed processing artifacts | Only events extracted by the implemented text parser are available |
+| Correlation | Exact indicator matching across evidence items in a case | A shared string does not prove a real-world relationship |
+| Graph | API returns evidence and shared-indicator nodes/edges | No graph database or advanced entity-resolution engine |
+| AI agents | Not implemented | No model orchestration, agent workers or AI-generated conclusions |
+| Findings and reports | Not implemented as backend workflows | No finding review API or report-generation/export service |
+| Automated tests | Initial backend pytest suite and frontend CI are being added in the frontend integration PR | Confirm the latest PR checks before treating tests as passed |
+| Deployment | Not implemented | No production deployment, secrets management or operational runbook |
 
-Neo4j, specialist forensic utilities, external AI services, Docker, and other infrastructure are candidate technologies where they solve a defined requirement. They are not represented as installed or operational until selected, implemented, and tested. Blockchain is not a prerequisite for the first release; the minimum integrity design is based on cryptographic hashing plus a well-controlled audit/chain-of-custody record.
+The backend source currently lives at the repository root on `main` (for example `__init__.py`, `cases.py`, `evidence.py`, `processing.py`). The frontend lives under `frontend/` on the frontend feature branch. The intended integrated repository layout is described in [docs/TEAM_GIT_WORKFLOW.md](docs/TEAM_GIT_WORKFLOW.md).
 
-## 6. Evidence integrity and responsible investigation
+## 3. Actual technology stack
 
-TRACE-DF must treat evidence as sensitive, source material—not as ordinary UI content.
-
-- Preserve the original evidence and distinguish it from derived or parsed artifacts.
-- Record source details, registration time, responsible user, and relevant handling actions.
-- Calculate a cryptographic hash at the trusted backend boundary and retain the algorithm and value.
-- Re-check integrity when required and record the result as a new event rather than overwriting history.
-- Keep access to evidence and investigation data permission-controlled.
-- Make processing failures, incomplete analysis, and uncertainty visible.
-- Keep AI-generated suggestions separate from investigator-confirmed findings.
-- Link findings to supporting evidence/artifacts and retain the review decision.
-- Do not claim that a hash, audit log, or blockchain record alone proves authenticity or legal admissibility.
-
-Real evidence must not be uploaded to the current demo interface. The present frontend prototype is not an operational evidence-handling system.
-
-## 7. Current implementation status
-
-| Area | Status |
+| Layer | Technology currently present |
 |---|---|
-| React application shell and dedicated investigator dashboard | Implemented as local demo prototype |
-| Multi-case register and case-scoped workspace routes | Implemented with browser-local demo records; not backend persistence |
-| Case register search/status filter/sorting, create/edit, assignment and status change with closure confirmation | Implemented with localStorage demo persistence; no server-side case workflow or real investigator identities |
-| URL path navigation, direct links, browser back/forward and not-found view | Implemented with lightweight History API routing; authentication guards are not implemented |
-| Session-level motion/density preferences and responsive navigation | Implemented; preferences are not persisted |
-| Visual system, responsive layout, reduced-motion behaviour, staggered dashboard reveals and enhanced page/case transitions | Initial implementation; supplied Instagram references still need review and exact motion recreation |
-| Live case-management API workflows and server persistence | Planned; Java backend required; current case records persist only in this browser |
-| Case-scoped evidence metadata draft intake | Implemented as browser-local metadata-only drafts; original files are not uploaded or hashed |\n| Evidence upload and trusted integrity processing | Planned; backend required |
-| Forensic parsing and normalisation | Planned; tool selection required |
-| AI-agent execution | Planned; orchestration decision and backend required |
-| Sample case graph search/type filters/zoom/node inspector | Implemented for one synthetic fixture; no graph API, pan/drag or persistent relationships |
-| Timeline reconstruction | Planned |
-| Findings and reporting | Planned |
-| Java / Spring Boot backend | Not yet present in this repository |
-| End-to-end integration | Not yet available |
+| Frontend | React 19, TypeScript, Vite |
+| Frontend motion | Motion for React |
+| Frontend icons | Lucide React |
+| Backend | Python, Flask and Click |
+| Database | SQLite |
+| Evidence digest | Python `hashlib`, SHA-256 |
+| Backend tests | pytest (test foundation added in the frontend integration branch) |
+| API style | Flask JSON endpoints |
+| Candidate future components | Specialist forensic parsers, AI services, graph database and container deployment; none should be treated as installed or operational until selected and tested |
 
-All values, activity entries, graph nodes, and processing indicators shown in the prototype are illustrative sample data. They must not be interpreted as real investigation results.
+**The backend is Python/Flask, not Java/Spring Boot.** The older team documents that specified Java/Spring Boot are now being corrected to reflect the code Vaidika has pushed. The current backend version and dependency bounds are recorded in `requirements.txt`.
 
-## 8. Team ownership
+## 4. Python backend: current API surface
 
-### Vagisha Goyal — Frontend and product experience
-- Own the React/TypeScript application, information architecture, visual system, responsive interface, and animations.
-- Build the case, evidence, graph, timeline, agent, findings, reporting, and administration experiences.
-- Implement typed API clients, form validation, loading/error/empty states, and frontend integration against the agreed API contract.
-- Own frontend accessibility, responsive behaviour, visual QA, and browser-level tests.
+The initial Flask application factory is `create_app` in the repository-root package.
 
-### Vaidika Rai — Java backend
-- Own the Java/Spring Boot application, domain models, persistence, authentication/authorisation, APIs, and backend validation.
-- Implement case and evidence lifecycle services, trusted hash processing, and chain-of-custody/audit events.
-- Implement forensic processing jobs, artifact normalisation, graph/timeline services, AI task orchestration, and report data services.
-- Own backend unit/integration tests, API documentation, and deployment configuration.
+| Endpoint | Purpose | Current behaviour |
+|---|---|---|
+| `GET /api/health` | Health check | Public health response |
+| `POST /api/cases` | Create a case | Investigator/admin role required |
+| `GET /api/cases` | List cases | Authenticated user |
+| `GET /api/cases/{case_id}` | Read case | Authenticated user |
+| `PATCH /api/cases/{case_id}/status` | Change status | Enforces the backend transition table |
+| `GET /api/cases/{case_id}/manifest` | Evidence manifest | Returns evidence metadata and a manifest digest |
+| `GET /api/cases/{case_id}/activity` | Case custody/activity records | Returns recorded case events |
+| `POST /api/evidence/upload` | Upload evidence | Multipart form with `case_id` and `file`; investigator/admin role required |
+| `GET /api/evidence` | List evidence | Optional `case_id` filter |
+| `GET /api/evidence/{evidence_id}` | Read evidence metadata | Authenticated user |
+| `POST /api/evidence/{evidence_id}/verify` | Re-check file integrity | Re-hashes the quarantined original |
+| `GET /api/evidence/{evidence_id}/custody` | Evidence custody history | Returns events for the evidence item |
+| `POST /api/processing` | Run a processing profile | Profiles: `identify`, `indicators`, `full`; refuses processing if integrity check fails |
+| `GET /api/processing` | List processing runs | Optional evidence filter |
+| `GET /api/processing/{run_id}` | Read a processing run | Includes artifact counts and limitations |
+| `GET /api/artifacts` | List artifacts | Requires `evidence_id` or `run_id`; supports type/limit/offset filters |
+| `GET /api/timeline?case_id=...` | Timeline from extracted log events | Supports ISO timestamp range and evidence filter |
+| `GET /api/correlation?case_id=...` | Cross-evidence exact-indicator matches | Matches indicator type/value across at least two evidence items |
+| `GET /api/graph?case_id=...` | Relationship response | Evidence nodes linked to shared-indicator nodes |
+| `GET /api/custody/verify` | Verify the hash-linked custody sequence | Reports validity and first invalid event |
 
-Both team members share requirements, API contract decisions, integration testing, security review, and final acceptance. The detailed work breakdown is maintained in [docs/TEAM_ROADMAP.md](docs/TEAM_ROADMAP.md). The practical branch, pull-request and integration instructions are in [docs/TEAM_GIT_WORKFLOW.md](docs/TEAM_GIT_WORKFLOW.md).
+All endpoints other than `GET /api/health` require a bearer token. Tokens are currently created through the Flask CLI, not through a browser login endpoint:
 
-## 9. Repository structure
+- Roles present in code: `admin`, `investigator`, `reviewer`.
+- Write access is restricted to investigator/admin for the operations that use the `WRITE` role tuple.
+- Reviewer users can read protected resources and perform evidence integrity re-checks.
+- The plaintext token is printed once by the CLI; store it securely and never commit it.
 
-~~~text
-.
-├── .github/workflows/       # Automated validation
-├── docs/
-│   ├── TEAM_ROADMAP.md      # Two-person work split and milestones
-│   ├── FRONTEND_IMPLEMENTATION_PLAN.md
-│   └── API_CONTRACT_DRAFT.md
-└── frontend/                # React + TypeScript application
-    ├── index.html
-    ├── package.json
-    └── src/
-~~~
+Case status values in the backend are `open`, `in_progress`, `under_review`, `closed`, and `archived`. The transition table is enforced by the API. The frontend demo currently uses different labels and needs a deliberate DTO/status mapping before integration.
 
-The Java backend directory will be added when the backend foundation is created by its owner.
+## 5. What the forensic processor actually supports
 
-## 10. Run the frontend prototype
+The current deterministic processor can:
 
-**Requirements:** Node.js 22 and npm.
+- Identify several file types from leading magic bytes (including common image/document/container signatures, executables, SQLite, gzip, PCAP/PCAPNG and EWF).
+- Extract pattern-based IPv4, URL, email and 64-character SHA-256 indicators from supported UTF-8 text.
+- Extract timestamps from supported ISO-8601 and syslog-style text lines.
+- Record processing profile, tool version, configuration, artifacts and limitations.
+- Refuse to process an evidence item if its stored original no longer matches its acquisition digest.
 
-~~~bash
+It does **not** perform full forensic parsing of disk images, memory images, PCAP/PCAPNG or EWF. The code explicitly identifies these formats and reports that specialist adapters are required. UTF-16 logs are not supported by the current text parser. Pattern matches are leads for investigator review, not proof.
+
+The current graph and correlation endpoints use stored artifacts and exact indicator matches. They do not run AI reasoning, semantic entity resolution or a graph database.
+
+## 6. Evidence integrity and custody boundaries
+
+The current evidence upload code streams files into a quarantine directory, calculates SHA-256 during acquisition, identifies file type from content, records metadata and adds custody events. The configured maximum request size is 512 MiB; text processing is capped at 50 MiB. A later integrity check re-hashes the stored original.
+
+Custody events include the previous event hash and a hash of the new event payload. This is a **hash-linked, tamper-evident application log**, not a blockchain, digital signature system or externally anchored ledger. The current lock is process-local; a production multi-worker deployment needs a database-level transaction/locking design.
+
+Before real evidence is handled, the team must implement and review secure deployment, access control, storage permissions, encryption-at-rest requirements, backup/restore, retention/deletion policy, audit monitoring, concurrency behaviour and incident response. Do not use real or confidential case material with the current development build.
+
+## 7. Known product and integration gaps
+
+These are confirmed gaps from inspecting the code and current frontend:
+
+1. **Project identity:** `main` previously contained a README titled NEXORA while the active product and frontend are named TRACE-DF. This README adopts TRACE-DF consistently; both teammates should confirm the final project name.
+2. **Frontend/backend contract mismatch:** frontend demo IDs, status names, ownership fields and evidence state labels do not match the Flask response models. The API contract must be rewritten from the actual Flask implementation.
+3. **Authentication integration:** the frontend has no login/session flow and the backend exposes no login/token-revocation endpoint. A secure development authentication workflow must be agreed before protected API integration.
+4. **Case management:** backend currently supports create/list/read and status transitions, but not general case editing, investigator assignment, pagination or case-level permissions.
+5. **Evidence UX/API:** frontend's evidence form currently saves metadata-only local drafts. It must be replaced with a real multipart API client, upload progress/error handling and backend-returned digest/custody details.
+6. **Processing:** the current processor is deterministic and narrow. Specialist parsers and validated adapters remain future work.
+7. **AI, findings and reports:** no AI execution, finding review, report composition or export backend APIs are implemented.
+8. **Testing and operations:** backend dependency management, automated tests, CI, database migration strategy, deployment and operational documentation are being added/defined; do not claim production readiness.
+
+See [docs/BACKEND_IMPLEMENTATION_AUDIT.md](docs/BACKEND_IMPLEMENTATION_AUDIT.md), [docs/API_CONTRACT_DRAFT.md](docs/API_CONTRACT_DRAFT.md), and [docs/FRONTEND_IMPLEMENTATION_PLAN.md](docs/FRONTEND_IMPLEMENTATION_PLAN.md).
+
+## 8. Run the frontend prototype
+
+Requirements: Node.js 22 and npm.
+
+```powershell
+git clone https://github.com/vagiiii/minor.git
+cd minor
+git fetch origin
+git switch feature/trace-df-frontend-foundation
+git pull origin feature/trace-df-frontend-foundation
+
 cd frontend
 npm install
-npm run dev
-~~~
-
-Open the local URL printed by Vite.
-
-### Validate and build
-
-~~~bash
-cd frontend
 npm run typecheck
 npm run build
-~~~
+npm run dev
+```
 
-Navigation now uses lightweight URL paths and browser history for the investigator dashboard, cases log, global modules and case-specific sections. Unknown paths display a not-found page. The case register supports browser-local create/edit/assignment/status changes and requires an explicit confirmation before closing a demo case; these records remain in this browser's localStorage and are not shared or server-persisted. Case workspaces have independent route paths and show case-specific sample evidence/events where fixtures exist. The Intelligence Graph prototype supports node search, type filters, zoom and an inspector for its synthetic graph. The Evidence section can save metadata-only local drafts, including a selected training file's name and size; no file bytes are uploaded, hashed or copied. Motion and density preferences remain in app-level React state until refresh. Evidence, graph, timeline, findings, report and audit data remain illustrative. The interface is not connected to the Java backend. Do not use it to conduct a real investigation or store real evidence.
+Open the local URL printed by Vite. The frontend currently uses illustrative browser-local data and is not connected to the backend API.
 
-## 11. Quality and acceptance principles
+## 9. Run the Python backend locally
 
-A feature is not complete merely because its screen exists. It must meet its agreed acceptance criteria.
+The backend source currently lives at the repository root on `main`. The example below assumes the repository folder is named `minor` and uses Windows PowerShell.
 
-- Functional behaviour must use real API data once the backend endpoint exists.
-- Demo data must be isolated and clearly labelled; it must never silently appear as real data.
-- Every important workflow must have loading, empty, success, validation, permission, and failure states.
-- Evidence operations must preserve provenance and expose auditable outcomes.
-- AI output must be traceable to its task and supporting source artifacts and remain subject to investigator review.
-- UI motion must respect reduced-motion preferences and must not obscure evidence or status.
-- Frontend and backend changes must pass their respective automated checks before merge.
+```powershell
+git clone https://github.com/vagiiii/minor.git
+cd minor
+git switch main
+git pull origin main
 
-## 12. Team and academic information
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
 
-**Institution:** Acropolis Institute of Technology and Research  
-**Department:** Computer Science and Information Technology (CSIT)  
-**Branch:** Cybersecurity  
-**Academic session:** 2026–2027
+# Keep runtime database and quarantine files inside the repository's ignored data folder.
+$env:TRACEDF_DATA = (Join-Path $PWD "data")
 
-| Team member | Roll number | Responsibility |
-|---|---|---|
-| Vagisha Goyal | 0827CY241071 | Frontend, UI/UX, animation, and frontend integration |
-| Vaidika Rai | 0827CY241072 | Java / Spring Boot backend |
+# Run Flask from the parent directory so the repository root is importable as a package.
+cd ..
+flask --app minor:create_app run --debug
+```
 
-**Project guide:** Prof. Sweta Gupta
+The API is available at `http://127.0.0.1:5000`; its public health check is `GET /api/health`.
 
-## 13. Research foundations
+In a second PowerShell terminal, from the parent directory:
 
-The project uses established digital-forensics and cyber-investigation work as research references, including:
+```powershell
+flask --app minor:create_app create-user vagisha investigator
+```
 
-1. NIST SP 800-86, *Guide to Integrating Forensic Techniques into Incident Response*.
-2. RFC 3227, *Guidelines for Evidence Collection and Archiving*.
-3. CASE — Cyber-investigation Analysis Standard Expression.
-4. UCO — Unified Cyber Ontology.
-5. MITRE ATT&CK framework.
-6. Casey, E., *Digital Evidence and Computer Crime*.
+The command prints a bearer token once. Keep it private; do not place it in source code, screenshots, chat, README files or Git. For development tests, use generated synthetic fixtures only.
 
-These references provide research context; the project does not claim conformance or certification merely by referencing them.
+## 10. Validation
+
+Frontend checks:
+
+```powershell
+cd frontend
+npm install
+npm run typecheck
+npm run build
+```
+
+Backend checks (from the repository root, after installing development requirements):
+
+```powershell
+pip install -r requirements-dev.txt
+pytest -q
+```
+
+The GitHub Actions workflow is being extended to run both frontend checks and backend tests on pull requests. Check the latest run rather than assuming an earlier run covers a newer commit.
+
+## 11. Team ownership and repository workflow
+
+| Team member | Current ownership |
+|---|---|
+| Vagisha Goyal — 0827CY241071 | React/TypeScript frontend, UI/UX, animation, accessibility and frontend integration |
+| Vaidika Rai — 0827CY241072 | Python/Flask backend, data model, API, evidence handling, processing and backend tests |
+| Shared | Requirements, API/DTO contract, security review, integration tests and final acceptance |
+
+**Guide:** Prof. Sweta Gupta.  
+**Institution:** Acropolis Institute of Technology and Research.  
+**Department:** CSIT, Cybersecurity.  
+**Academic session:** 2026–2027.
+
+Use focused feature branches and pull requests. Do not push new work directly to `main`. Follow [docs/TEAM_GIT_WORKFLOW.md](docs/TEAM_GIT_WORKFLOW.md) for the current branch and integration procedure.
+
+## 12. Research foundations
+
+The project uses established digital-forensics guidance as design references, including NIST SP 800-86, RFC 3227, CASE/UCO and relevant forensic tool documentation. These references guide requirements; mentioning a standard or tool does not mean a corresponding integration is already implemented.
 
 ---
 
-**Repository:** https://github.com/vagiiii/minor  
-**Project status:** Academic prototype under active development.
+*TRACE-DF is an academic project under development. The repository contains prototype code and an initial backend implementation, not a production-ready forensic platform. All demonstrations should use synthetic test material.*
