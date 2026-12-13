@@ -67,18 +67,22 @@ export function ForensicTraceCanvas({ reducedMotion = false }: { reducedMotion: 
     const onPointerLeave = () => { pointerActive = false; };
 
     const paint = (time: number, staticFrame = false) => {
-      ctx.clearRect(0, 0, width, height);
       if (!staticFrame && !reducedMotion && time - lastFrameAt < frameInterval) {
         raf = window.requestAnimationFrame((next) => paint(next));
         return;
       }
       lastFrameAt = time;
+      ctx.clearRect(0, 0, width, height);
       const t = time * 0.00018;
       pointerX += (targetX - pointerX) * 0.11;
       pointerY += (targetY - pointerY) * 0.11;
       const idle = time - lastMove > 850;
-      const focusX = pointerActive && !idle ? pointerX : 0.53 + Math.cos(t) * 0.035;
-      const focusY = pointerActive && !idle ? pointerY : 0.48 + Math.sin(t * 1.3) * 0.035;
+      const focusX = reducedMotion || staticFrame
+        ? 0.53
+        : pointerActive && !idle ? pointerX : 0.53 + Math.cos(t) * 0.035;
+      const focusY = reducedMotion || staticFrame
+        ? 0.48
+        : pointerActive && !idle ? pointerY : 0.48 + Math.sin(t * 1.3) * 0.035;
 
       const px = (value: number) => value * width;
       const py = (value: number) => value * height;
