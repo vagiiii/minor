@@ -43,8 +43,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--cyan); outl
 
 .app-shell { min-height: 100vh; overflow: hidden; position: relative; isolation: isolate; }
 .ambient { position: fixed; pointer-events: none; filter: blur(90px); opacity: .12; z-index: -1; border-radius: 50%; }
-.ambient-one { width: 480px; height: 480px; top: -230px; left: 34%; background: #1bbed6; }
-.ambient-two { width: 420px; height: 420px; right: -260px; top: 36%; background: #6551c8; opacity: .1; }
+.ambient-one { width: 480px; height: 480px; top: -230px; left: 34%; background: #a66548; }
+.ambient-two { width: 420px; height: 420px; right: -260px; top: 36%; background: #6c7f6c; opacity: .1; }
 
 .sidebar {
   width: 252px; position: fixed; inset: 0 auto 0 0; z-index: 20;
@@ -78,7 +78,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--cyan); outl
 .storage-value { margin-top: 11px; font: 20px var(--mono); color: #e6f1f7; }
 .storage-value small { color: #72859a; font-size: 10px; }
 .storage-track { height: 3px; border-radius: 8px; background: #2a242a; margin-top: 10px; overflow: hidden; }
-.storage-track span { display: block; width: 24%; height: 100%; background: linear-gradient(90deg, #3bb9d1, #9b8196); box-shadow: 0 0 9px rgba(199,135,97,.5); }
+.storage-track span { display: block; width: 24%; height: 100%; background: linear-gradient(90deg, #c78761, #9b8196); box-shadow: 0 0 9px rgba(199,135,97,.5); }
 .storage-note { margin-top: 8px; color: #66788a; font-size: 9px; }
 .bottom-nav { height: 37px; font-size: 10px; }
 .profile-row { display: flex; align-items: center; gap: 9px; border-top: 1px solid var(--border); padding: 14px 5px 0; margin-top: 8px; }
