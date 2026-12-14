@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { CaseRecord, CaseStatus } from "./models";
 
 export type { CaseRecord, CaseStatus } from "./models";
@@ -76,6 +77,15 @@ export function subscribeToCaseChanges(listener: () => void): () => void {
   if (typeof window === "undefined") return () => undefined;
   window.addEventListener(CASES_CHANGED, listener);
   return () => window.removeEventListener(CASES_CHANGED, listener);
+}
+
+export function useCaseRecords(): CaseRecord[] {
+  const [cases, setCases] = useState<CaseRecord[]>(loadCases);
+  useEffect(() => {
+    const refresh = () => setCases(loadCases());
+    return subscribeToCaseChanges(refresh);
+  }, []);
+  return cases;
 }
 
 export function nextDemoCaseId(cases: CaseRecord[]): string {
