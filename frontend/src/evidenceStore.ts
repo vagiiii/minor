@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { EvidenceRecord } from "./models";
 import { demoEvidenceRecords } from "./demoData";
 
@@ -69,6 +70,16 @@ export function subscribeToEvidenceChanges(listener: () => void): () => void {
   if (typeof window === "undefined") return () => undefined;
   window.addEventListener(EVIDENCE_CHANGED, listener);
   return () => window.removeEventListener(EVIDENCE_CHANGED, listener);
+}
+
+export function useEvidenceRecords(caseId?: string): EvidenceRecord[] {
+  const [records, setRecords] = useState<EvidenceRecord[]>(() => loadEvidenceRecords(caseId));
+  useEffect(() => {
+    const refresh = () => setRecords(loadEvidenceRecords(caseId));
+    refresh();
+    return subscribeToEvidenceChanges(refresh);
+  }, [caseId]);
+  return records;
 }
 
 export function nextEvidenceDraftId(caseId: string): string {
