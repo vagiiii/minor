@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { motion } from "motion/react";
 import { ArrowUpRight, ChevronDown, ChevronRight, Filter, FolderKanban, Pencil, Plus, Search, X } from "lucide-react";
-import { loadCases, nextDemoCaseId, saveCases, type CaseRecord, type CaseStatus } from "./caseStore";
+import { useCaseRecords, nextDemoCaseId, saveCases, type CaseRecord, type CaseStatus } from "./caseStore";
+import { useInvestigatorSession } from "./sessionStore";
 
 const statusOptions: Array<"All" | CaseStatus> = ["All", "Active", "Processing", "Review", "Closed"];
 
@@ -9,7 +10,10 @@ export function CasesLog({ onNavigate, reducedMotion }: {
   onNavigate: (path: string) => void;
   reducedMotion: boolean;
 }) {
-  const [cases, setCases] = useState<CaseRecord[]>(loadCases);
+  const cases = useCaseRecords();
+  const session = useInvestigatorSession();
+  const sourceIsApi = session?.mode === "api";
+  const investigatorName = session?.profile.displayName ?? "Demo investigator";
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<"All" | CaseStatus>("All");
   const [sort, setSort] = useState<"updated" | "name" | "evidence">("updated");
@@ -17,7 +21,7 @@ export function CasesLog({ onNavigate, reducedMotion }: {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [category, setCategory] = useState("Digital evidence review");
-  const [owner, setOwner] = useState("Vagisha Goyal");
+  const [owner, setOwner] = useState(investigatorName);
   const [formStatus, setFormStatus] = useState<CaseStatus>("Active");
   const [confirmClose, setConfirmClose] = useState(false);
 
@@ -30,7 +34,7 @@ export function CasesLog({ onNavigate, reducedMotion }: {
     }
     const editId = params.get("edit");
     if (editId) {
-      const record = loadCases().find((item) => item.id === editId);
+      const record = cases.find((item) => item.id === editId);
       if (record) openEdit(record);
       window.history.replaceState({}, "", "/cases");
     }
@@ -41,7 +45,7 @@ export function CasesLog({ onNavigate, reducedMotion }: {
     setConfirmClose(false);
     setName("");
     setCategory("Digital evidence review");
-    setOwner("Vagisha Goyal");
+    setOwner(investigatorName);
     setFormStatus("Active");
     setConfirmClose(false);
     setCreating(true);
@@ -68,7 +72,7 @@ export function CasesLog({ onNavigate, reducedMotion }: {
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const cleanName = name.trim();
-    if (!cleanName) return;
+    if (!cleanName || sourceIsApi) return;
     const currentRecord = editingId ? cases.find((item) => item.id === editingId) : undefined;
     if (editingId && currentRecord && currentRecord.status !== "Closed" && formStatus === "Closed" && !confirmClose) {
       setConfirmClose(true);
@@ -84,10 +88,9 @@ export function CasesLog({ onNavigate, reducedMotion }: {
         : item);
     } else {
       savedId = nextDemoCaseId(cases);
-      const next: CaseRecord = { id: savedId, name: cleanName, category, owner, evidence: 0, status: formStatus, updatedAt };
+      const next: CaseRecord = { id: savedId, name: cleanName, category, owner, evidence: 0, status: formStatus, updatedAt, source: "demo" };
       updated = [next, ...cases];
     }
-    setCases(updated);
     saveCases(updated);
     setCreating(false);
     setEditingId(null);
@@ -101,10 +104,10 @@ export function CasesLog({ onNavigate, reducedMotion }: {
     <motion.div className="cases-log-page" initial={reducedMotion ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={reducedMotion ? { duration: 0 } : { duration: .42, ease: [0.2, .8, .2, 1] }}>
       <header className="page-heading">
         <div><div className="eyebrow"><span className="eyebrow-line" /> INVESTIGATION REGISTER <span className="eyebrow-index">/ 002</span></div><h1>Cases <span>log.</span></h1><p className="page-subtitle">Every investigation, one controlled register. Open a case to enter its own workspace.</p></div>
-        <div className="heading-actions"><span className="sync-label"><span className="sync-dot" /> LOCAL DEMO DATA</span><button className="button-primary" onClick={openCreate}><Plus size={16} /> New case <span className="button-shortcut">↗</span></button></div>
+        <div className="heading-actions"><span className="sync-label"><span className="sync-dot" /> {sourceIsApi ? "CONNECTED API · READ ONLY" : "LOCAL DEMO DATA"}</span>{!sourceIsApi && <button className="button-primary" onClick={openCreate}><Plus size={16} /> New case <span className="button-shortcut">↗</span></button>}</div>
       </header>
 
-      <div className="investigator-banner cases-log-banner"><div className="investigator-banner-mark"><FolderKanban size={18} /></div><div><strong>Multi-case register</strong><span>Cases are stored in this browser for demonstration only. This is not shared or server-backed storage.</span></div><span className="investigator-banner-code">REGISTER / ALL</span></div>
+      <div className="investigator-banner cases-log-banner"><div className="investigator-banner-mark"><FolderKanban size={18} /></div><div><strong>Multi-case register</strong><span>{sourceIsApi ? "Cases are loaded from the authenticated Flask API and are read-only until edit endpoints exist." : "Case records are shared across the demo dashboard, case log and workspaces in this browser session."}</span></div><span className="investigator-banner-code">REGISTER / ALL</span></div>
 
       <section className="investigator-metrics cases-summary" aria-label="Case register summary">
         <article className="investigator-metric metric-cyan"><div><span>TOTAL CASES</span><FolderKanban size={16}/></div><strong>{String(cases.length).padStart(2,"0")}</strong><small>Local demo records</small></article>
@@ -139,7 +142,7 @@ export function CasesLog({ onNavigate, reducedMotion }: {
         <div className="cases-register-foot"><span>LOCAL BROWSER DEMO · NOT A SERVER REGISTER</span><span>DISPLAYING {filtered.length} CASES</span></div>
       </section>
 
-      {creating && <div className="module-modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setCreating(false);}}><form className="module-modal" role="dialog" aria-modal="true" aria-labelledby="new-case-title" onSubmit={submit}>
+      {creating && !sourceIsApi && <div className="module-modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setCreating(false);}}><form className="module-modal" role="dialog" aria-modal="true" aria-labelledby="new-case-title" onSubmit={submit}>
         <div className="module-modal-head"><div><span className="module-kicker">{editingId ? "CASE DETAILS / LOCAL DEMO" : "NEW INVESTIGATION / LOCAL DEMO"}</span><h2 id="new-case-title">{editingId ? "Edit case" : "Create a case"}</h2></div><button type="button" className="icon-button" onClick={()=>setCreating(false)} aria-label="Close"><X size={17}/></button></div>
         <label>Case title<input autoFocus required maxLength={100} value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Operation Northstar"/></label>
         <label>Investigation category<select value={category} onChange={e=>setCategory(e.target.value)}><option>Digital evidence review</option><option>Endpoint investigation</option><option>Network forensics</option><option>Account compromise</option><option>Artifact examination</option></select></label>
