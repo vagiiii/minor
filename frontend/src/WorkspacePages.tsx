@@ -3,7 +3,7 @@ import {
   Activity, AlertTriangle, BrainCircuit, CalendarClock, CheckCircle2,
   ChevronDown, ChevronRight, Clock3, FileClock, FileText, Filter,
   Fingerprint, FolderOpen, GitBranch, HardDrive, Layers3, Network, Plus,
-  ScanSearch, Search, ShieldCheck, Sparkles, Upload, UserRound, X, LockKeyhole
+  ScanSearch, Search, ShieldCheck, Sparkles, UserRound, X, LockKeyhole
 } from "lucide-react";
 import { motion } from "motion/react";
 import { graphEdges, graphNodes } from "./data";
@@ -57,7 +57,8 @@ function SearchInput({ value, onChange, placeholder }: { value: string; onChange
 
 function CasesPage() {
   const items = useCaseRecords();
-  const sourceIsApi = items.some((item) => item.source === "api");
+  const session = useInvestigatorSession();
+  const sourceIsApi = session?.mode === "api";
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("All");
   const [selected, setSelected] = useState<CaseItem | null>(null);
@@ -124,7 +125,8 @@ function EvidencePage() {
     (typeFilter === "All" || item.type === typeFilter),
   );
   const selected = rows.find((item) => item.id === selectedId) ?? rows[0] ?? null;
-  const sourceIsApi = records.some((item) => item.origin === "api");
+  const session = useInvestigatorSession();
+  const sourceIsApi = session?.mode === "api";
   return <>
     <ModuleHeader number="03" title="Evidence laboratory" description="Inspect registered artifacts, provenance and integrity metadata." />
     <DemoNote>{sourceIsApi ? "Evidence records are loaded from the authenticated Flask API. Uploads and integrity re-checks are available inside the relevant case workspace." : "Evidence records are shared demo fixtures. Use a case workspace to preview the metadata-only intake form; no demo file is uploaded or hashed."}</DemoNote>
