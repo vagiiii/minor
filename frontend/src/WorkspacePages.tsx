@@ -23,10 +23,10 @@ const initialCases: CaseItem[] = [
   { id: "TRC-2026-009", name: "Blue Meridian / Archive", category: "Artifact examination", owner: "Vaidika Rai", evidence: 6, status: "Closed" },
 ];
 const evidence = [
-  { id: "TRC-EV-0024", name: "endpoint-memory.raw", type: "Memory image", size: "2.4 GB", caseId: "TRC-2026-001", hash: "8f14e45fceea167a5a36dedd4bea25438f14e45fceea167a5a36dedd4bea2543" },
-  { id: "TRC-EV-0023", name: "browser-history.json", type: "Structured artifact", size: "842 KB", caseId: "TRC-2026-001", hash: "c9f0f895fb98ab9159f51fd0297e236dc9f0f895fb98ab9159f51fd0297e236d" },
-  { id: "TRC-EV-0018", name: "network-session.pcap", type: "Network capture", size: "118 MB", caseId: "TRC-2026-004", hash: "45c48cce2e2d7fbdea1afc51c7c6ad2645c48cce2e2d7fbdea1afc51c7c6ad26" },
-  { id: "TRC-EV-0012", name: "system-events.csv", type: "Event log", size: "5.1 MB", caseId: "TRC-2026-007", hash: "d3d9446802a44259755d38e6d163e820d3d9446802a44259755d38e6d163e820" },
+  { id: "TRC-EV-0024", name: "endpoint-memory.raw", type: "Memory image", size: "2.4 GB", caseId: "TRC-2026-001", hash: "Not calculated — awaiting backend response" },
+  { id: "TRC-EV-0023", name: "browser-history.json", type: "Structured artifact", size: "842 KB", caseId: "TRC-2026-001", hash: "Not calculated — awaiting backend response" },
+  { id: "TRC-EV-0018", name: "network-session.pcap", type: "Network capture", size: "118 MB", caseId: "TRC-2026-004", hash: "Not calculated — awaiting backend response" },
+  { id: "TRC-EV-0012", name: "system-events.csv", type: "Event log", size: "5.1 MB", caseId: "TRC-2026-007", hash: "Not calculated — awaiting backend response" },
 ];
 const sampleEvents = [
   { id: "EVT-041", time: "09:42:18", date: "09 Dec 2026", title: "Evidence registration recorded", source: "TRC-EV-0024 · endpoint-memory.raw", category: "Evidence" },
@@ -180,7 +180,7 @@ function EvidencePage() {
       </Panel>
       <Panel className="evidence-detail">{selected ? <>
         <PanelTitle eyebrow="ARTIFACT RECORD" title={selected.name} right={<Tag tone="muted">Demo record</Tag>} />
-        <dl className="detail-grid-list"><div><dt>Evidence ID</dt><dd>{selected.id}</dd></div><div><dt>Case reference</dt><dd>{selected.caseId}</dd></div><div><dt>Source</dt><dd>Synthetic training fixture</dd></div><div><dt>Type / size</dt><dd>{selected.type} · {selected.size}</dd></div><div><dt>Hash algorithm</dt><dd>SHA-256 · sample only</dd></div><div><dt>Digest placeholder</dt><dd className="hash-value">{selected.hash}</dd></div></dl>
+        <dl className="detail-grid-list"><div><dt>Evidence ID</dt><dd>{selected.id}</dd></div><div><dt>Case reference</dt><dd>{selected.caseId}</dd></div><div><dt>Source</dt><dd>Synthetic training fixture</dd></div><div><dt>Type / size</dt><dd>{selected.type} · {selected.size}</dd></div><div><dt>Hash algorithm</dt><dd>SHA-256 · sample only</dd></div><div><dt>Digest state</dt><dd>{selected.hash}</dd></div></dl>
         <div className="module-callout"><ShieldCheck size={17} /><div><strong>Trusted integrity service is not connected.</strong><span>This digest is illustrative text, not a verification result. A real digest must be calculated and returned by the backend.</span></div></div>
         <div className="module-file-intake"><span className="module-kicker">UPLOAD INTERFACE PREVIEW</span><label className="file-picker" htmlFor="local-evidence-file"><Upload size={17} /><span>{localFile || "Choose a harmless test file name only"}</span><input ref={fileInputRef} id="local-evidence-file" className="visually-hidden-file-input" type="file" onChange={(event) => { const file = event.target.files?.[0]; if (file) setLocalFile(file.name + " · " + (file.size / 1024 / 1024).toFixed(2) + " MB"); }} /></label><small>Only the selected file name and size are displayed. The file bytes are not read or uploaded. Do not select real or confidential evidence.</small>{localFile && <button type="button" className="module-reset-link" onClick={clearSelection}>Clear local file selection</button>}</div>
         <button className="secondary-button" disabled title="Available after the backend integrity API is integrated"><Activity size={14} /> Request integrity re-check <span className="button-soon">API PENDING</span></button>
