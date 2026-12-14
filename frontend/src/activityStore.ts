@@ -16,6 +16,10 @@ function mapActivity(caseId: string, payload: unknown[]): InvestigationEvent[] {
     const timestamp = typeof row.ts === "string" ? row.ts : "";
     const parsed = timestamp ? new Date(timestamp) : null;
     const action = typeof row.action === "string" ? row.action : "case_activity";
+    const kind = action === "acquired" || action === "quarantined" ? "Evidence"
+      : action.startsWith("integrity_") ? "Integrity"
+      : action.startsWith("case_") ? "Case"
+      : action.includes("review") ? "Review" : "Activity";
     const details = row.details && typeof row.details === "object" ? row.details as Record<string, unknown> : {};
     const evidenceId = typeof row.evidence_id === "string" ? row.evidence_id : "";
     const reference = evidenceId || (typeof details.title === "string" ? details.title : "Case activity record");
@@ -26,7 +30,7 @@ function mapActivity(caseId: string, payload: unknown[]): InvestigationEvent[] {
       title: action.replace(/_/g, " "),
       source: reference,
       caseId,
-      kind: action,
+      kind,
     };
   });
 }
