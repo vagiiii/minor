@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { motion } from "motion/react";
 import { ArrowUpRight, ChevronDown, ChevronRight, Filter, FolderKanban, Pencil, Plus, Search, X } from "lucide-react";
 import { useCaseRecords, nextDemoCaseId, saveCases, type CaseRecord, type CaseStatus } from "./caseStore";
-import { useInvestigatorSession } from "./sessionStore";
+import { useInvestigatorSession, refreshSessionData } from "./sessionStore";
 
 const statusOptions: Array<"All" | CaseStatus> = ["All", "Active", "Processing", "Review", "Closed"];
 
@@ -24,10 +24,12 @@ export function CasesLog({ onNavigate, reducedMotion }: {
   const [owner, setOwner] = useState(investigatorName);
   const [formStatus, setFormStatus] = useState<CaseStatus>("Active");
   const [confirmClose, setConfirmClose] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("create") === "1") {
+    if (params.get("create") === "1" && !sourceIsApi) {
       setCreating(true);
       window.history.replaceState({}, "", "/cases");
       return;
@@ -35,7 +37,7 @@ export function CasesLog({ onNavigate, reducedMotion }: {
     const editId = params.get("edit");
     if (editId) {
       const record = cases.find((item) => item.id === editId);
-      if (record) openEdit(record);
+      if (record && !sourceIsApi) openEdit(record);
       window.history.replaceState({}, "", "/cases");
     }
   }, []);
@@ -69,10 +71,27 @@ export function CasesLog({ onNavigate, reducedMotion }: {
     ).sort((a, b) => sort === "name" ? a.name.localeCompare(b.name) : sort === "evidence" ? b.evidence - a.evidence : Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   }, [cases, query, status, sort]);
 
-  const submit = (event: FormEvent<HTMLFormElement>) => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const cleanName = name.trim();
-    if (!cleanName || sourceIsApi) return;
+    if (!cleanName) return;
+    setFormError("");
+    if (sourceIsApi) {
+      if (!session?.api || editingId) return;
+      setSaving(true);
+      try {
+        const created = await session.api.createCase(cleanName, category);
+        await refreshSessionData();
+        setCreating(false);
+        setName("");
+        onNavigate("/cases/" + encodeURIComponent(created.id) + "/overview");
+      } catch (error) {
+        setFormError(error instanceof Error ? error.message : "The Flask API could not create this case.");
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
     const currentRecord = editingId ? cases.find((item) => item.id === editingId) : undefined;
     if (editingId && currentRecord && currentRecord.status !== "Closed" && formStatus === "Closed" && !confirmClose) {
       setConfirmClose(true);
@@ -107,7 +126,7 @@ export function CasesLog({ onNavigate, reducedMotion }: {
         <div className="heading-actions"><span className="sync-label"><span className="sync-dot" /> {sourceIsApi ? "CONNECTED API · READ ONLY" : "LOCAL DEMO DATA"}</span>{!sourceIsApi && <button className="button-primary" onClick={openCreate}><Plus size={16} /> New case <span className="button-shortcut">↗</span></button>}</div>
       </header>
 
-      <div className="investigator-banner cases-log-banner"><div className="investigator-banner-mark"><FolderKanban size={18} /></div><div><strong>Multi-case register</strong><span>{sourceIsApi ? "Cases are loaded from the authenticated Flask API and are read-only until edit endpoints exist." : "Case records are shared across the demo dashboard, case log and workspaces in this browser session."}</span></div><span className="investigator-banner-code">REGISTER / ALL</span></div>
+      <div className="investigator-banner cases-log-banner"><div className="investigator-banner-mark"><FolderKanban size={18} /></div><div><strong>Multi-case register</strong><span>{sourceIsApi ? "Cases are loaded from the authenticated Flask API. Case creation is enabled; title editing and investigator assignment are not yet exposed." : "Case records are shared across the demo dashboard, case log and workspaces in this browser session."}</span></div><span className="investigator-banner-code">REGISTER / ALL</span></div>
 
       <section className="investigator-metrics cases-summary" aria-label="Case register summary">
         <article className="investigator-metric metric-cyan"><div><span>TOTAL CASES</span><FolderKanban size={16}/></div><strong>{String(cases.length).padStart(2,"0")}</strong><small>Local demo records</small></article>
@@ -134,7 +153,7 @@ export function CasesLog({ onNavigate, reducedMotion }: {
                 <span className={statusClass(item.status)}>{item.status}</span>
                 <ChevronRight size={16}/>
               </button>
-              <button className="cases-directory-edit" onClick={()=>openEdit(item)} aria-label={`Edit ${item.name}`} title="Edit case"><Pencil size={14}/></button>
+              {!sourceIsApi && <button className="cases-directory-edit" onClick={()=>openEdit(item)} aria-label={`Edit ${item.name}`} title="Edit demo case"><Pencil size={14}/></button>}
             </motion.article>
           ))}
           {!filtered.length && <div className="cases-directory-empty"><FolderKanban size={22}/><strong>No cases found</strong><span>Try another search or remove the status filter.</span><button className="secondary-button" onClick={()=>{setQuery("");setStatus("All");}}>Clear filters</button></div>}
@@ -142,14 +161,13 @@ export function CasesLog({ onNavigate, reducedMotion }: {
         <div className="cases-register-foot"><span>LOCAL BROWSER DEMO · NOT A SERVER REGISTER</span><span>DISPLAYING {filtered.length} CASES</span></div>
       </section>
 
-      {creating && !sourceIsApi && <div className="module-modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setCreating(false);}}><form className="module-modal" role="dialog" aria-modal="true" aria-labelledby="new-case-title" onSubmit={submit}>
-        <div className="module-modal-head"><div><span className="module-kicker">{editingId ? "CASE DETAILS / LOCAL DEMO" : "NEW INVESTIGATION / LOCAL DEMO"}</span><h2 id="new-case-title">{editingId ? "Edit case" : "Create a case"}</h2></div><button type="button" className="icon-button" onClick={()=>setCreating(false)} aria-label="Close"><X size={17}/></button></div>
+      {creating && <div className="module-modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setCreating(false);}}><form className="module-modal" role="dialog" aria-modal="true" aria-labelledby="new-case-title" onSubmit={submit}>
+        <div className="module-modal-head"><div><span className="module-kicker">{sourceIsApi ? "NEW INVESTIGATION / CONNECTED API" : editingId ? "CASE DETAILS / LOCAL DEMO" : "NEW INVESTIGATION / LOCAL DEMO"}</span><h2 id="new-case-title">{sourceIsApi ? "Create case on server" : editingId ? "Edit case" : "Create a case"}</h2></div><button type="button" className="icon-button" onClick={()=>setCreating(false)} aria-label="Close"><X size={17}/></button></div>
         <label>Case title<input autoFocus required maxLength={100} value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Operation Northstar"/></label>
         <label>Investigation category<select value={category} onChange={e=>setCategory(e.target.value)}><option>Digital evidence review</option><option>Endpoint investigation</option><option>Network forensics</option><option>Account compromise</option><option>Artifact examination</option></select></label>
-        <label>Assigned investigator<select value={owner} onChange={e=>setOwner(e.target.value)}><option>Vagisha Goyal</option><option>Vaidika Rai</option></select></label>
-        <label>Case status<select value={formStatus} onChange={e=>setFormStatus(e.target.value as CaseStatus)}><option>Active</option><option>Processing</option><option>Review</option><option>Closed</option></select></label>
+        {!sourceIsApi && <><label>Assigned investigator<select value={owner} onChange={e=>setOwner(e.target.value)}><option>{investigatorName}</option><option>{investigatorName === "Vagisha Goyal" ? "Vaidika Rai" : "Vagisha Goyal"}</option></select></label><label>Case status<select value={formStatus} onChange={e=>setFormStatus(e.target.value as CaseStatus)}><option>Active</option><option>Processing</option><option>Review</option><option>Closed</option></select></label></>}
         <div className="module-callout"><Filter size={15}/><div><strong>{confirmClose ? "Confirm case closure." : formStatus === "Closed" ? "This case will be marked closed." : "Browser-only demo record."}</strong><span>{confirmClose ? "Closing a case is a deliberate action. Confirm to set its demo status to Closed; you can reopen it later by editing its status." : editingId ? "Changes are saved only in this browser. Status edits are demonstration behaviour and do not trigger a server workflow." : "This sample case will be saved in this browser's local storage. It is not sent to a server and is not a real investigation record."}</span></div></div>
-        <div className="module-modal-actions"><button type="button" className="secondary-button" onClick={()=>{setCreating(false);setConfirmClose(false);}}>Cancel</button>{confirmClose && <button type="button" className="secondary-button" onClick={()=>{setConfirmClose(false);setFormStatus(cases.find((item)=>item.id===editingId)?.status ?? "Active");}}>Keep open</button>}<button type="submit" className="button-primary"><Plus size={14}/>{confirmClose ? "Confirm closure" : editingId ? "Save changes" : "Create demo case"}</button></div>
+        {formError && <p className="login-error" role="alert">{formError}</p>}<div className="module-modal-actions"><button type="button" className="secondary-button" disabled={saving} onClick={()=>{setCreating(false);setConfirmClose(false);setFormError("");}}>Cancel</button>{confirmClose && <button type="button" className="secondary-button" onClick={()=>{setConfirmClose(false);setFormStatus(cases.find((item)=>item.id===editingId)?.status ?? "Active");}}>Keep open</button>}<button type="submit" className="button-primary" disabled={saving}>{saving ? "Creating…" : sourceIsApi ? "Create on server" : confirmClose ? "Confirm closure" : editingId ? "Save changes" : "Create demo case"}</button></div>
       </form></div>}
     </motion.div>
   );
