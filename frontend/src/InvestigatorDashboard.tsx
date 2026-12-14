@@ -5,6 +5,8 @@ import {
   Plus, ShieldAlert, Sparkles, Workflow
 } from "lucide-react";
 import { useCaseRecords } from "./caseStore";
+import { useEvidenceRecords } from "./evidenceStore";
+import { useInvestigatorSession } from "./sessionStore";
 import { ForensicTraceCanvas } from "./ForensicTraceCanvas";
 import { InvestigationJourney } from "./InvestigationJourney";
 
@@ -19,10 +21,12 @@ export function InvestigatorDashboard({ onNavigate, reducedMotion, investigatorN
   investigatorName: string;
 }) {
   const cases = useCaseRecords();
+  const evidenceRecords = useEvidenceRecords();
+  const session = useInvestigatorSession();
   const active = useMemo(() => cases.filter((item) => item.status === "Active" || item.status === "Processing"), [cases]);
   const review = cases.filter((item) => item.status === "Review").length;
   const assigned = cases.filter((item) => item.owner === investigatorName && item.status !== "Closed");
-  const evidenceTotal = cases.reduce((total, item) => total + item.evidence, 0);
+  const evidenceTotal = evidenceRecords.length;
   const variants = reducedMotion ? undefined : {
     hidden: {},
     visible: { transition: { staggerChildren: 0.075, delayChildren: 0.04 } },
@@ -40,7 +44,7 @@ export function InvestigatorDashboard({ onNavigate, reducedMotion, investigatorN
             <button className="button-primary" onClick={() => onNavigate("/cases?create=1")}><Plus size={16}/> Start an investigation <span className="button-shortcut">↗</span></button>
             <button className="dashboard-text-action" onClick={() => onNavigate("/cases")}>Explore case register <ArrowUpRight size={15}/></button>
           </div>
-          <div className="dashboard-hero-foot"><span><i/> LOCAL DEMONSTRATION ENVIRONMENT</span><span>TRACE-DF / FIELD CONSOLE 01</span></div>
+          <div className="dashboard-hero-foot"><span><i/> {session?.mode === "api" ? "CONNECTED API WORKSPACE" : "LOCAL DEMONSTRATION ENVIRONMENT"}</span><span>TRACE-DF / FIELD CONSOLE 01</span></div>
         </div>
         <div className="dashboard-hero-visual" aria-label="Decorative cursor-reactive forensic trace visual">
           <ForensicTraceCanvas reducedMotion={reducedMotion}/>
@@ -51,15 +55,15 @@ export function InvestigatorDashboard({ onNavigate, reducedMotion, investigatorN
 
       <motion.div className="investigator-banner" variants={reducedMotion ? undefined : reveal}>
         <div className="investigator-banner-mark"><Sparkles size={18} /></div>
-        <div><strong>Investigator workspace</strong><span>Start from your assigned cases, review queue or the complete cases register. All displayed records are synthetic demo data.</span></div>
+        <div><strong>Investigator workspace</strong><span>Start from your assigned cases, review queue or the complete cases register. {session?.mode === "api" ? "Case and evidence records are loaded from the authenticated Flask API where supported." : "All displayed records are synthetic demo data."}</span></div>
         <span className="investigator-banner-code">TRACE-DF / 0.2</span>
       </motion.div>
 
       <motion.section className="investigator-metrics" aria-label="Investigator metrics" variants={reducedMotion ? undefined : reveal}>
         <article className="investigator-metric metric-cyan"><div><span>MY OPEN CASES</span><FolderKanban size={16} /></div><strong>{String(assigned.length).padStart(2, "0")}</strong><small>Assigned to {investigatorName}</small></article>
-        <article className="investigator-metric"><div><span>ACTIVE / PROCESSING</span><Activity size={16} /></div><strong>{String(active.length).padStart(2, "0")}</strong><small>Across the demo workspace</small></article>
+        <article className="investigator-metric"><div><span>ACTIVE / PROCESSING</span><Activity size={16} /></div><strong>{String(active.length).padStart(2, "0")}</strong><small>Across the current workspace</small></article>
         <article className="investigator-metric metric-amber"><div><span>AWAITING REVIEW</span><ShieldAlert size={16} /></div><strong>{String(review).padStart(2, "0")}</strong><small>Cases marked for review</small></article>
-        <article className="investigator-metric"><div><span>REGISTERED EVIDENCE</span><CheckCircle2 size={16} /></div><strong>{String(evidenceTotal).padStart(2, "0")}</strong><small>Fixture counts · not verified</small></article>
+        <article className="investigator-metric"><div><span>REGISTERED EVIDENCE</span><CheckCircle2 size={16} /></div><strong>{String(evidenceTotal).padStart(2, "0")}</strong><small>Server records or synthetic fixtures</small></article>
       </motion.section>
 
       <section className="investigator-dashboard-grid">
