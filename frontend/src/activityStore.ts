@@ -24,7 +24,7 @@ function mapActivity(caseId: string, payload: unknown[]): InvestigationEvent[] {
     const evidenceId = typeof row.evidence_id === "string" ? row.evidence_id : "";
     const reference = evidenceId || (typeof details.title === "string" ? details.title : "Case activity record");
     return {
-      id: typeof row.id === "number" || typeof row.id === "string" ? String(row.id) : "API-ACT-" + (index + 1),
+      id: caseId + "/" + (typeof row.id === "number" || typeof row.id === "string" ? String(row.id) : "API-ACT-" + (index + 1)),
       date: parsed && !Number.isNaN(parsed.getTime()) ? parsed.toLocaleDateString("en-GB") : "Date unavailable",
       time: parsed && !Number.isNaN(parsed.getTime()) ? parsed.toLocaleTimeString("en-GB") : "Time unavailable",
       title: action.replace(/_/g, " "),
