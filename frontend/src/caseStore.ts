@@ -4,10 +4,10 @@ import type { CaseRecord, CaseStatus } from "./models";
 export type { CaseRecord, CaseStatus } from "./models";
 
 export const initialCases: CaseRecord[] = [
-  { id: "TRC-2026-001", name: "Northstar / Device Cluster", category: "Endpoint investigation", owner: "Vagisha Goyal", evidence: 24, status: "Active", updatedAt: "10 Dec 2026", source: "demo" },
-  { id: "TRC-2026-004", name: "Glasshouse / Identity Trail", category: "Account compromise", owner: "Vaidika Rai", evidence: 18, status: "Review", updatedAt: "09 Dec 2026", source: "demo" },
-  { id: "TRC-2026-007", name: "Silent Current / Network", category: "Network forensics", owner: "Vagisha Goyal", evidence: 9, status: "Processing", updatedAt: "08 Dec 2026", source: "demo" },
-  { id: "TRC-2026-009", name: "Blue Meridian / Archive", category: "Artifact examination", owner: "Vaidika Rai", evidence: 6, status: "Closed", updatedAt: "07 Dec 2026", source: "demo" },
+  { id: "TRC-2026-001", name: "Northstar / Device Cluster", category: "Endpoint investigation", owner: "Vagisha Goyal", evidence: 2, status: "Active", updatedAt: "10 Dec 2026", source: "demo" },
+  { id: "TRC-2026-004", name: "Glasshouse / Identity Trail", category: "Account compromise", owner: "Vaidika Rai", evidence: 1, status: "Review", updatedAt: "09 Dec 2026", source: "demo" },
+  { id: "TRC-2026-007", name: "Silent Current / Network", category: "Network forensics", owner: "Vagisha Goyal", evidence: 1, status: "Processing", updatedAt: "08 Dec 2026", source: "demo" },
+  { id: "TRC-2026-009", name: "Blue Meridian / Archive", category: "Artifact examination", owner: "Vaidika Rai", evidence: 0, status: "Closed", updatedAt: "07 Dec 2026", source: "demo" },
 ];
 
 const STORAGE_KEY = "trace-df.demo-cases.session.v3";
