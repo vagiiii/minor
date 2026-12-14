@@ -69,6 +69,15 @@ export async function signInWithApi(
   return currentSession;
 }
 
+export async function refreshSessionData(): Promise<void> {
+  const active = currentSession;
+  if (!active || active.mode !== "api" || !active.api) return;
+  const [cases, evidence] = await Promise.all([active.api.listCases(), active.api.listEvidence()]);
+  if (currentSession !== active) return;
+  setApiCases(cases);
+  setApiEvidence(evidence);
+}
+
 export function signOut(): void {
   currentSession = null;
   clearApiCases();
