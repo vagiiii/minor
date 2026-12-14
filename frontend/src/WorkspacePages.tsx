@@ -7,16 +7,15 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { graphEdges, graphNodes } from "./data";
-import { initialCases, useCaseRecords, saveCases, type CaseRecord as CaseItem } from "./caseStore";
-import { demoInvestigationEvents, demoEvidenceRecords } from "./demoData";
-import { loadEvidenceRecords } from "./evidenceStore";
+import { useCaseRecords, saveCases, type CaseRecord as CaseItem } from "./caseStore";
+import { useEvidenceRecords } from "./evidenceStore";
+import { useInvestigationActivity } from "./activityStore";
+import { useInvestigatorSession } from "./sessionStore";
 
 export type WorkspacePageName =
   | "Investigations" | "Evidence lab" | "Intelligence graph" | "Timeline"
   | "AI agents" | "Findings" | "Reports" | "Audit trail" | "Settings" | "Help";
 
-const sampleEvents = demoInvestigationEvents.map((event) => ({ ...event, category: event.kind }));
-const evidence = demoEvidenceRecords;
 const agentRoles = [
   { id: "AGT-01", name: "Artifact Parser", role: "Metadata and artifact extraction", purpose: "Normalise supported artifacts and preserve parser provenance." },
   { id: "AGT-02", name: "Correlation Engine", role: "Entity and relationship discovery", purpose: "Suggest relationships from normalised entities and evidence references." },
@@ -116,14 +115,7 @@ function EvidencePage() {
   const [selectedId, setSelectedId] = useState("");
   const [caseFilter, setCaseFilter] = useState("All");
   const [typeFilter, setTypeFilter] = useState("All");
-  const [localFile, setLocalFile] = useState("");
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [records, setRecords] = useState(() => loadEvidenceRecords());
-  useEffect(() => {
-    const refresh = () => setRecords(loadEvidenceRecords());
-    window.addEventListener("trace-df:evidence-changed", refresh);
-    return () => window.removeEventListener("trace-df:evidence-changed", refresh);
-  }, []);
+  const records = useEvidenceRecords();
   const caseOptions = Array.from(new Set(records.map((item) => item.caseId)));
   const typeOptions = Array.from(new Set(records.map((item) => item.type)));
   const rows = records.filter((item) =>
@@ -132,64 +124,72 @@ function EvidencePage() {
     (typeFilter === "All" || item.type === typeFilter),
   );
   const selected = rows.find((item) => item.id === selectedId) ?? rows[0] ?? null;
-  const clearSelection = () => { setLocalFile(""); if (fileInputRef.current) fileInputRef.current.value = ""; };
+  const sourceIsApi = records.some((item) => item.origin === "api");
   return <>
     <ModuleHeader number="03" title="Evidence laboratory" description="Inspect registered artifacts, provenance and integrity metadata." />
-    <DemoNote>Evidence records come from the shared demo repository or authenticated Flask API. File bytes are not read unless you explicitly submit a connected upload.</DemoNote>
-    <div className="module-metrics"><Metric title="REGISTERED ITEMS" value={String(records.length).padStart(2,"0")} icon={Fingerprint} note="Shared repository"/><Metric title="SOURCE" value={records.some((item)=>item.origin==="api")?"API":"DEMO"} icon={HardDrive} note="Current data source"/><Metric title="INTEGRITY CHECKS" value="Server only" icon={ShieldCheck} note="No client-side digest"/></div>
+    <DemoNote>{sourceIsApi ? "Evidence records are loaded from the authenticated Flask API. Uploads and integrity re-checks are available inside the relevant case workspace." : "Evidence records are shared demo fixtures. Use a case workspace to preview the metadata-only intake form; no demo file is uploaded or hashed."}</DemoNote>
+    <div className="module-metrics"><Metric title="REGISTERED ITEMS" value={String(records.length).padStart(2,"0")} icon={Fingerprint} note="Shared repository"/><Metric title="SOURCE" value={sourceIsApi?"API":"DEMO"} icon={HardDrive} note="Current data source"/><Metric title="INTEGRITY CHECKS" value="Server only" icon={ShieldCheck} note="No client-side digest"/></div>
     <div className="module-two-column">
       <Panel><PanelTitle eyebrow="EVIDENCE INVENTORY" title="Registered artifacts" right={<span className="module-record-count">{rows.length} / {records.length} RECORDS</span>}/>
-        <div className="evidence-filter-stack"><SearchInput value={query} onChange={setQuery} placeholder="Search evidence or case ID"/><div className="evidence-filter-row"><label className="module-select"><Filter size={14}/><select aria-label="Filter evidence by case" value={caseFilter} onChange={(event)=>setCaseFilter(event.target.value)}><option>All</option>{caseOptions.map((value)=><option key={value}>{value}</option>)}</select><ChevronDown size={13}/></label><label className="module-select"><span className="module-kicker">TYPE</span><select aria-label="Filter evidence by type" value={typeFilter} onChange={(event)=>setTypeFilter(event.target.value)}><option>All</option>{typeOptions.map((value)=><option key={value}>{value}</option>)}</select><ChevronDown size={13}/></label></div></div>
+        <div className="evidence-filter-stack"><SearchInput value={query} onChange={setQuery} placeholder="Search evidence or case ID"/><div className="evidence-filter-row">
+          <label className="module-select"><Filter size={14}/><select aria-label="Filter evidence by case" value={caseFilter} onChange={(event)=>setCaseFilter(event.target.value)}><option>All</option>{caseOptions.map((value)=><option key={value}>{value}</option>)}</select><ChevronDown size={13}/></label>
+          <label className="module-select"><span className="module-kicker">TYPE</span><select aria-label="Filter evidence by type" value={typeFilter} onChange={(event)=>setTypeFilter(event.target.value)}><option>All</option>{typeOptions.map((value)=><option key={value}>{value}</option>)}</select><ChevronDown size={13}/></label>
+        </div></div>
         <div className="evidence-list">{rows.map((item)=><button type="button" key={item.id} className={"evidence-row "+(selected?.id===item.id?"evidence-row-selected":"")} aria-pressed={selected?.id===item.id} onClick={()=>setSelectedId(item.id)}><div className="evidence-file-icon"><FileText size={17}/></div><div className="evidence-file-copy"><strong>{item.name}</strong><span>{item.id} · {item.type}</span><small>{item.size} · {item.caseId}</small></div><ChevronRight size={15}/></button>)}{!rows.length&&<div className="module-empty">No evidence matches. Clear the filters to view the inventory.</div>}</div>
         {(query||caseFilter!=="All"||typeFilter!=="All")&&<button className="module-reset-link" onClick={()=>{setQuery("");setCaseFilter("All");setTypeFilter("All");}}>Clear evidence filters</button>}
       </Panel>
-      <Panel className="evidence-detail">{selected?<><PanelTitle eyebrow="ARTIFACT RECORD" title={selected.name} right={<Tag tone={selected.origin==="api"?"green":"muted"}>{selected.origin==="api"?"Server record":selected.origin==="local-draft"?"Local draft":"Demo record"}</Tag>}/>
+      <Panel className="evidence-detail">{selected?<><PanelTitle eyebrow="ARTIFACT RECORD" title={selected.name} right={<Tag tone={selected.origin==="api"?"green":selected.origin==="local-draft"?"amber":"muted"}>{selected.origin==="api"?"Server record":selected.origin==="local-draft"?"Local draft":"Demo record"}</Tag>}/>
         <dl className="detail-grid-list"><div><dt>Evidence ID</dt><dd>{selected.id}</dd></div><div><dt>Case reference</dt><dd>{selected.caseId}</dd></div><div><dt>Source</dt><dd>{selected.source}</dd></div><div><dt>Type / size</dt><dd>{selected.type} · {selected.size}</dd></div><div><dt>Digest algorithm</dt><dd>{selected.sha256?"SHA-256 · server supplied":"Not calculated"}</dd></div><div><dt>Digest state</dt><dd className="hash-value">{selected.sha256??"Not calculated — awaiting trusted backend response"}</dd></div></dl>
-        <div className="module-callout"><ShieldCheck size={17}/><div><strong>Integrity is authoritative only when server supplied.</strong><span>A selected local file name or browser-side value is never a verification result.</span></div></div>
-        <div className="module-file-intake"><span className="module-kicker">LOCAL FILE SELECTION PREVIEW</span><label className="file-picker" htmlFor="local-evidence-file"><Upload size={17}/><span>{localFile||"Choose a harmless training file reference"}</span><input ref={fileInputRef} id="local-evidence-file" className="visually-hidden-file-input" type="file" onChange={(event)=>{const file=event.target.files?.[0];if(file)setLocalFile(file.name+" · "+(file.size/1024/1024).toFixed(2)+" MB");}}/></label><small>File bytes are not read or uploaded in this preview. Actual upload is enabled only from a connected, authorised case workflow.</small>{localFile&&<button type="button" className="module-reset-link" onClick={clearSelection}>Clear file selection</button>}</div>
-        <button className="secondary-button" disabled title="Use the case-scoped evidence action after connected upload/API integration"><Activity size={14}/> Request integrity re-check <span className="button-soon">CASE WORKSPACE</span></button>
+        <div className="module-callout"><ShieldCheck size={17}/><div><strong>{selected.sha256?"Server digest available":"No trusted digest available"}</strong><span>A browser selection or local draft is never a verification result. Run verification in the case workspace after server acquisition.</span></div></div>
+        <button type="button" className="secondary-button" onClick={()=>window.location.assign("/cases/"+encodeURIComponent(selected.caseId)+"/evidence")}>Open case evidence workflow <ChevronRight size={14}/></button>
       </>:<div className="module-empty evidence-no-selection">No evidence matches. Clear the search or filters.</div>}</Panel>
     </div>
   </>;
 }
 
 function AgentsPage() {
+  const cases = useCaseRecords();
   const [selectedAgentId, setSelectedAgentId] = useState(agentRoles[0].id);
-  const [caseId, setCaseId] = useState(initialCases[0].id);
-  const [objective, setObjective] = useState("Review the selected training case context and list the questions that an investigator should verify.");
+  const [caseId, setCaseId] = useState("");
+  const [objective, setObjective] = useState("Review the selected case context and list the questions an investigator should verify.");
   const [preview, setPreview] = useState<{ agentId: string; caseId: string; objective: string } | null>(null);
+  useEffect(() => {
+    if (!caseId && cases.length) setCaseId(cases[0].id);
+    else if (caseId && !cases.some((item) => item.id === caseId)) setCaseId(cases[0]?.id ?? "");
+  }, [cases, caseId]);
   const selectedAgent = agentRoles.find((agent) => agent.id === selectedAgentId) ?? agentRoles[0];
-  const selectedCase = initialCases.find((item) => item.id === caseId) ?? initialCases[0];
+  const selectedCase = cases.find((item) => item.id === caseId) ?? null;
   const createPreview = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const cleanObjective = objective.trim();
-    if (!cleanObjective) return;
+    if (!cleanObjective || !selectedCase) return;
     setPreview({ agentId: selectedAgent.id, caseId: selectedCase.id, objective: cleanObjective });
   };
+  const previewCase = cases.find((item) => item.id === preview?.caseId);
   return <>
     <ModuleHeader number="05" title="AI operations" description="Configure evidence-linked task specifications and inspect agent responsibilities." />
     <DemoNote>This is a task-design preview only. No model call, agent execution, background worker or AI finding is created.</DemoNote>
-    <div className="module-metrics"><Metric title="DEFINED AGENT ROLES" value={String(agentRoles.length).padStart(2, "0")} icon={BrainCircuit} note="Design-level roles" /><Metric title="EXECUTED TASKS" value="00" icon={Activity} note="No worker connected" /><Metric title="TASK SPEC PREVIEWS" value={preview ? "01" : "00"} icon={CheckCircle2} note="Local UI state only" /></div>
+    <div className="module-metrics"><Metric title="DEFINED AGENT ROLES" value={String(agentRoles.length).padStart(2,"0")} icon={BrainCircuit} note="Design-level roles"/><Metric title="EXECUTED TASKS" value="00" icon={Activity} note="No worker connected"/><Metric title="TASK SPEC PREVIEWS" value={preview?"01":"00"} icon={CheckCircle2} note="Local UI state only"/></div>
     <Panel>
-      <PanelTitle eyebrow="ORCHESTRATION WORKSPACE" title="Agent catalogue" right={<Tag>Execution unavailable</Tag>} />
-      <div className="agent-module-grid">{agentRoles.map((agent, index) => <article className={"agent-module-card " + (selectedAgentId === agent.id ? "agent-module-card-selected" : "")} key={agent.id}>
-        <div className="agent-module-icon">{index === 0 ? <ScanSearch size={18} /> : index === 1 ? <GitBranch size={18} /> : index === 2 ? <CalendarClock size={18} /> : <BrainCircuit size={18} />}</div>
+      <PanelTitle eyebrow="ORCHESTRATION WORKSPACE" title="Agent catalogue" right={<Tag>Execution unavailable</Tag>}/>
+      <div className="agent-module-grid">{agentRoles.map((agent,index)=><article className={"agent-module-card "+(selectedAgentId===agent.id?"agent-module-card-selected":"")} key={agent.id}>
+        <div className="agent-module-icon">{index===0?<ScanSearch size={18}/>:index===1?<GitBranch size={18}/>:index===2?<CalendarClock size={18}/>:<BrainCircuit size={18}/>}</div>
         <span className="module-kicker">{agent.id}</span><strong>{agent.name}</strong><span>{agent.role}</span><p>{agent.purpose}</p>
-        <button type="button" className="secondary-button agent-configure-button" aria-pressed={selectedAgentId === agent.id} onClick={() => { setSelectedAgentId(agent.id); setPreview(null); }}>Configure task <ChevronRight size={13} /></button>
+        <button type="button" className="secondary-button agent-configure-button" aria-pressed={selectedAgentId===agent.id} onClick={()=>{setSelectedAgentId(agent.id);setPreview(null);}}>Configure task <ChevronRight size={13}/></button>
       </article>)}</div>
     </Panel>
     <Panel className="agent-task-builder">
-      <PanelTitle eyebrow="TASK SPECIFICATION BUILDER" title="Prepare a bounded task" right={<Tag tone="amber">Preview only</Tag>} />
+      <PanelTitle eyebrow="TASK SPECIFICATION BUILDER" title="Prepare a bounded task" right={<Tag tone="amber">Preview only</Tag>}/>
       <form onSubmit={createPreview} className="agent-task-form">
-        <label>Agent role<select value={selectedAgentId} onChange={(event) => { setSelectedAgentId(event.target.value); setPreview(null); }}>{agentRoles.map((agent) => <option key={agent.id} value={agent.id}>{agent.id} · {agent.name}</option>)}</select></label>
-        <label>Sample case context<select value={caseId} onChange={(event) => { setCaseId(event.target.value); setPreview(null); }}>{initialCases.map((item) => <option key={item.id} value={item.id}>{item.id} · {item.name}</option>)}</select></label>
-        <label className="agent-objective-field">Task objective<textarea rows={3} maxLength={600} value={objective} onChange={(event) => { setObjective(event.target.value); setPreview(null); }} placeholder="Describe what the agent should prepare for investigator review." /></label>
-        <div className="module-callout"><LockKeyhole size={16} /><div><strong>Guardrails required before execution.</strong><span>Production tasks must specify allowed tools, evidence scope, output schema, provenance requirements, resource limits and mandatory investigator review.</span></div></div>
-        <div className="module-modal-actions"><button type="submit" className="button-primary" disabled={!objective.trim()}>Build task specification <ChevronRight size={14} /></button><button type="button" className="secondary-button" onClick={() => { setPreview(null); setObjective(""); }}>Clear preview</button></div>
+        <label>Agent role<select value={selectedAgentId} onChange={(event)=>{setSelectedAgentId(event.target.value);setPreview(null);}}>{agentRoles.map((agent)=><option key={agent.id} value={agent.id}>{agent.id} · {agent.name}</option>)}</select></label>
+        <label>Case context<select value={caseId} onChange={(event)=>{setCaseId(event.target.value);setPreview(null);}} disabled={!cases.length}>{cases.map((item)=><option key={item.id} value={item.id}>{item.id} · {item.name}</option>)}</select></label>
+        <label className="agent-objective-field">Task objective<textarea rows={3} maxLength={600} value={objective} onChange={(event)=>{setObjective(event.target.value);setPreview(null);}} placeholder="Describe what the agent should prepare for investigator review."/></label>
+        <div className="module-callout"><LockKeyhole size={16}/><div><strong>Guardrails required before execution.</strong><span>Production tasks must specify allowed tools, evidence scope, output schema, provenance requirements, resource limits and mandatory investigator review.</span></div></div>
+        <div className="module-modal-actions"><button type="submit" className="button-primary" disabled={!objective.trim()||!selectedCase}>Build task specification <ChevronRight size={14}/></button><button type="button" className="secondary-button" onClick={()=>{setPreview(null);setObjective("");}}>Clear preview</button></div>
       </form>
-      {preview && <div className="agent-task-preview" aria-live="polite"><div className="agent-task-preview-head"><div><span className="module-kicker">LOCAL TASK SPECIFICATION</span><strong>{agentRoles.find((agent) => agent.id === preview.agentId)?.name}</strong></div><Tag tone="amber">Not executed</Tag></div><dl className="detail-grid-list"><div><dt>Task owner</dt><dd>Investigator review required</dd></div><div><dt>Case context</dt><dd>{preview.caseId} · {initialCases.find((item) => item.id === preview.caseId)?.name}</dd></div><div><dt>Execution status</dt><dd>Not requested</dd></div><div><dt>Output rule</dt><dd>Suggestions with source references only</dd></div></dl><p>{preview.objective}</p></div>}
+      {preview&&<div className="agent-task-preview" aria-live="polite"><div className="agent-task-preview-head"><div><span className="module-kicker">LOCAL TASK SPECIFICATION</span><strong>{agentRoles.find((agent)=>agent.id===preview.agentId)?.name}</strong></div><Tag tone="amber">Not executed</Tag></div><dl className="detail-grid-list"><div><dt>Task owner</dt><dd>Investigator review required</dd></div><div><dt>Case context</dt><dd>{preview.caseId} · {previewCase?.name ?? "Case no longer available"}</dd></div><div><dt>Data source</dt><dd>{previewCase?.source === "api" ? "Flask API case" : "Demo case record"}</dd></div><div><dt>Execution status</dt><dd>Not requested</dd></div><div><dt>Output rule</dt><dd>Suggestions with source references only</dd></div></dl><p>{preview.objective}</p></div>}
     </Panel>
-    <div className="module-callout"><BrainCircuit size={17} /><div><strong>Investigator remains the decision-maker.</strong><span>AI outputs must be suggestions, preserve source references and tool/model provenance, and require an explicit review before they can influence a case finding.</span></div></div>
+    <div className="module-callout"><BrainCircuit size={17}/><div><strong>Investigator remains the decision-maker.</strong><span>AI outputs must be suggestions, preserve source references and tool/model provenance, and require an explicit review before they can influence a case finding.</span></div></div>
   </>;
 }
 
@@ -288,33 +288,32 @@ function GraphPage({ reducedMotion }: { reducedMotion: boolean }) {
   </>;
 }
 function TimelinePage() {
+  const { events, loading, error } = useInvestigationActivity();
+  const session = useInvestigatorSession();
   const [filter, setFilter] = useState("All");
   const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState(sampleEvents[0].id);
-  const rows = sampleEvents.filter((event) =>
-    (filter === "All" || event.category === filter) &&
-    (event.id + " " + event.title + " " + event.source + " " + event.date).toLowerCase().includes(query.trim().toLowerCase()),
+  const [selectedId, setSelectedId] = useState("");
+  const rows = events.filter((event) =>
+    (filter === "All" || event.kind === filter) &&
+    (event.id + " " + event.title + " " + event.source + " " + event.caseId + " " + event.date).toLowerCase().includes(query.trim().toLowerCase()),
   );
   const selected = rows.find((event) => event.id === selectedId) ?? rows[0] ?? null;
+  const sourceLabel = session?.mode === "api" ? "Flask case activity" : "Synthetic fixtures";
   return <>
     <ModuleHeader number="06" title="Timeline reconstruction" description="Review chronological events alongside their source references." />
-    <DemoNote>Events are fictional fixtures. No source data has been parsed and timezone normalisation is not implemented.</DemoNote>
-    <div className="module-metrics"><Metric title="SAMPLE EVENTS" value={String(sampleEvents.length).padStart(2, "0")} icon={CalendarClock} note="Static examples" /><Metric title="SOURCE TYPES" value="04" icon={Layers3} note="Case, evidence, integrity, review" /><Metric title="TIMEZONE NORMALISATION" value="Pending" icon={Clock3} note="Backend service required" /></div>
+    <DemoNote>{session?.mode === "api" ? "Events are loaded from authenticated case-activity endpoints. Timestamps are displayed in this browser's locale; timezone reconciliation is not implemented." : "Events are fictional fixtures. No source data has been parsed and timezone normalisation is not implemented."}</DemoNote>
+    <div className="module-metrics"><Metric title="ACTIVITY EVENTS" value={String(events.length).padStart(2,"0")} icon={CalendarClock} note={sourceLabel}/><Metric title="SOURCE TYPES" value={String(new Set(events.map((event)=>event.kind)).size).padStart(2,"0")} icon={Layers3} note="Event categories"/><Metric title="TIMEZONE NORMALISATION" value="Pending" icon={Clock3} note="Requires source-aware handling"/></div>
     <Panel>
-      <PanelTitle eyebrow="CHRONOLOGY / SAMPLE CASE SET" title="Event sequence" right={<span className="module-record-count">{rows.length} / {sampleEvents.length} EVENTS</span>} />
-      <div className="timeline-browser-toolbar"><SearchInput value={query} onChange={setQuery} placeholder="Search event, evidence ID or case reference" /><label className="module-select"><Filter size={14} /><select aria-label="Filter timeline by event category" value={filter} onChange={(event) => setFilter(event.target.value)}><option>All</option><option>Case</option><option>Evidence</option><option>Integrity</option><option>Review</option></select><ChevronDown size={13} /></label></div>
-      <div className="timeline-browser-grid">
-        <div className="timeline-list">{rows.map((event) => <div className={"timeline-item timeline-item-selectable " + (selected?.id === event.id ? "timeline-item-active" : "")} key={event.id}>
-          <div className="timeline-axis"><span /><i /></div>
+      <PanelTitle eyebrow="CHRONOLOGY / ALL ACCESSIBLE CASES" title="Event sequence" right={<span className="module-record-count">{rows.length} / {events.length} EVENTS</span>}/>
+      <div className="timeline-browser-toolbar"><SearchInput value={query} onChange={setQuery} placeholder="Search event, evidence ID or case reference"/><label className="module-select"><Filter size={14}/><select aria-label="Filter timeline by event category" value={filter} onChange={(event)=>setFilter(event.target.value)}><option>All</option><option>Case</option><option>Evidence</option><option>Integrity</option><option>Review</option><option>Activity</option></select><ChevronDown size={13}/></label></div>
+      {loading ? <div className="module-empty">Loading case activity…</div> : error ? <div className="module-empty">{error}</div> : <div className="timeline-browser-grid">
+        <div className="timeline-list">{rows.map((event)=><div className={"timeline-item timeline-item-selectable "+(selected?.id===event.id?"timeline-item-active":"")} key={event.id}>
+          <div className="timeline-axis"><span/><i/></div>
           <div className="timeline-date"><strong>{event.time}</strong><small>{event.date}</small></div>
-          <div className="timeline-content"><div className="timeline-content-top"><button type="button" className="timeline-event-title" onClick={() => setSelectedId(event.id)}>{event.title}</button><Tag tone="violet">{event.category}</Tag></div><p>{event.source}</p><small>{event.id} · Sample event</small></div>
-        </div>)}{!rows.length && <div className="module-empty">No events match your search or category filter.</div>}</div>
-        <aside className="timeline-selection-card" aria-live="polite">{selected ? <>
-          <span className="module-kicker">SELECTED EVENT / {selected.id}</span><h3>{selected.title}</h3><Tag tone="violet">{selected.category}</Tag>
-          <dl className="detail-grid-list"><div><dt>Date shown</dt><dd>{selected.date}</dd></div><div><dt>Time shown</dt><dd>{selected.time}</dd></div><div><dt>Source reference</dt><dd>{selected.source}</dd></div><div><dt>Timezone</dt><dd>Not normalised</dd></div><div><dt>Provenance</dt><dd>Synthetic fixture</dd></div></dl>
-          <div className="module-callout"><AlertTriangle size={15} /><div><strong>Not a verified event record.</strong><span>A production event must link to a parsed artifact, line/record reference, timezone assumption and processing run.</span></div></div>
-        </> : <div className="module-empty">Choose an event to inspect its sample details.</div>}</aside>
-      </div>
+          <div className="timeline-content"><div className="timeline-content-top"><button type="button" className="timeline-event-title" onClick={()=>setSelectedId(event.id)}>{event.title}</button><Tag tone="violet">{event.kind}</Tag></div><p>{event.source} · {event.caseId}</p><small>{event.id} · {event.actor || (session?.mode==="api"?"Actor not returned":"Demo investigator")}</small></div>
+        </div>)}{!rows.length&&<div className="module-empty">No events match your search or category filter.</div>}</div>
+        <aside className="timeline-selection-card" aria-live="polite">{selected?<><span className="module-kicker">SELECTED EVENT / {selected.id}</span><h3>{selected.title}</h3><Tag tone="violet">{selected.kind}</Tag><dl className="detail-grid-list"><div><dt>Case</dt><dd>{selected.caseId}</dd></div><div><dt>Date shown</dt><dd>{selected.date}</dd></div><div><dt>Time shown</dt><dd>{selected.time}</dd></div><div><dt>Source reference</dt><dd>{selected.source}</dd></div><div><dt>Actor</dt><dd>{selected.actor || "Not returned"}</dd></div><div><dt>Provenance</dt><dd>{sourceLabel}</dd></div></dl><div className="module-callout"><AlertTriangle size={15}/><div><strong>Not a parser-derived chronology.</strong><span>These records represent case custody/activity events only. Parsed artifact events and timezone reconciliation remain future backend work.</span></div></div></>:<div className="module-empty">Select an event to inspect its details.</div>}</aside>
+      </div>}
     </Panel>
   </>;
 }
@@ -426,29 +425,28 @@ function ReportsPage() {
 }
 
 function AuditPage() {
-  const auditEvents = [
-    { id: "AUD-041", time: "09 Dec 2026 · 09:42:18", title: "Evidence record shown in prototype", reference: "TRC-EV-0024", category: "Evidence", detail: "The evidence laboratory displayed a synthetic evidence fixture. No server-side action occurred." },
-    { id: "AUD-040", time: "09 Dec 2026 · 09:21:51", title: "Case workspace preview opened", reference: "TRC-2026-001", category: "Case", detail: "A local browser view of the sample case workspace was opened." },
-    { id: "AUD-039", time: "08 Dec 2026 · 16:31:22", title: "Network evidence sample listed", reference: "TRC-EV-0018", category: "Evidence", detail: "A synthetic network capture record was displayed in the sample register." },
-    { id: "AUD-038", time: "08 Dec 2026 · 14:08:09", title: "Sample review requested", reference: "TRC-2026-004", category: "Review", detail: "A fictional review queue item was shown. No reviewer decision was saved." },
-  ];
+  const { events, loading, error } = useInvestigationActivity();
+  const session = useInvestigatorSession();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All");
-  const [selectedId, setSelectedId] = useState(auditEvents[0].id);
-  const rows = auditEvents.filter((event) =>
-    (filter === "All" || event.category === filter) &&
-    (event.id + " " + event.title + " " + event.reference + " " + event.detail).toLowerCase().includes(query.trim().toLowerCase()),
+  const [selectedId, setSelectedId] = useState("");
+  const rows = events.filter((event) =>
+    (filter === "All" || event.kind === filter) &&
+    (event.id + " " + event.title + " " + event.source + " " + event.caseId + " " + (event.actor ?? "")).toLowerCase().includes(query.trim().toLowerCase()),
   );
   const selected = rows.find((event) => event.id === selectedId) ?? rows[0] ?? null;
+  const sourceLabel = session?.mode === "api" ? "Flask custody/activity record" : "Frontend demo fixture";
   return <>
-    <ModuleHeader number="09" title="Audit trail" description="Inspect sample activity and understand what a trustworthy audit record must contain." />
-    <DemoNote>These examples are not an authoritative audit log and cannot establish who performed a real action. Live audit records must come from the backend.</DemoNote>
+    <ModuleHeader number="09" title="Audit trail" description="Inspect case activity and understand which records are authoritative." />
+    <DemoNote>{session?.mode === "api" ? "Events are returned by the Flask custody/activity endpoint. They represent application custody events, not a complete operating-system audit log." : "These examples are not an authoritative audit log and cannot establish who performed a real action. Live records must come from the backend."}</DemoNote>
     <Panel>
-      <PanelTitle eyebrow="ACTIVITY HISTORY" title="Sample audit events" right={<Tag>Not authoritative</Tag>} />
-      <div className="audit-browser-toolbar"><SearchInput value={query} onChange={setQuery} placeholder="Search event, case or evidence reference" /><label className="module-select"><Filter size={14} /><select aria-label="Filter audit events by category" value={filter} onChange={(event) => setFilter(event.target.value)}><option>All</option><option>Case</option><option>Evidence</option><option>Review</option></select><ChevronDown size={13} /></label></div>
-      <div className="audit-browser-grid"><div className="audit-list">{rows.map((event) => <button type="button" key={event.id} className={"audit-row audit-row-button " + (selected?.id === event.id ? "audit-row-selected" : "")} aria-pressed={selected?.id === event.id} onClick={() => setSelectedId(event.id)}><div className="audit-icon"><FileClock size={16} /></div><div className="audit-main"><strong>{event.title}</strong><span>{event.id} · {event.reference}</span></div><div className="audit-meta"><span>{event.category.toUpperCase()}</span><time>{event.time}</time></div></button>)}{!rows.length && <div className="module-empty">No audit samples match your filters.</div>}</div>
-        <aside className="audit-inspector" aria-live="polite">{selected ? <><span className="module-kicker">EVENT DETAIL / {selected.id}</span><h3>{selected.title}</h3><Tag tone="muted">{selected.category}</Tag><dl className="detail-grid-list"><div><dt>Displayed time</dt><dd>{selected.time}</dd></div><div><dt>Reference</dt><dd>{selected.reference}</dd></div><div><dt>Event source</dt><dd>Frontend demonstration</dd></div><div><dt>Actor identity</dt><dd>Not established</dd></div></dl><p>{selected.detail}</p></> : <div className="module-empty">Choose an event to inspect its sample context.</div>}</aside></div>
-      <div className="module-callout"><ShieldCheck size={16} /><div><strong>Audit integrity is a backend responsibility.</strong><span>The Flask service must record actor, time, action and request context and protect audit history from silent edits.</span></div></div>
+      <PanelTitle eyebrow="ACTIVITY HISTORY" title="Case activity records" right={<Tag>{session?.mode === "api" ? "API records" : "Demo records"}</Tag>}/>
+      <div className="audit-browser-toolbar"><SearchInput value={query} onChange={setQuery} placeholder="Search event, case, evidence or actor"/><label className="module-select"><Filter size={14}/><select aria-label="Filter audit events by category" value={filter} onChange={(event)=>setFilter(event.target.value)}><option>All</option><option>Case</option><option>Evidence</option><option>Integrity</option><option>Review</option><option>Activity</option></select><ChevronDown size={13}/></label></div>
+      {loading ? <div className="module-empty">Loading case activity…</div> : error ? <div className="module-empty">{error}</div> : <div className="audit-browser-grid">
+        <div className="audit-list">{rows.map((event)=><button type="button" key={event.id} className={"audit-row audit-row-button "+(selected?.id===event.id?"audit-row-selected":"")} aria-pressed={selected?.id===event.id} onClick={()=>setSelectedId(event.id)}><div className="audit-icon"><FileClock size={16}/></div><div className="audit-main"><strong>{event.title}</strong><span>{event.id} · {event.caseId} · {event.source}</span></div><div className="audit-meta"><span>{event.actor || "ACTOR NOT RETURNED"}</span><time>{event.date} · {event.time}</time></div></button>)}{!rows.length&&<div className="module-empty">No activity records match your filters.</div>}</div>
+        <aside className="audit-inspector" aria-live="polite">{selected?<><span className="module-kicker">EVENT DETAIL / {selected.id}</span><h3>{selected.title}</h3><Tag tone="muted">{selected.kind}</Tag><dl className="detail-grid-list"><div><dt>Case</dt><dd>{selected.caseId}</dd></div><div><dt>Displayed time</dt><dd>{selected.date} · {selected.time}</dd></div><div><dt>Reference</dt><dd>{selected.source}</dd></div><div><dt>Actor</dt><dd>{selected.actor || "Not returned by API"}</dd></div><div><dt>Event source</dt><dd>{sourceLabel}</dd></div></dl><p>Event title and details are supplied by the application custody log. This view does not extend or alter the backend record.</p></>:<div className="module-empty">Choose an event to inspect its details.</div>}</aside>
+      </div>}
+      <div className="module-callout"><ShieldCheck size={16}/><div><strong>Audit completeness is a backend responsibility.</strong><span>Server-side actor identity, trusted timestamps, request context, append-only protection and appropriate retention are still required for a defensible production audit trail.</span></div></div>
     </Panel>
   </>;
 }
