@@ -7,34 +7,16 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { graphEdges, graphNodes } from "./data";
+import { initialCases, useCaseRecords, saveCases, type CaseRecord as CaseItem } from "./caseStore";
+import { demoInvestigationEvents, demoEvidenceRecords } from "./demoData";
+import { loadEvidenceRecords } from "./evidenceStore";
 
 export type WorkspacePageName =
   | "Investigations" | "Evidence lab" | "Intelligence graph" | "Timeline"
   | "AI agents" | "Findings" | "Reports" | "Audit trail" | "Settings" | "Help";
 
-type CaseItem = {
-  id: string; name: string; category: string; owner: string; evidence: number;
-  status: "Active" | "Review" | "Processing" | "Closed";
-};
-const initialCases: CaseItem[] = [
-  { id: "TRC-2026-001", name: "Northstar / Device Cluster", category: "Endpoint investigation", owner: "Vagisha Goyal", evidence: 24, status: "Active" },
-  { id: "TRC-2026-004", name: "Glasshouse / Identity Trail", category: "Account compromise", owner: "Vaidika Rai", evidence: 18, status: "Review" },
-  { id: "TRC-2026-007", name: "Silent Current / Network", category: "Network forensics", owner: "Vagisha Goyal", evidence: 9, status: "Processing" },
-  { id: "TRC-2026-009", name: "Blue Meridian / Archive", category: "Artifact examination", owner: "Vaidika Rai", evidence: 6, status: "Closed" },
-];
-const evidence = [
-  { id: "TRC-EV-0024", name: "endpoint-memory.raw", type: "Memory image", size: "2.4 GB", caseId: "TRC-2026-001", hash: "Not calculated — awaiting backend response" },
-  { id: "TRC-EV-0023", name: "browser-history.json", type: "Structured artifact", size: "842 KB", caseId: "TRC-2026-001", hash: "Not calculated — awaiting backend response" },
-  { id: "TRC-EV-0018", name: "network-session.pcap", type: "Network capture", size: "118 MB", caseId: "TRC-2026-004", hash: "Not calculated — awaiting backend response" },
-  { id: "TRC-EV-0012", name: "system-events.csv", type: "Event log", size: "5.1 MB", caseId: "TRC-2026-007", hash: "Not calculated — awaiting backend response" },
-];
-const sampleEvents = [
-  { id: "EVT-041", time: "09:42:18", date: "09 Dec 2026", title: "Evidence registration recorded", source: "TRC-EV-0024 · endpoint-memory.raw", category: "Evidence" },
-  { id: "EVT-040", time: "09:36:04", date: "09 Dec 2026", title: "Integrity record created", source: "TRC-EV-0024 · synthetic digest fixture", category: "Integrity" },
-  { id: "EVT-039", time: "09:21:51", date: "09 Dec 2026", title: "Case workspace opened", source: "TRC-2026-001 · demo session", category: "Case" },
-  { id: "EVT-038", time: "16:31:22", date: "08 Dec 2026", title: "Network capture registered", source: "TRC-EV-0018 · network-session.pcap", category: "Evidence" },
-  { id: "EVT-037", time: "14:08:09", date: "08 Dec 2026", title: "Investigator review requested", source: "TRC-2026-004 · sample workflow", category: "Review" },
-];
+const sampleEvents = demoInvestigationEvents.map((event) => ({ ...event, category: event.kind }));
+const evidence = demoEvidenceRecords;
 const agentRoles = [
   { id: "AGT-01", name: "Artifact Parser", role: "Metadata and artifact extraction", purpose: "Normalise supported artifacts and preserve parser provenance." },
   { id: "AGT-02", name: "Correlation Engine", role: "Entity and relationship discovery", purpose: "Suggest relationships from normalised entities and evidence references." },
@@ -75,7 +57,8 @@ function SearchInput({ value, onChange, placeholder }: { value: string; onChange
 }
 
 function CasesPage() {
-  const [items, setItems] = useState(initialCases);
+  const items = useCaseRecords();
+  const sourceIsApi = items.some((item) => item.source === "api");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("All");
   const [selected, setSelected] = useState<CaseItem | null>(null);
@@ -87,104 +70,85 @@ function CasesPage() {
   const dialogRef = useRef<HTMLFormElement>(null);
   const focusReturnRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    if (creating) {
-      dialogRef.current?.querySelector<HTMLElement>("[autofocus]")?.focus();
-      return;
-    }
-    if (focusReturnRef.current?.isConnected) {
-      focusReturnRef.current.focus();
-    } else {
-      selectedCaseHeadingRef.current?.focus();
-    }
+    if (creating) { dialogRef.current?.querySelector<HTMLElement>("[autofocus]")?.focus(); return; }
+    if (focusReturnRef.current?.isConnected) focusReturnRef.current.focus();
+    else selectedCaseHeadingRef.current?.focus();
     focusReturnRef.current = null;
   }, [creating]);
   const openCreateDialog = () => {
-    focusReturnRef.current = document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : createCaseButtonRef.current;
+    focusReturnRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : createCaseButtonRef.current;
     setCreating(true);
   };
   const filtered = useMemo(() => items.filter((item) =>
-    (item.id + " " + item.name + " " + item.category).toLowerCase().includes(query.toLowerCase())
-    && (status === "All" || item.status === status)), [items, query, status]);
+    (item.id + " " + item.name + " " + item.category + " " + item.owner).toLowerCase().includes(query.toLowerCase()) &&
+    (status === "All" || item.status === status)), [items, query, status]);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const value = name.trim();
-    if (!value) return;
-    const item: CaseItem = { id: "DEMO-" + String(items.length + 1).padStart(3, "0"), name: value, category, owner: "Current demo user", evidence: 0, status: "Active" };
-    focusReturnRef.current = null;
-    setItems((current) => [item, ...current]);
+    if (!value || sourceIsApi) return;
+    const item: CaseItem = {
+      id: "TRC-LOCAL-" + String(items.length + 1).padStart(3, "0"),
+      name: value, category, owner: "Current demo investigator", evidence: 0,
+      status: "Active", updatedAt: new Date().toLocaleDateString("en-GB"), source: "demo",
+    };
+    saveCases([item, ...items]);
     setSelected(item); setName(""); setCreating(false);
   };
   return <>
-    <ModuleHeader number="02" title="Investigations" description="Create, organise and review case workspaces." action={<button ref={createCaseButtonRef} className="button-primary" onClick={openCreateDialog}><Plus size={15} /> New demo case</button>} />
-    <DemoNote>Case records and changes are local to this page only. No backend case is created.</DemoNote>
+    <ModuleHeader number="02" title="Investigations" description="Create, organise and review case workspaces."
+      action={sourceIsApi ? <Tag>Connected case register · read only</Tag> : <button ref={createCaseButtonRef} className="button-primary" onClick={openCreateDialog}><Plus size={15}/> New demo case</button>} />
+    <DemoNote>{sourceIsApi ? "Records are loaded from the authenticated Flask API. Changes are disabled until the corresponding server workflow is connected." : "Case records are shared across the demo dashboard, cases log and case workspaces. They are browser-session examples only."}</DemoNote>
     {selected ? <Panel className="case-detail-card">
       <button className="module-back" onClick={() => setSelected(null)}>← Back to investigations</button>
       <div className="case-detail-head"><div><span className="module-kicker">{selected.id} / CASE WORKSPACE</span><h2 ref={selectedCaseHeadingRef} tabIndex={-1}>{selected.name}</h2><p>{selected.category} · Owner: {selected.owner}</p></div><Tag tone={selected.status === "Active" ? "cyan" : selected.status === "Review" ? "violet" : selected.status === "Closed" ? "green" : "amber"}>{selected.status}</Tag></div>
-      <div className="module-metrics"><Metric title="REGISTERED EVIDENCE" value={String(selected.evidence).padStart(2, "0")} icon={Fingerprint} note="Illustrative count" /><Metric title="CASE OWNER" value="Demo user" icon={UserRound} note="No auth service connected" /><Metric title="CASE STATE" value={selected.status} icon={FolderOpen} note="Temporary local record" /></div>
-      <div className="module-callout"><LockKeyhole size={17} /><div><strong>Backend case services are pending.</strong><span>Persistence, permissions, assignments and audit history will be supplied by Vaidika's Flask APIs.</span></div></div>
+      <div className="module-metrics"><Metric title="REGISTERED EVIDENCE" value={String(selected.evidence).padStart(2,"0")} icon={Fingerprint} note="Shared record count"/><Metric title="CASE OWNER" value={selected.owner} icon={UserRound} note="Displayed owner"/><Metric title="CASE STATE" value={selected.status} icon={FolderOpen} note="Current status"/></div>
+      <button className="button-primary" onClick={() => window.location.assign("/cases/" + encodeURIComponent(selected.id) + "/overview")}>Open case workspace <ChevronRight size={15}/></button>
     </Panel> : <Panel>
-      <div className="module-toolbar"><SearchInput value={query} onChange={setQuery} placeholder="Search case ID, name or category" /><label className="module-select"><Filter size={14} /><select aria-label="Filter cases by status" value={status} onChange={(event) => setStatus(event.target.value)}><option>All</option><option>Active</option><option>Review</option><option>Processing</option><option>Closed</option></select><ChevronDown size={13} /></label><span className="module-record-count">{filtered.length} SAMPLE CASES</span></div>
-      <div className="module-table-wrap"><table className="module-table"><thead><tr><th>CASE</th><th>CATEGORY</th><th>OWNER</th><th>EVIDENCE</th><th>STATUS</th><th /></tr></thead><tbody>{filtered.map((item) => <tr key={item.id}><td><button type="button" className="case-row-open" aria-label={`Open ${item.name}, case ${item.id}`} onClick={() => setSelected(item)}><strong>{item.name}</strong><small>{item.id}</small></button></td><td>{item.category}</td><td>{item.owner}</td><td className="mono-value">{String(item.evidence).padStart(2, "0")}</td><td><Tag tone={item.status === "Active" ? "cyan" : item.status === "Review" ? "violet" : item.status === "Closed" ? "green" : "amber"}>{item.status}</Tag></td><td><ChevronRight size={15} /></td></tr>)}{!filtered.length && <tr><td colSpan={6} className="module-empty">No sample cases match your search.</td></tr>}</tbody></table></div>
+      <div className="module-toolbar"><SearchInput value={query} onChange={setQuery} placeholder="Search case ID, name, category or owner"/><label className="module-select"><Filter size={14}/><select aria-label="Filter cases by status" value={status} onChange={(event)=>setStatus(event.target.value)}><option>All</option><option>Active</option><option>Review</option><option>Processing</option><option>Closed</option></select><ChevronDown size={13}/></label><span className="module-record-count">{filtered.length} / {items.length} CASES</span></div>
+      <div className="module-table-wrap"><table className="module-table"><thead><tr><th>CASE</th><th>CATEGORY</th><th>OWNER</th><th>EVIDENCE</th><th>STATUS</th><th/></tr></thead><tbody>{filtered.map((item)=><tr key={item.id}><td><button type="button" className="case-row-open" aria-label={item.name + ", case " + item.id} onClick={()=>window.location.assign("/cases/"+encodeURIComponent(item.id)+"/overview")}><strong>{item.name}</strong><small>{item.id}</small></button></td><td>{item.category}</td><td>{item.owner}</td><td className="mono-value">{String(item.evidence).padStart(2,"0")}</td><td><Tag tone={item.status==="Active"?"cyan":item.status==="Review"?"violet":item.status==="Closed"?"green":"amber"}>{item.status}</Tag></td><td><ChevronRight size={15}/></td></tr>)}{!filtered.length&&<tr><td colSpan={6} className="module-empty">No cases match your search.</td></tr>}</tbody></table></div>
     </Panel>}
-    {creating && <div className="module-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setCreating(false); }}><form ref={dialogRef} className="module-modal" role="dialog" aria-modal="true" aria-labelledby="create-demo-case-title" onKeyDown={(event) => {
-      if (event.key === "Escape") { event.preventDefault(); setCreating(false); return; }
-      if (event.key === "Tab") {
-        const focusable = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? []);
-        if (!focusable.length) return;
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-      }
-    }} onSubmit={submit}><div className="module-modal-head"><div><span className="module-kicker">LOCAL INTERACTION / DEMO</span><h2 id="create-demo-case-title">Create sample case</h2></div><button type="button" className="icon-button" onClick={() => setCreating(false)} aria-label="Close"><X size={17} /></button></div><label>Case title<input autoFocus required maxLength={90} value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Operation Northstar" /></label><label>Category<select value={category} onChange={(event) => setCategory(event.target.value)}><option>Digital evidence review</option><option>Endpoint investigation</option><option>Network forensics</option><option>Account compromise</option><option>Artifact examination</option></select></label><div className="module-callout"><AlertTriangle size={16} /><div><strong>This creates a temporary demo record only.</strong><span>It is not saved to TRACE-DF's server and will disappear when the page is refreshed.</span></div></div><div className="module-modal-actions"><button type="button" className="secondary-button" onClick={() => setCreating(false)}>Cancel</button><button type="submit" className="button-primary"><Plus size={15} /> Create demo case</button></div></form></div>}
+    {creating && <div className="module-modal-backdrop" onMouseDown={(event)=>{if(event.target===event.currentTarget)setCreating(false);}}><form ref={dialogRef} className="module-modal" role="dialog" aria-modal="true" aria-labelledby="create-demo-case-title" onSubmit={submit}><div className="module-modal-head"><div><span className="module-kicker">LOCAL INTERACTION / DEMO</span><h2 id="create-demo-case-title">Create sample case</h2></div><button type="button" className="icon-button" onClick={()=>setCreating(false)} aria-label="Close"><X size={17}/></button></div><label>Case title<input autoFocus required maxLength={90} value={name} onChange={(event)=>setName(event.target.value)} placeholder="e.g. Operation Northstar"/></label><label>Category<select value={category} onChange={(event)=>setCategory(event.target.value)}><option>Digital evidence review</option><option>Endpoint investigation</option><option>Network forensics</option><option>Account compromise</option><option>Artifact examination</option></select></label><div className="module-callout"><AlertTriangle size={16}/><div><strong>This creates a browser-session demo record.</strong><span>It is not saved to the Flask backend and must not be used for an actual investigation.</span></div></div><div className="module-modal-actions"><button type="button" className="secondary-button" onClick={()=>setCreating(false)}>Cancel</button><button type="submit" className="button-primary"><Plus size={15}/> Create demo case</button></div></form></div>}
   </>;
 }
 
 function EvidencePage() {
   const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState(evidence[0].id);
+  const [selectedId, setSelectedId] = useState("");
   const [caseFilter, setCaseFilter] = useState("All");
   const [typeFilter, setTypeFilter] = useState("All");
   const [localFile, setLocalFile] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const caseOptions = Array.from(new Set(evidence.map((item) => item.caseId)));
-  const typeOptions = Array.from(new Set(evidence.map((item) => item.type)));
-  const rows = evidence.filter((item) =>
+  const [records, setRecords] = useState(() => loadEvidenceRecords());
+  useEffect(() => {
+    const refresh = () => setRecords(loadEvidenceRecords());
+    window.addEventListener("trace-df:evidence-changed", refresh);
+    return () => window.removeEventListener("trace-df:evidence-changed", refresh);
+  }, []);
+  const caseOptions = Array.from(new Set(records.map((item) => item.caseId)));
+  const typeOptions = Array.from(new Set(records.map((item) => item.type)));
+  const rows = records.filter((item) =>
     (item.name + " " + item.id + " " + item.caseId).toLowerCase().includes(query.trim().toLowerCase()) &&
     (caseFilter === "All" || item.caseId === caseFilter) &&
     (typeFilter === "All" || item.type === typeFilter),
   );
   const selected = rows.find((item) => item.id === selectedId) ?? rows[0] ?? null;
-  const clearSelection = () => {
-    setLocalFile("");
-    if (fileInputRef.current) fileInputRef.current.value = "";
-  };
+  const clearSelection = () => { setLocalFile(""); if (fileInputRef.current) fileInputRef.current.value = ""; };
   return <>
     <ModuleHeader number="03" title="Evidence laboratory" description="Inspect registered artifacts, provenance and integrity metadata." />
-    <DemoNote>All records and digest strings are synthetic placeholders. This screen does not upload, read, hash or verify files. Do not select real evidence.</DemoNote>
-    <div className="module-metrics"><Metric title="REGISTERED ITEMS" value={String(evidence.length).padStart(2, "0")} icon={Fingerprint} note="Synthetic records" /><Metric title="SAMPLE SIZE" value="2.5 GB" icon={HardDrive} note="Illustrative only" /><Metric title="INTEGRITY CHECKS" value="Not run" icon={ShieldCheck} note="No real digest verified" /></div>
+    <DemoNote>Evidence records come from the shared demo repository or authenticated Flask API. File bytes are not read unless you explicitly submit a connected upload.</DemoNote>
+    <div className="module-metrics"><Metric title="REGISTERED ITEMS" value={String(records.length).padStart(2,"0")} icon={Fingerprint} note="Shared repository"/><Metric title="SOURCE" value={records.some((item)=>item.origin==="api")?"API":"DEMO"} icon={HardDrive} note="Current data source"/><Metric title="INTEGRITY CHECKS" value="Server only" icon={ShieldCheck} note="No client-side digest"/></div>
     <div className="module-two-column">
-      <Panel>
-        <PanelTitle eyebrow="EVIDENCE INVENTORY" title="Registered artifacts" right={<span className="module-record-count">{rows.length} / {evidence.length} RECORDS</span>} />
-        <div className="evidence-filter-stack">
-          <SearchInput value={query} onChange={setQuery} placeholder="Search evidence or case ID" />
-          <div className="evidence-filter-row">
-            <label className="module-select"><Filter size={14} /><select aria-label="Filter evidence by case" value={caseFilter} onChange={(event) => setCaseFilter(event.target.value)}><option>All</option>{caseOptions.map((value) => <option key={value}>{value}</option>)}</select><ChevronDown size={13} /></label>
-            <label className="module-select"><span className="module-kicker">TYPE</span><select aria-label="Filter evidence by type" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}><option>All</option>{typeOptions.map((value) => <option key={value}>{value}</option>)}</select><ChevronDown size={13} /></label>
-          </div>
-        </div>
-        <div className="evidence-list">{rows.map((item) => <button type="button" key={item.id} className={"evidence-row " + (selected?.id === item.id ? "evidence-row-selected" : "")} aria-pressed={selected?.id === item.id} onClick={() => setSelectedId(item.id)}><div className="evidence-file-icon"><FileText size={17} /></div><div className="evidence-file-copy"><strong>{item.name}</strong><span>{item.id} · {item.type}</span><small>{item.size} · {item.caseId}</small></div><ChevronRight size={15} /></button>)}{!rows.length && <div className="module-empty">No evidence matches. Clear one or more filters to see the sample register.</div>}</div>
-        {(query || caseFilter !== "All" || typeFilter !== "All") && <button className="module-reset-link" onClick={() => { setQuery(""); setCaseFilter("All"); setTypeFilter("All"); }}>Clear evidence filters</button>}
+      <Panel><PanelTitle eyebrow="EVIDENCE INVENTORY" title="Registered artifacts" right={<span className="module-record-count">{rows.length} / {records.length} RECORDS</span>}/>
+        <div className="evidence-filter-stack"><SearchInput value={query} onChange={setQuery} placeholder="Search evidence or case ID"/><div className="evidence-filter-row"><label className="module-select"><Filter size={14}/><select aria-label="Filter evidence by case" value={caseFilter} onChange={(event)=>setCaseFilter(event.target.value)}><option>All</option>{caseOptions.map((value)=><option key={value}>{value}</option>)}</select><ChevronDown size={13}/></label><label className="module-select"><span className="module-kicker">TYPE</span><select aria-label="Filter evidence by type" value={typeFilter} onChange={(event)=>setTypeFilter(event.target.value)}><option>All</option>{typeOptions.map((value)=><option key={value}>{value}</option>)}</select><ChevronDown size={13}/></label></div></div>
+        <div className="evidence-list">{rows.map((item)=><button type="button" key={item.id} className={"evidence-row "+(selected?.id===item.id?"evidence-row-selected":"")} aria-pressed={selected?.id===item.id} onClick={()=>setSelectedId(item.id)}><div className="evidence-file-icon"><FileText size={17}/></div><div className="evidence-file-copy"><strong>{item.name}</strong><span>{item.id} · {item.type}</span><small>{item.size} · {item.caseId}</small></div><ChevronRight size={15}/></button>)}{!rows.length&&<div className="module-empty">No evidence matches. Clear the filters to view the inventory.</div>}</div>
+        {(query||caseFilter!=="All"||typeFilter!=="All")&&<button className="module-reset-link" onClick={()=>{setQuery("");setCaseFilter("All");setTypeFilter("All");}}>Clear evidence filters</button>}
       </Panel>
-      <Panel className="evidence-detail">{selected ? <>
-        <PanelTitle eyebrow="ARTIFACT RECORD" title={selected.name} right={<Tag tone="muted">Demo record</Tag>} />
-        <dl className="detail-grid-list"><div><dt>Evidence ID</dt><dd>{selected.id}</dd></div><div><dt>Case reference</dt><dd>{selected.caseId}</dd></div><div><dt>Source</dt><dd>Synthetic training fixture</dd></div><div><dt>Type / size</dt><dd>{selected.type} · {selected.size}</dd></div><div><dt>Hash algorithm</dt><dd>SHA-256 · sample only</dd></div><div><dt>Digest state</dt><dd>{selected.hash}</dd></div></dl>
-        <div className="module-callout"><ShieldCheck size={17} /><div><strong>Trusted integrity service is not connected.</strong><span>This digest is illustrative text, not a verification result. A real digest must be calculated and returned by the backend.</span></div></div>
-        <div className="module-file-intake"><span className="module-kicker">UPLOAD INTERFACE PREVIEW</span><label className="file-picker" htmlFor="local-evidence-file"><Upload size={17} /><span>{localFile || "Choose a harmless test file name only"}</span><input ref={fileInputRef} id="local-evidence-file" className="visually-hidden-file-input" type="file" onChange={(event) => { const file = event.target.files?.[0]; if (file) setLocalFile(file.name + " · " + (file.size / 1024 / 1024).toFixed(2) + " MB"); }} /></label><small>Only the selected file name and size are displayed. The file bytes are not read or uploaded. Do not select real or confidential evidence.</small>{localFile && <button type="button" className="module-reset-link" onClick={clearSelection}>Clear local file selection</button>}</div>
-        <button className="secondary-button" disabled title="Available after the backend integrity API is integrated"><Activity size={14} /> Request integrity re-check <span className="button-soon">API PENDING</span></button>
-      </> : <div className="module-empty evidence-no-selection">No sample evidence matches. Clear the search or filters to select an item.</div>}</Panel>
+      <Panel className="evidence-detail">{selected?<><PanelTitle eyebrow="ARTIFACT RECORD" title={selected.name} right={<Tag tone={selected.origin==="api"?"green":"muted"}>{selected.origin==="api"?"Server record":selected.origin==="local-draft"?"Local draft":"Demo record"}</Tag>}/>
+        <dl className="detail-grid-list"><div><dt>Evidence ID</dt><dd>{selected.id}</dd></div><div><dt>Case reference</dt><dd>{selected.caseId}</dd></div><div><dt>Source</dt><dd>{selected.source}</dd></div><div><dt>Type / size</dt><dd>{selected.type} · {selected.size}</dd></div><div><dt>Digest algorithm</dt><dd>{selected.sha256?"SHA-256 · server supplied":"Not calculated"}</dd></div><div><dt>Digest state</dt><dd className="hash-value">{selected.sha256??"Not calculated — awaiting trusted backend response"}</dd></div></dl>
+        <div className="module-callout"><ShieldCheck size={17}/><div><strong>Integrity is authoritative only when server supplied.</strong><span>A selected local file name or browser-side value is never a verification result.</span></div></div>
+        <div className="module-file-intake"><span className="module-kicker">LOCAL FILE SELECTION PREVIEW</span><label className="file-picker" htmlFor="local-evidence-file"><Upload size={17}/><span>{localFile||"Choose a harmless training file reference"}</span><input ref={fileInputRef} id="local-evidence-file" className="visually-hidden-file-input" type="file" onChange={(event)=>{const file=event.target.files?.[0];if(file)setLocalFile(file.name+" · "+(file.size/1024/1024).toFixed(2)+" MB");}}/></label><small>File bytes are not read or uploaded in this preview. Actual upload is enabled only from a connected, authorised case workflow.</small>{localFile&&<button type="button" className="module-reset-link" onClick={clearSelection}>Clear file selection</button>}</div>
+        <button className="secondary-button" disabled title="Use the case-scoped evidence action after connected upload/API integration"><Activity size={14}/> Request integrity re-check <span className="button-soon">CASE WORKSPACE</span></button>
+      </>:<div className="module-empty evidence-no-selection">No evidence matches. Clear the search or filters.</div>}</Panel>
     </div>
   </>;
 }
