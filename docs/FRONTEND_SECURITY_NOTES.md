@@ -1,44 +1,53 @@
-# TRACE-DF — Frontend Security Baseline
+# TRACE-DF — Frontend Security and Integration Baseline
 
-**Scope:** React/TypeScript frontend prototype.
-**Status:** Defensive UI controls only. This document is not a security certification and does not make the current prototype suitable for real investigations.
+**Scope:** React/TypeScript frontend with a development integration to the current Python/Flask API.
+**Status:** Development-only. This document is not a security certification and does not approve the prototype for handling live investigations.
 
-## 1. Safe-use boundary
+## 1. Investigator access — what is and is not implemented
 
-- Use synthetic training data only. Do not enter real case names, personal information, credentials, confidential notes or actual evidence details.
-- The frontend is not authenticated and has no server-side authorisation. Hiding a button or route in React is never an access-control boundary.
-- The evidence picker is a UI preview only. The frontend does not read file bytes, upload files, calculate authoritative hashes, run parsers or write custody records.
-- Graph nodes, findings, reports, timestamps and hashes in the prototype are illustrative fixtures. They must never be presented as an examination result.
+- The login page has two explicit paths: a selectable **demo profile** and a **connected Flask bearer-token** session.
+- Demo profiles are presentation fixtures, not department accounts. They do not authenticate a person.
+- Connected access sends a bearer token to the backend. The frontend validates it by calling protected case/evidence list endpoints after a health check.
+- The current Flask API does not expose a username/password login, refresh/revocation endpoint, `/me` identity endpoint, investigator profile, department membership or permissions payload.
+- A connected-session display name and role label are supplied by the user in the UI. They are **not server-verified identity claims**. Do not describe this as completed department-wide user account login.
+- The token remains in JavaScript memory only. It is not written to localStorage, sessionStorage, URL parameters or application logs, and is cleared on sign-out or page reload.
+- React route protection is only a user-interface convenience. All access control must be enforced by the Flask API on every request.
 
-## 2. Frontend protections in this phase
+## 2. Evidence and forensic-data boundary
 
-- User-created case examples use sessionStorage, not persistent localStorage; this remains browser-accessible and is not a secure vault.
-- Evidence metadata drafts are kept in volatile in-memory state and are cleared when the page is fully reloaded.
+- **Demo mode:** evidence drafts contain metadata only and remain in volatile memory. File bytes are not read, copied, hashed or uploaded.
+- **Connected development mode:** the selected file is sent to the Flask multipart upload route for server-side acquisition. The current backend identifies file content, calculates SHA-256, stores the original in its quarantine directory as read-only, and records acquisition/quarantine custody events.
+- The frontend applies a 512 MiB client-side size ceiling for the current development configuration. This is a usability guard only; server limits and content inspection remain authoritative.
+- Evidence SHA-256 is shown only when returned by the server. The browser does not calculate or claim an authoritative digest.
+- Integrity re-checks call the Flask verification endpoint. The server returns verified, tampered or missing status; UI status must be treated as a server result, not a client conclusion.
+- Do not upload real or confidential evidence to the development deployment. Use synthetic/training files until the backend threat model, deployment hardening, access review and evidence-handling approval are complete.
+
+## 3. Browser-side protections
+
+- Demo case examples use tab-scoped sessionStorage; this is browser-accessible and is not a secure vault.
+- Evidence draft records are in memory only and disappear when the page reloads or the user signs out.
 - Stored/demo inputs are shape-checked, length-bounded and capped before being accepted by the UI.
-- React renders user-provided strings as text. Do not add dangerouslySetInnerHTML, evaluate strings as code, or render uploaded HTML/SVG as active content.
-- No bearer token, password, API key or session credential is present in frontend source or browser storage.
-- Decorative canvas animation has no network access or telemetry, keeps pointer coordinates in memory, pauses when the document is hidden/off-screen, and observes reduced-motion settings.
-- The UI clearly labels synthetic fixtures and backend-dependent actions rather than simulating successful forensic operations.
+- React renders user-provided strings as text. Do not add `dangerouslySetInnerHTML`, evaluate strings as code, or render uploaded HTML/SVG as active content.
+- Do not place credentials or evidence bytes in browser storage, URLs, analytics, client logs or error telemetry.
+- Canvas animation has no network access or telemetry, pauses off-screen/when the tab is hidden, and respects reduced-motion settings.
 
-## 3. Mandatory backend security gates before integration or real evidence
+## 4. Backend security gates before real-evidence use
 
-1. **Authentication and authorisation:** secure login/session lifecycle, expiry/revocation, role checks and per-case access control on every protected endpoint.
-2. **Upload boundary:** server-side size limits, allow-listed formats, content/magic-byte inspection, generated storage names, path-traversal protection, quarantine, atomic writes and failure cleanup.
-3. **Forensic processing isolation:** execute parsers in restricted workers with least privilege, resource/time limits, no unnecessary network access and safe handling of malformed or hostile files.
-4. **Evidence integrity and custody:** server-calculated digests, immutable/append-only custody events, actor identity, trusted timestamps, concurrency controls and independent verification.
-5. **Transport and deployment:** HTTPS, restrictive CORS, CSRF protection where cookie sessions are used, security headers/CSP, secure secret management and hardened runtime configuration.
-6. **Data governance:** encryption at rest, access logging, retention/deletion policy, backup/restore tests, redaction of secrets and sensitive evidence metadata from logs.
-7. **AI and reporting:** treat evidence and retrieved content as untrusted input, isolate prompt context, validate structured outputs, require investigator review, and prevent untrusted HTML or script execution in report previews/exports.
+1. **Identity and authorisation:** individual department accounts, secure credential verification, token expiry/revocation, role checks and per-case ACLs on all protected routes.
+2. **Upload boundary:** server-side request limits, strict allow-listed formats, magic-byte inspection, generated storage names, path-traversal protection, quarantine, atomic writes and failure cleanup.
+3. **Forensic processing isolation:** parsers in restricted workers with least privilege, resource/time limits, no unnecessary network access and hostile-file handling.
+4. **Evidence integrity and custody:** server-calculated digests, append-only custody events, actor identity, trusted timestamps, concurrency controls, independent verification and documented preservation.
+5. **Transport and deployment:** HTTPS, restrictive CORS, security headers/CSP, secure secret management, hardened runtime configuration and CSRF protection if cookie sessions are introduced.
+6. **Data governance:** encryption at rest, access logging, retention/deletion policy, backup/restore tests, redaction of secrets and sensitive metadata from logs.
+7. **AI and reporting:** treat evidence/retrieved content as untrusted, isolate prompt context, validate structured outputs, require investigator review, and prevent untrusted HTML or scripts in previews/exports.
 
-## 4. Frontend integration rules
+## 5. Integration rules
 
-- The backend is the source of truth for case IDs, permissions, evidence names/metadata, SHA-256 digests, integrity state, processing status, artifacts, timeline events, graph provenance, findings, report state and custody history.
-- Never store bearer tokens in localStorage or sessionStorage. Follow the agreed authentication design; keep secrets out of source maps, logs and error messages.
-- Never calculate a browser digest and label the result as verified evidence.
-- Never use file names, MIME type reported by the browser or client-side validation as proof that a file is safe.
-- Surface 401, 403, validation, conflict, rate-limit, timeout and service-unavailable responses without leaking private backend details.
-- Add automated tests for unauthorised access states, malformed API data, storage failures, oversize/invalid metadata, keyboard use and reduced motion.
+- The backend is the source of truth for case IDs, permissions, evidence names/metadata, digests, integrity state, processing status, artifacts, activity, custody, findings and reports.
+- Do not enable local edits to API-backed records when the matching server mutation endpoint does not exist.
+- Surface 401, 403, validation, conflict, size-limit, rate-limit, timeout and service-unavailable responses without leaking private server details.
+- Add tests for unauthorised access, malformed API data, storage failures, oversize/invalid metadata, keyboard use and reduced motion.
 
-## 5. Release gate
+## 6. Release gate
 
-The frontend can be demonstrated only as a synthetic-data prototype. A real-evidence pilot requires a separate threat model, backend security review, integration tests, deployment review and explicit approval from the project team.
+The current build is a dual-mode academic development interface. Demo mode uses synthetic records; connected mode can read cases/evidence, create cases, upload evidence and request integrity verification through the current Flask API. A real-evidence pilot requires a separate threat model, identity/ACL implementation, backend security review, integration tests, deployment review and explicit project approval.
