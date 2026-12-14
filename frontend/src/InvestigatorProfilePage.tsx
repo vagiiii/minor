@@ -1,5 +1,5 @@
 import { motion, useReducedMotion } from "motion/react";
-import { ArrowLeft, BadgeCheck, Clock3, Fingerprint, LogOut, Shield, UserRound } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Fingerprint, LogOut, Shield } from "lucide-react";
 import type { InvestigatorSession } from "./sessionStore";
 
 export function InvestigatorProfilePage({ session, onSignOut, onBack }: {
