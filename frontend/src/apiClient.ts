@@ -228,6 +228,6 @@ export class TraceDfApi {
 }
 
 export function configuredApiBaseUrl(): string {
-  const configured = import.meta.env.VITE_TRACE_DF_API_URL;
+  const configured = (import.meta as ImportMeta & { env?: { VITE_TRACE_DF_API_URL?: string } }).env?.VITE_TRACE_DF_API_URL;
   return typeof configured === "string" && configured.trim() ? configured.trim() : "http://localhost:5000";
 }
