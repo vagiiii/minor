@@ -167,7 +167,7 @@ function App() {
   const transition = reducedMotion ? { duration: 0 } : { duration: 0.38, ease: [0.2, 0.8, 0.2, 1] as const };
 
   const renderContent = () => {
-    if (route.kind === "dashboard") return <InvestigatorDashboard onNavigate={navigate} reducedMotion={reducedMotion}/>;
+    if (route.kind === "dashboard") return <InvestigatorDashboard onNavigate={navigate} reducedMotion={reducedMotion} investigatorName={session.profile.displayName}/>;
     if (route.kind === "cases") return <CasesLog onNavigate={navigate} reducedMotion={reducedMotion}/>;
     if (route.kind === "case") return <CaseWorkspace caseId={route.caseId} section={route.section} onNavigate={navigate} reducedMotion={reducedMotion}/>;
     if (route.kind === "profile") return <InvestigatorProfilePage session={session} onSignOut={handleSignOut} onBack={() => navigate("/dashboard")}/>;
