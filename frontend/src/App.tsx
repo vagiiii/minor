@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Bell, Bot, ChevronDown, ChevronRight, CircleHelp, Clock3,
   FileChartColumn, FileCheck2, FileClock, FolderKanban, Fingerprint,
@@ -152,18 +152,15 @@ function App() {
     }
   }, [session, route.kind]);
 
-  if (!session) return <LoginPage onAuthenticated={completeSignIn} />;
-
   const activePath = routePath(route);
-  const title = useMemo(() => {
-    if (route.kind === "dashboard") return "Investigator dashboard";
-    if (route.kind === "cases") return "Cases log";
-    if (route.kind === "case") return "Case workspace";
-    if (route.kind === "profile") return "Investigator profile";
-    if (route.kind === "login") return "Investigator access";
-    if (route.kind === "notFound") return "Page not found";
-    return route.page;
-  }, [route]);
+  const title = route.kind === "dashboard" ? "Investigator dashboard"
+    : route.kind === "cases" ? "Cases log"
+    : route.kind === "case" ? "Case workspace"
+    : route.kind === "profile" ? "Investigator profile"
+    : route.kind === "login" ? "Investigator access"
+    : route.kind === "notFound" ? "Page not found" : route.page;
+
+  if (!session) return <LoginPage onAuthenticated={completeSignIn} />;
   const transition = reducedMotion ? { duration: 0 } : { duration: 0.38, ease: [0.2, 0.8, 0.2, 1] as const };
 
   const renderContent = () => {
