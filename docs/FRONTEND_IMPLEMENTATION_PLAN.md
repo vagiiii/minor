@@ -2,6 +2,37 @@
 
 **Owner:** Vagisha Goyal  
 **Stack:** React, TypeScript, Vite, Motion for React, Lucide  
+**Backend partner:** Vaidika Rai — Python/Flask  
+**Design direction:** editorial forensic console with warm mineral colours, restrained cinematic motion, and reduced-motion accessibility.
+
+> **Status update — 14 December 2026.** This section supersedes any older baseline statements below that say the frontend is not connected to the API. The original planning notes are retained for history; use this update as the current source of truth.
+
+## Current implemented state
+
+- **Investigator access:** initial login route; demo investigator selection; connected bearer-token validation using the existing Flask API; protected client-side routes; return-to-requested-route after sign-in; profile page and sign-out.
+- **Identity limitation:** the API does not yet support a department username/password flow, account registration, `/me`, verified investigator profiles, department roles/ACLs, token expiry/revocation or password reset. Demo profiles are not authenticated identities. Connected display names are user-supplied labels.
+- **Shared data model:** common TypeScript case, evidence, event and investigator types; shared case/evidence repositories; demo fixtures are centralised; dashboard, case register, evidence register and case workspaces use shared data.
+- **Current API integration:** health check; read cases/evidence; create cases; case manifests/activity; server-side evidence upload; server-side integrity re-check. API data remains in memory; the bearer token is not persisted.
+- **Evidence flow:** demo intake saves metadata-only drafts in volatile memory; connected intake sends a selected file to Flask; UI displays only server-returned digest/integrity values. Client-side validation is not a security boundary.
+- **Investigation views:** shared activity feeds for global/case timelines and audit views; graph visualisation remains a synthetic fixture until backend graph results/provenance are available.
+- **AI and findings:** agent task-specification preview and finding-review preparation only. No model/agent execution, finding approval/rejection or durable investigator review endpoint exists.
+- **Reports:** selectable report outline and local draft text export only. This is not an official evidence-derived, signed or server-generated report.
+- **Motion and accessibility:** route transitions, dashboard reveals, forensic trace canvas, graph motion, interactive controls and staged content motion; reduced-motion preference is respected. Canvas is capped at 30 FPS and pauses when hidden/off-screen.
+
+## Next frontend milestones
+
+1. Add automated component/integration tests for login state changes, protected deep links, case/evidence store synchronisation, upload errors, verification states, keyboard navigation and reduced motion.
+2. Build typed clients only for additional endpoints that actually exist; do not fabricate a password login or mutation route.
+3. Coordinate Vaidika's identity/department-user API design and a documented case-ACL contract before implementing a true per-investigator account system.
+4. Connect backend parser/processing/graph/AI/finding/report endpoints only after they are implemented and their data contracts are reviewed.
+5. Run end-to-end tests against a controlled synthetic dataset, then complete deployment/threat-model review before any real evidence is used.
+
+## Existing detailed roadmap (historical planning)
+
+# TRACE-DF Frontend Implementation Plan — Vagisha
+
+**Owner:** Vagisha Goyal  
+**Stack:** React, TypeScript, Vite, Motion for React, Lucide  
 **Backend partner:** Vaidika Rai — Python/Flask / Flask  
 **Design direction:** experimental futuristic, high-impact cinematic motion, applied consistently across the complete application.
 
