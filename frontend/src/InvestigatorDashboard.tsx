@@ -1,10 +1,10 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { motion } from "motion/react";
 import {
   Activity, ArrowUpRight, BellRing, CheckCircle2, Clock3, FolderKanban,
   Plus, ShieldAlert, Sparkles, Workflow
 } from "lucide-react";
-import { loadCases, type CaseRecord } from "./caseStore";
+import { useCaseRecords } from "./caseStore";
 import { ForensicTraceCanvas } from "./ForensicTraceCanvas";
 import { InvestigationJourney } from "./InvestigationJourney";
 
@@ -13,14 +13,15 @@ const reveal = {
   visible: { opacity: 1, y: 0, filter: "blur(0px)" },
 };
 
-export function InvestigatorDashboard({ onNavigate, reducedMotion }: {
+export function InvestigatorDashboard({ onNavigate, reducedMotion, investigatorName }: {
   onNavigate: (path: string) => void;
   reducedMotion: boolean;
+  investigatorName: string;
 }) {
-  const [cases] = useState<CaseRecord[]>(loadCases);
+  const cases = useCaseRecords();
   const active = useMemo(() => cases.filter((item) => item.status === "Active" || item.status === "Processing"), [cases]);
   const review = cases.filter((item) => item.status === "Review").length;
-  const assigned = cases.filter((item) => item.owner === "Vagisha Goyal" && item.status !== "Closed");
+  const assigned = cases.filter((item) => item.owner === investigatorName && item.status !== "Closed");
   const evidenceTotal = cases.reduce((total, item) => total + item.evidence, 0);
   const variants = reducedMotion ? undefined : {
     hidden: {},
@@ -55,7 +56,7 @@ export function InvestigatorDashboard({ onNavigate, reducedMotion }: {
       </motion.div>
 
       <motion.section className="investigator-metrics" aria-label="Investigator metrics" variants={reducedMotion ? undefined : reveal}>
-        <article className="investigator-metric metric-cyan"><div><span>MY OPEN CASES</span><FolderKanban size={16} /></div><strong>{String(assigned.length).padStart(2, "0")}</strong><small>Assigned to Vagisha Goyal</small></article>
+        <article className="investigator-metric metric-cyan"><div><span>MY OPEN CASES</span><FolderKanban size={16} /></div><strong>{String(assigned.length).padStart(2, "0")}</strong><small>Assigned to {investigatorName}</small></article>
         <article className="investigator-metric"><div><span>ACTIVE / PROCESSING</span><Activity size={16} /></div><strong>{String(active.length).padStart(2, "0")}</strong><small>Across the demo workspace</small></article>
         <article className="investigator-metric metric-amber"><div><span>AWAITING REVIEW</span><ShieldAlert size={16} /></div><strong>{String(review).padStart(2, "0")}</strong><small>Cases marked for review</small></article>
         <article className="investigator-metric"><div><span>REGISTERED EVIDENCE</span><CheckCircle2 size={16} /></div><strong>{String(evidenceTotal).padStart(2, "0")}</strong><small>Fixture counts · not verified</small></article>
