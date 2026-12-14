@@ -2,19 +2,24 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Bell, Bot, ChevronDown, ChevronRight, CircleHelp, Clock3,
   FileChartColumn, FileCheck2, FileClock, FolderKanban, Fingerprint,
-  Grid2X2, Hexagon, Layers3, Menu, Network, Settings2, X,
+  Grid2X2, Hexagon, Layers3, LogOut, Menu, Network, Settings2, UserRound, X,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { WorkspacePage, type WorkspacePageName } from "./WorkspacePages";
 import { InvestigatorDashboard } from "./InvestigatorDashboard";
 import { CaseWorkspace, type CaseSection } from "./CaseWorkspace";
 import { CasesLog } from "./CasesLog";
+import { LoginPage } from "./LoginPage";
+import { InvestigatorProfilePage } from "./InvestigatorProfilePage";
+import { signOut, useInvestigatorSession } from "./sessionStore";
 
 type RouteState =
+  | { kind: "login" }
   | { kind: "dashboard" }
   | { kind: "cases" }
   | { kind: "case"; caseId: string; section: CaseSection }
   | { kind: "module"; page: WorkspacePageName }
+  | { kind: "profile" }
   | { kind: "notFound"; path: string };
 
 const globalRoutes: Record<string, WorkspacePageName> = {
@@ -33,10 +38,12 @@ const sectionNames: CaseSection[] = ["overview","evidence","analysis","graph","t
 function parseRoute(pathname: string): RouteState {
   const parts = pathname.split("/").filter(Boolean);
   if (!parts.length || parts[0] === "dashboard") return { kind: "dashboard" };
+  if (parts[0] === "login") return { kind: "login" };
+  if (parts[0] === "profile") return { kind: "profile" };
   if (parts[0] === "cases" && parts.length === 1) return { kind: "cases" };
   if (parts[0] === "cases" && parts.length >= 2) {
     let caseId = parts[1];
-    try { caseId = decodeURIComponent(caseId); } catch { /* keep literal path segment */ }
+    try { caseId = decodeURIComponent(caseId); } catch { /* Keep the literal segment if malformed. */ }
     const section = sectionNames.includes(parts[2] as CaseSection) ? parts[2] as CaseSection : "overview";
     return { kind: "case", caseId, section };
   }
@@ -45,9 +52,11 @@ function parseRoute(pathname: string): RouteState {
 }
 
 function routePath(route: RouteState): string {
+  if (route.kind === "login") return "/login";
   if (route.kind === "dashboard") return "/dashboard";
   if (route.kind === "cases") return "/cases";
   if (route.kind === "case") return "/cases/" + encodeURIComponent(route.caseId) + "/" + route.section;
+  if (route.kind === "profile") return "/profile";
   if (route.kind === "notFound") return route.path;
   const map: Record<WorkspacePageName, string> = {
     Investigations: "cases", "Evidence lab": "evidence", "Intelligence graph": "graph",
@@ -72,7 +81,12 @@ const navItems = [
 ];
 
 function App() {
+  const session = useInvestigatorSession();
   const [route, setRoute] = useState<RouteState>(() => parseRoute(window.location.pathname));
+  const [requestedPath, setRequestedPath] = useState(() => {
+    const path = window.location.pathname + window.location.search;
+    return path !== "/" && path !== "/login" ? path : "/dashboard";
+  });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [motionEnabled, setMotionEnabled] = useState(true);
   const [density, setDensity] = useState<"Comfortable" | "Compact">("Comfortable");
@@ -81,23 +95,72 @@ function App() {
 
   const navigate = (path: string) => {
     const nextPath = path.startsWith("/") ? path : "/" + path;
+    if (!session && nextPath !== "/login") {
+      setRequestedPath(nextPath);
+      window.history.replaceState({}, "", "/login");
+      setRoute({ kind: "login" });
+      return;
+    }
     window.history.pushState({}, "", nextPath);
     setRoute(parseRoute(window.location.pathname));
     setMobileNavOpen(false);
     window.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
   };
 
+  const completeSignIn = () => {
+    const destination = requestedPath.startsWith("/login") ? "/dashboard" : requestedPath;
+    window.history.replaceState({}, "", destination);
+    setRoute(parseRoute(new URL(destination, window.location.origin).pathname));
+  };
+
+  const handleSignOut = () => {
+    signOut();
+    setMobileNavOpen(false);
+    setRequestedPath("/dashboard");
+    window.history.replaceState({}, "", "/login");
+    setRoute({ kind: "login" });
+  };
+
   useEffect(() => {
-    const onPopState = () => setRoute(parseRoute(window.location.pathname));
+    const onPopState = () => {
+      const next = parseRoute(window.location.pathname);
+      if (!session && next.kind !== "login") {
+        setRequestedPath(window.location.pathname + window.location.search);
+        window.history.replaceState({}, "", "/login");
+        setRoute({ kind: "login" });
+        return;
+      }
+      if (session && next.kind === "login") {
+        window.history.replaceState({}, "", "/dashboard");
+        setRoute({ kind: "dashboard" });
+        return;
+      }
+      setRoute(next);
+    };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, []);
+  }, [session]);
+
+  useEffect(() => {
+    if (!session && route.kind !== "login") {
+      setRequestedPath(window.location.pathname + window.location.search);
+      window.history.replaceState({}, "", "/login");
+      setRoute({ kind: "login" });
+    } else if (session && route.kind === "login") {
+      window.history.replaceState({}, "", "/dashboard");
+      setRoute({ kind: "dashboard" });
+    }
+  }, [session, route.kind]);
+
+  if (!session) return <LoginPage onAuthenticated={completeSignIn} />;
 
   const activePath = routePath(route);
   const title = useMemo(() => {
     if (route.kind === "dashboard") return "Investigator dashboard";
     if (route.kind === "cases") return "Cases log";
     if (route.kind === "case") return "Case workspace";
+    if (route.kind === "profile") return "Investigator profile";
+    if (route.kind === "login") return "Investigator access";
     if (route.kind === "notFound") return "Page not found";
     return route.page;
   }, [route]);
@@ -107,20 +170,21 @@ function App() {
     if (route.kind === "dashboard") return <InvestigatorDashboard onNavigate={navigate} reducedMotion={reducedMotion}/>;
     if (route.kind === "cases") return <CasesLog onNavigate={navigate} reducedMotion={reducedMotion}/>;
     if (route.kind === "case") return <CaseWorkspace caseId={route.caseId} section={route.section} onNavigate={navigate} reducedMotion={reducedMotion}/>;
+    if (route.kind === "profile") return <InvestigatorProfilePage session={session} onSignOut={handleSignOut} onBack={() => navigate("/dashboard")}/>;
     if (route.kind === "notFound") return <div className="case-not-found"><span className="module-kicker">ROUTE NOT FOUND · 404</span><h1>This workspace route does not exist.</h1><p>The address <code>{route.path}</code> does not match a TRACE-DF module.</p><button className="button-primary" onClick={() => navigate("/dashboard")}>Return to investigator dashboard <ChevronRight size={15}/></button></div>;
     return <WorkspacePage page={route.page} reducedMotion={reducedMotion} motionEnabled={motionEnabled} onMotionEnabledChange={setMotionEnabled} density={density} onDensityChange={setDensity}/>;
   };
 
   return (
-    <div className={`app-shell ${density === "Compact" ? "density-compact" : ""} ${!motionEnabled ? "motion-disabled" : ""}`}>
+    <div className={"app-shell " + (density === "Compact" ? "density-compact " : "") + (!motionEnabled ? "motion-disabled" : "")}>
       <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
-      <aside className={`sidebar ${mobileNavOpen ? "sidebar-open" : ""}`}>
+      <aside className={"sidebar " + (mobileNavOpen ? "sidebar-open" : "")}>
         <div className="brand-row">
           <div className="brand-mark"><Hexagon size={22} strokeWidth={1.7}/><span/></div>
           <div><div className="brand-name">TRACE<span>-DF</span></div><div className="brand-caption">FORENSIC INTELLIGENCE</div></div>
           <button className="icon-button mobile-close" aria-label="Close navigation" onClick={()=>setMobileNavOpen(false)}><X size={18}/></button>
         </div>
-        <div className="workspace-switcher"><div className="workspace-avatar">TF</div><div className="workspace-copy"><strong>Investigation unit</strong><span>Academic workspace</span></div><ChevronDown size={15}/></div>
+        <div className="workspace-switcher"><div className="workspace-avatar">TF</div><div className="workspace-copy"><strong>Investigation unit</strong><span>{session.mode === "api" ? "Connected API workspace" : "Academic demo workspace"}</span></div><ChevronDown size={15}/></div>
         <nav className="main-nav" aria-label="Main navigation">
           {(["PRIMARY","INVESTIGATION TOOLS","ADMINISTRATION"] as const).map(group=>(
             <div className="nav-group" key={group}>
@@ -128,20 +192,22 @@ function App() {
               {navItems.filter(item=>item.group===group).map(item=>{
                 const Icon=item.icon;
                 const selected=activePath===item.path || (route.kind==="case" && item.path==="/cases") || (route.kind==="module" && item.path===routePath(route));
-                return <button key={item.path} className={`nav-item ${selected?"nav-item-active":""}`} onClick={()=>navigate(item.path)} aria-current={selected?"page":undefined}><Icon size={17} strokeWidth={1.8}/><span>{item.label}</span>{selected&&<motion.span className="nav-active-rail" layoutId="nav-rail" transition={transition}/>}</button>;
+                return <button key={item.path} className={"nav-item "+(selected?"nav-item-active":"")} onClick={()=>navigate(item.path)} aria-current={selected?"page":undefined}><Icon size={17} strokeWidth={1.8}/><span>{item.label}</span>{selected&&<motion.span className="nav-active-rail" layoutId="nav-rail" transition={transition}/>}</button>;
               })}
             </div>
           ))}
         </nav>
         <div className="sidebar-spacer"/>
-        <div className="storage-card"><div className="storage-top"><Layers3 size={15}/><span>WORKSPACE STATUS</span></div><div className="storage-value">DEMO <small>MODE</small></div><div className="storage-track"><span/></div><div className="storage-note">Browser-local case register · no server storage</div></div>
-        <div className="profile-row"><div className="profile-avatar">VG</div><div className="profile-copy"><strong>Investigator</strong><span>Local preview session</span></div><span className="profile-status-dot"/></div>
+        <div className="storage-card"><div className="storage-top"><Layers3 size={15}/><span>WORKSPACE SOURCE</span></div><div className="storage-value">{session.mode === "api" ? "API" : "DEMO"} <small>MODE</small></div><div className="storage-track"><span/></div><div className="storage-note">{session.mode === "api" ? "Token-authenticated read access" : "Browser-session sample records"}</div></div>
+        <button className="profile-row profile-row-button" onClick={() => navigate("/profile")} aria-label={"Open investigator profile for " + session.profile.displayName}>
+          <span className="profile-avatar">{session.profile.initials}</span><span className="profile-copy"><strong>{session.profile.displayName}</strong><small>{session.profile.roleLabel} · View profile</small></span><UserRound size={15}/>
+        </button>
       </aside>
       {mobileNavOpen&&<button className="mobile-backdrop" aria-label="Close navigation" onClick={()=>setMobileNavOpen(false)}/>}
       <main className="main-area">
         <header className="topbar">
-          <div className="breadcrumbs"><button className="mobile-menu icon-button" aria-label="Open navigation" onClick={()=>setMobileNavOpen(true)}><Menu size={19}/></button><span>TRACE-DF</span><ChevronRight size={14}/><strong>{title}</strong><span className="topbar-separator">/</span><span className="environment-label">LOCAL PREVIEW</span></div>
-          <div className="topbar-actions"><span className="topbar-scope-label">{route.kind==="case" ? route.caseId : "INVESTIGATOR WORKSPACE"}</span><button className="icon-button notification-button" aria-label="Notifications unavailable in preview" title="Notifications require backend services" disabled><Bell size={17}/></button><div className="topbar-avatar" aria-label="Demo investigator avatar">VG</div></div>
+          <div className="breadcrumbs"><button className="mobile-menu icon-button" aria-label="Open navigation" onClick={()=>setMobileNavOpen(true)}><Menu size={19}/></button><span>TRACE-DF</span><ChevronRight size={14}/><strong>{title}</strong><span className="topbar-separator">/</span><span className="environment-label">{session.mode === "api" ? "CONNECTED API" : "DEMO SESSION"}</span></div>
+          <div className="topbar-actions"><span className="topbar-scope-label">{route.kind==="case" ? route.caseId : session.profile.displayName}</span><button className="icon-button notification-button" aria-label="Notifications unavailable in this build" title="Notifications require a backend event service" disabled><Bell size={17}/></button><button type="button" className="topbar-avatar topbar-profile-button" onClick={()=>navigate("/profile")} aria-label="Open investigator profile">{session.profile.initials}</button><button type="button" className="icon-button topbar-signout" onClick={handleSignOut} title="Sign out"><LogOut size={16}/></button></div>
         </header>
         <div className="page-content">
           <AnimatePresence mode="wait" initial={false}>
