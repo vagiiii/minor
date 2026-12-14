@@ -62,7 +62,9 @@ export async function signInWithApi(
     roleLabel,
     description: "Display name supplied at sign-in; the current API does not expose an identity profile.",
   };
-  setApiCases(cases);
+  const evidenceCounts = new Map<string, number>();
+  evidence.forEach((record) => evidenceCounts.set(record.caseId, (evidenceCounts.get(record.caseId) ?? 0) + 1));
+  setApiCases(cases.map((record) => ({ ...record, evidence: evidenceCounts.get(record.id) ?? 0 })));
   setApiEvidence(evidence);
   currentSession = { mode: "api", profile, connectedAt: new Date().toISOString(), api };
   notify();
@@ -74,7 +76,9 @@ export async function refreshSessionData(): Promise<void> {
   if (!active || active.mode !== "api" || !active.api) return;
   const [cases, evidence] = await Promise.all([active.api.listCases(), active.api.listEvidence()]);
   if (currentSession !== active) return;
-  setApiCases(cases);
+  const evidenceCounts = new Map<string, number>();
+  evidence.forEach((record) => evidenceCounts.set(record.caseId, (evidenceCounts.get(record.caseId) ?? 0) + 1));
+  setApiCases(cases.map((record) => ({ ...record, evidence: evidenceCounts.get(record.id) ?? 0 })));
   setApiEvidence(evidence);
 }
 
