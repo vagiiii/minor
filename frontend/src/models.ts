@@ -35,6 +35,7 @@ export interface InvestigationEvent {
   source: string;
   caseId: string;
   kind: string;
+  actor?: string;
 }
 
 export interface InvestigatorProfile {
