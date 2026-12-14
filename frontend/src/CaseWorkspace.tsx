@@ -6,14 +6,14 @@ import {
   GitBranch, Layers3, LockKeyhole, Network, ScanSearch,
   ShieldCheck, Sparkles, Upload, Workflow
 } from "lucide-react";
-import { findCase } from "./caseStore";
-import { loadCaseEvidenceDrafts, nextEvidenceDraftId, saveCaseEvidenceDraft, type LocalEvidenceDraft } from "./evidenceStore";
+import { useCaseRecords } from "./caseStore";
+import { useEvidenceRecords, nextEvidenceDraftId, saveCaseEvidenceDraft, type LocalEvidenceDraft } from "./evidenceStore";
+import { useInvestigatorSession, refreshSessionData } from "./sessionStore";
+import { demoInvestigationEvents } from "./demoData";
+import type { InvestigationEvent } from "./models";
 import { graphEdges, graphNodes } from "./data";
 
-type EvidenceListItem = {
-  id: string; name: string; type: string; size: string; caseId: string; status: string;
-  source: string; collectedBy: string; acquiredAt: string; fileName: string; notes: string; isDraft: boolean;
-};
+type EvidenceListItem = import("./models").EvidenceRecord & { isDraft: boolean };
 
 export type CaseSection = "overview" | "evidence" | "analysis" | "graph" | "timeline" | "agents" | "findings" | "reports" | "custody" | "audit";
 const sections: { id: CaseSection; label: string; icon: typeof Activity }[] = [
@@ -29,19 +29,6 @@ const sections: { id: CaseSection; label: string; icon: typeof Activity }[] = [
   { id: "audit", label: "Case audit", icon: FileClock },
 ];
 
-const evidenceFixtures = [
-  { id: "TRC-EV-0024", name: "endpoint-memory.raw", type: "Memory image", size: "2.4 GB", caseId: "TRC-2026-001", state: "Registered" },
-  { id: "TRC-EV-0023", name: "browser-history.json", type: "Structured artifact", size: "842 KB", caseId: "TRC-2026-001", state: "Registered" },
-  { id: "TRC-EV-0018", name: "network-session.pcap", type: "Network capture", size: "118 MB", caseId: "TRC-2026-004", state: "Registered" },
-  { id: "TRC-EV-0012", name: "system-events.csv", type: "Event log", size: "5.1 MB", caseId: "TRC-2026-007", state: "Registered" },
-];
-const eventFixtures = [
-  { id: "EVT-041", date: "09 Dec 2026", time: "09:42:18", title: "Evidence registration recorded", source: "TRC-EV-0024", caseId: "TRC-2026-001", kind: "Evidence" },
-  { id: "EVT-040", date: "09 Dec 2026", time: "09:36:04", title: "Integrity record created", source: "Synthetic digest fixture", caseId: "TRC-2026-001", kind: "Integrity" },
-  { id: "EVT-039", date: "09 Dec 2026", time: "09:21:51", title: "Case workspace opened", source: "Demo session", caseId: "TRC-2026-001", kind: "Case" },
-  { id: "EVT-038", date: "08 Dec 2026", time: "16:31:22", title: "Network capture registered", source: "TRC-EV-0018", caseId: "TRC-2026-004", kind: "Evidence" },
-  { id: "EVT-037", date: "08 Dec 2026", time: "14:08:09", title: "Investigator review requested", source: "Sample workflow", caseId: "TRC-2026-004", kind: "Review" },
-];
 const agentRoles = [
   ["AGT-01", "Artifact Parser", "Metadata and artifact extraction"],
   ["AGT-02", "Correlation Engine", "Entity and relationship discovery"],
@@ -49,7 +36,7 @@ const agentRoles = [
   ["AGT-04", "Investigation Assistant", "Evidence-linked research support"],
 ];
 
-function CaseNotice({ children = "Case-scoped demonstration data only. Backend services are not connected." }: { children?: ReactNode }) {
+function CaseNotice({ children = "Case-scoped records use the active session. Demo records are fictional; connected data is supplied by the Flask API." }: { children?: ReactNode }) {
   return <div className="module-notice"><Sparkles size={14} /><span><strong>DEMO / CASE WORKSPACE</strong> {children}</span></div>;
 }
 function EmptyCaseState({ title, detail }: { title: string; detail: string }) {
@@ -59,24 +46,38 @@ function CaseStat({ label, value, note, icon: Icon }: { label: string; value: st
   return <article className="investigator-metric"><div><span>{label}</span><Icon size={16} /></div><strong>{value}</strong><small>{note}</small></article>;
 }
 
+function formatFileSize(size: number): string {
+  if (size < 1024) return size + " B";
+  if (size < 1024 * 1024) return (size / 1024).toFixed(1) + " KB";
+  if (size < 1024 * 1024 * 1024) return (size / (1024 * 1024)).toFixed(1) + " MB";
+  return (size / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+}
+
 export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   caseId: string; section: CaseSection; onNavigate: (path: string) => void; reducedMotion: boolean;
 }) {
-  const item = findCase(caseId);
+  const cases = useCaseRecords();
+  const item = cases.find((record) => record.id === caseId);
+  const session = useInvestigatorSession();
+  const evidenceRecords = useEvidenceRecords(caseId);
   const [query, setQuery] = useState("");
   const [graphQuery, setGraphQuery] = useState("");
   const [graphFilter, setGraphFilter] = useState("All");
   const [graphZoom, setGraphZoom] = useState(1);
   const [selectedNodeId, setSelectedNodeId] = useState<string>(graphNodes[0].id);
-  const [evidenceDrafts, setEvidenceDrafts] = useState<LocalEvidenceDraft[]>(() => loadCaseEvidenceDrafts(caseId));
   const [showEvidenceForm, setShowEvidenceForm] = useState(false);
   const [evidenceName, setEvidenceName] = useState("");
   const [evidenceType, setEvidenceType] = useState("Disk image");
   const [evidenceSource, setEvidenceSource] = useState("");
-  const [collectedBy, setCollectedBy] = useState(item?.owner ?? "");
+  const [collectedBy, setCollectedBy] = useState(item?.owner ?? session?.profile.displayName ?? "");
   const [acquiredAt, setAcquiredAt] = useState("");
   const [evidenceNotes, setEvidenceNotes] = useState("");
-  const [selectedFile, setSelectedFile] = useState<{ name: string; size: string } | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const [uploadNotice, setUploadNotice] = useState("");
+  const [verificationResults, setVerificationResults] = useState<Record<string, {status:string;match:boolean|null;checkedAt:string}>>({});
+  const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [timelineQuery, setTimelineQuery] = useState("");
   const [timelineFilter, setTimelineFilter] = useState("All");
   const [selectedTimelineId, setSelectedTimelineId] = useState<string | null>(null);
@@ -90,8 +91,46 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [reportPreviewReady, setReportPreviewReady] = useState(false);
   const [auditQuery, setAuditQuery] = useState("");
   const [selectedAuditId, setSelectedAuditId] = useState<string | null>(null);
-  const evidence = useMemo(() => evidenceFixtures.filter((record) => record.caseId === caseId && (record.name + " " + record.id).toLowerCase().includes(query.toLowerCase())), [caseId, query]);
-  const events = eventFixtures.filter((event) => event.caseId === caseId);
+  const [apiEvents, setApiEvents] = useState<InvestigationEvent[]>([]);
+  const [eventsError, setEventsError] = useState("");
+  const [eventsRevision, setEventsRevision] = useState(0);
+  useEffect(() => {
+    if (session?.mode !== "api" || !session.api) {
+      setApiEvents([]);
+      setEventsError("");
+      return;
+    }
+    let active = true;
+    session.api.getCaseActivity(caseId).then((payload) => {
+      if (!active) return;
+      const mapped = payload.map((raw, index) => {
+        const row = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+        const timestamp = typeof row.ts === "string" ? row.ts : "";
+        const parsed = timestamp ? new Date(timestamp) : null;
+        const action = typeof row.action === "string" ? row.action : "case_activity";
+        const details = row.details && typeof row.details === "object" ? row.details as Record<string, unknown> : {};
+        const evidenceRef = typeof row.evidence_id === "string" ? row.evidence_id : "";
+        const title = action.replace(/_/g, " ");
+        return {
+          id: typeof row.id === "number" || typeof row.id === "string" ? String(row.id) : "API-ACT-" + (index + 1),
+          date: parsed && !Number.isNaN(parsed.getTime()) ? parsed.toLocaleDateString("en-GB") : "Date unavailable",
+          time: parsed && !Number.isNaN(parsed.getTime()) ? parsed.toLocaleTimeString("en-GB") : "Time unavailable",
+          title,
+          source: evidenceRef || (typeof details.title === "string" ? details.title : "Case activity record"),
+          caseId,
+          kind: action,
+        } satisfies InvestigationEvent;
+      });
+      setApiEvents(mapped);
+      setEventsError("");
+    }).catch((error: unknown) => {
+      if (!active) return;
+      setEventsError(error instanceof Error ? error.message : "Could not load case activity.");
+      setApiEvents([]);
+    });
+    return () => { active = false; };
+  }, [caseId, session, eventsRevision]);
+  const events = session?.mode === "api" ? apiEvents : demoInvestigationEvents.filter((event) => event.caseId === caseId);
   const visibleTimelineEvents = events.filter((event) =>
     (timelineFilter === "All" || event.kind === timelineFilter) &&
     (event.id + " " + event.title + " " + event.source + " " + event.date).toLowerCase().includes(timelineQuery.trim().toLowerCase()),
@@ -101,19 +140,9 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     (event.id + " " + event.title + " " + event.source).toLowerCase().includes(auditQuery.trim().toLowerCase()),
   );
   const selectedAuditEvent = visibleAuditEvents.find((event) => event.id === selectedAuditId) ?? visibleAuditEvents[0] ?? null;
-  const visibleEvidence = useMemo<EvidenceListItem[]>(() => [
-    ...evidenceFixtures.filter((record) => record.caseId === caseId).map((record) => ({
-      id: record.id, name: record.name, type: record.type, size: record.size, caseId: record.caseId,
-      status: record.state, source: "Synthetic training fixture", collectedBy: "—", acquiredAt: "—",
-      fileName: "—", notes: "—", isDraft: false,
-    })),
-    ...evidenceDrafts.map((record) => ({
-      id: record.id, name: record.name, type: record.type, size: record.size, caseId: record.caseId,
-      status: record.status, source: record.source, collectedBy: record.collectedBy,
-      acquiredAt: record.acquiredAt, fileName: record.fileName || "No training file selected",
-      notes: record.notes || "None", isDraft: true,
-    })),
-  ].filter((record) => (record.name + " " + record.id).toLowerCase().includes(query.toLowerCase())), [caseId, evidenceDrafts, query]);
+  const visibleEvidence = useMemo<EvidenceListItem[]>(() => evidenceRecords
+    .filter((record) => (record.name + " " + record.id).toLowerCase().includes(query.toLowerCase()))
+    .map((record) => ({ ...record, isDraft: record.origin === "local-draft" })), [evidenceRecords, query]);
   const graphActive = caseId === "TRC-2026-001";
   const visibleGraphNodes = useMemo(() => graphNodes.filter((node) =>
     (graphFilter === "All" || node.kind === graphFilter) &&
@@ -133,31 +162,106 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const sectionTitle = sections.find((entry) => entry.id === section)?.label ?? "Overview";
   const transition = reducedMotion ? { duration: 0 } : { duration: 0.42, ease: [0.2, 0.8, 0.2, 1] as const };
   const navigateSection = (next: CaseSection) => onNavigate("/cases/" + encodeURIComponent(caseId) + "/" + next);
-  const submitEvidenceDraft = (event: FormEvent<HTMLFormElement>) => {
+  const clearUploadForm = () => {
+    setShowEvidenceForm(false);
+    setEvidenceName("");
+    setEvidenceSource("");
+    setAcquiredAt("");
+    setEvidenceNotes("");
+    setSelectedFile(null);
+    setUploadError("");
+    setUploadNotice("");
+  };
+
+  const submitEvidenceDraft = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setUploadError("");
+    setUploadNotice("");
+    if (!item) return;
+    if (session?.mode === "api" && session.api) {
+      if (!selectedFile) {
+        setUploadError("Choose an evidence file to upload.");
+        return;
+      }
+      if (selectedFile.size <= 0) {
+        setUploadError("The selected file is empty.");
+        return;
+      }
+      if (selectedFile.size > 512 * 1024 * 1024) {
+        setUploadError("The current Flask API limit is 512 MiB. Choose a smaller file.");
+        return;
+      }
+      if (item.status === "Closed") {
+        setUploadError("This case is closed. The backend will not accept additional evidence.");
+        return;
+      }
+      setUploadBusy(true);
+      try {
+        const uploaded = await session.api.uploadEvidence(caseId, selectedFile, evidenceType);
+        await refreshSessionData();
+        setEventsRevision((value) => value + 1);
+        setUploadNotice("Evidence " + uploaded.id + " was accepted by the Flask API. Review the server-returned digest and verify it below.");
+        clearUploadForm();
+      } catch (error) {
+        setUploadError(error instanceof Error ? error.message : "The evidence upload failed.");
+      } finally {
+        setUploadBusy(false);
+      }
+      return;
+    }
+
     const cleanName = evidenceName.trim();
-    if (!cleanName || !evidenceSource.trim() || !collectedBy.trim() || !acquiredAt) return;
+    if (!cleanName || !evidenceSource.trim() || !collectedBy.trim() || !acquiredAt) {
+      setUploadError("Complete the evidence name, source, collector and acquisition time.");
+      return;
+    }
     const draft: LocalEvidenceDraft = {
-      id: nextEvidenceDraftId(caseId), caseId, name: cleanName, type: evidenceType,
-      size: selectedFile?.size ?? "Not selected", source: evidenceSource.trim(),
-      collectedBy: collectedBy.trim(), acquiredAt: new Date(acquiredAt).toISOString(), notes: evidenceNotes.trim(),
-      fileName: selectedFile?.name ?? "", status: "Local draft — not uploaded",
+      id: nextEvidenceDraftId(caseId),
+      caseId,
+      name: cleanName,
+      type: evidenceType,
+      size: selectedFile ? formatFileSize(selectedFile.size) : "Not selected",
+      status: "Local draft — not uploaded",
+      source: evidenceSource.trim(),
+      collectedBy: collectedBy.trim(),
+      acquiredAt: new Date(acquiredAt).toISOString(),
+      notes: evidenceNotes.trim(),
+      fileName: selectedFile?.name ?? "",
       createdAt: new Date().toISOString(),
     };
     saveCaseEvidenceDraft(draft);
-    setEvidenceDrafts((current) => [draft, ...current]);
-    setShowEvidenceForm(false);
-    setEvidenceName(""); setEvidenceSource(""); setEvidenceNotes(""); setSelectedFile(null);
+    clearUploadForm();
+    setUploadNotice("Local metadata draft saved. The file itself was not read, copied, hashed or uploaded.");
   };
+
+  const verifyEvidence = async (evidenceId: string) => {
+    if (!session?.api) return;
+    setVerifyingId(evidenceId);
+    setUploadError("");
+    try {
+      const result = await session.api.verifyEvidence(evidenceId);
+      setVerificationResults((current) => ({
+        ...current,
+        [evidenceId]: { status: result.status, match: result.match, checkedAt: result.checked_at },
+      }));
+      await refreshSessionData();
+      setEventsRevision((value) => value + 1);
+    } catch (error) {
+      setUploadError(error instanceof Error ? error.message : "Integrity verification failed.");
+    } finally {
+      setVerifyingId(null);
+    }
+  };
+
 
   return (
     <motion.div className="case-workspace" initial={reducedMotion ? false : { opacity: 0, y: 16, filter: "blur(7px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} transition={transition}>
       <div className="case-workspace-breadcrumb"><button onClick={() => onNavigate("/cases")}><ArrowLeft size={14} /> All cases</button><ChevronRight size={13} /><span>{item.id}</span><ChevronRight size={13} /><strong>{sectionTitle}</strong></div>
       <header className="case-workspace-heading">
         <div><div className="eyebrow"><span className="eyebrow-line" /> INVESTIGATION WORKSPACE <span className="eyebrow-index">/ {item.id}</span></div><h1>{item.name}<span>.</span></h1><p>{item.category} · Case owner: {item.owner}</p></div>
-        <div className="case-workspace-status"><span className={"case-status-chip case-status-" + item.status.toLowerCase()}>{item.status}</span><button className="secondary-button case-edit-button" onClick={() => onNavigate("/cases?edit=" + encodeURIComponent(item.id))}><Pencil size={13}/> Edit case</button><span className="module-kicker">CASE-SCOPED VIEW</span></div>
+        <div className="case-workspace-status"><span className={"case-status-chip case-status-" + item.status.toLowerCase()}>{item.status}</span>{session?.mode !== "api" && <button className="secondary-button case-edit-button" onClick={() => onNavigate("/cases?edit=" + encodeURIComponent(item.id))}><Pencil size={13}/> Edit case</button>}<span className="module-kicker">CASE-SCOPED VIEW</span></div>
       </header>
-      <CaseNotice>Every module below is scoped to {item.id}. Example records are synthetic; the backend is not connected.</CaseNotice>
+      <CaseNotice>{session?.mode === "api" ? "Connected to the Flask API. Server-backed records are authoritative; unsupported workflows remain read-only previews." : "Every module below is scoped to " + item.id + ". Example records are synthetic and stay in this browser session."}</CaseNotice>
       <nav className="case-section-nav" aria-label="Case workspace sections">
         {sections.map((entry) => {
           const Icon = entry.icon;
@@ -173,12 +277,27 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
             <CaseStat label="AGENT TASKS" value="00" note="No agent has executed" icon={Workflow} />
           </div>
           <div className="investigator-dashboard-grid">
-            <section className="panel case-overview-panel"><div className="panel-header"><div><div className="panel-kicker">CASE CONTROL <span>01.01</span></div><h2>Investigation summary</h2></div><span className="module-kicker">{item.id}</span></div><dl className="detail-grid-list"><div><dt>Case title</dt><dd>{item.name}</dd></div><div><dt>Category</dt><dd>{item.category}</dd></div><div><dt>Assigned investigator</dt><dd>{item.owner}</dd></div><div><dt>Last demo update</dt><dd>{item.updatedAt}</dd></div></dl><div className="module-callout"><LockKeyhole size={16} /><div><strong>Case record is browser-local demo data.</strong><span>Role permissions, server persistence and authoritative case history will be provided by the Python/Flask backend.</span></div></div></section>
+            <section className="panel case-overview-panel"><div className="panel-header"><div><div className="panel-kicker">CASE CONTROL <span>01.01</span></div><h2>Investigation summary</h2></div><span className="module-kicker">{item.id}</span></div><dl className="detail-grid-list"><div><dt>Case title</dt><dd>{item.name}</dd></div><div><dt>Category</dt><dd>{item.category}</dd></div><div><dt>Assigned investigator</dt><dd>{item.owner}</dd></div><div><dt>Last demo update</dt><dd>{item.updatedAt}</dd></div></dl><div className="module-callout"><LockKeyhole size={16} /><div><strong>{item.source === "api" ? "Case record returned by the Flask API." : "Case record is browser-session demo data."}</strong><span>{session?.mode === "api" ? "This API currently exposes case read and create operations, but not general edit, assignment or case-level permission endpoints." : "Role permissions, server persistence and authoritative case history require the authenticated backend."}</span></div></div></section>
             <section className="panel case-overview-panel"><div className="panel-header"><div><div className="panel-kicker">CASE MODULES <span>01.02</span></div><h2>Continue investigation</h2></div><ArrowUpRight size={16} /></div><div className="case-module-quicklinks">{sections.filter((entry) => entry.id !== "overview").slice(0, 6).map((entry) => { const Icon = entry.icon; return <button key={entry.id} onClick={() => navigateSection(entry.id)}><Icon size={16} /><span>{entry.label}</span><ChevronRight size={14} /></button>; })}</div></section>
           </div>
         </>}
-        {section === "evidence" && <section className="panel case-module-panel"><div className="panel-header"><div><div className="panel-kicker">CASE EVIDENCE REGISTER <span>02.01</span></div><h2>Evidence locker</h2></div><div className="case-evidence-actions"><span className="module-record-count">{visibleEvidence.length} RECORDS</span><button className="button-primary" onClick={()=>setShowEvidenceForm(true)}><Plus size={14}/> Add evidence draft</button></div></div><label className="module-search case-evidence-search"><ScanSearch size={15}/><input value={query} onChange={(event)=>setQuery(event.target.value)} placeholder="Search this case's evidence" aria-label="Search this case's evidence"/></label>{visibleEvidence.length ? <div className="case-evidence-list">{visibleEvidence.map((record)=><article className="case-evidence-row" key={record.id}><div className="evidence-file-icon"><Fingerprint size={17}/></div><div className="case-evidence-copy"><strong>{record.name}</strong><small>{record.id} · {record.type}</small>{record.isDraft && <details className="evidence-draft-details"><summary>View draft metadata</summary><dl className="detail-grid-list"><div><dt>Source</dt><dd>{record.source}</dd></div><div><dt>Collected by</dt><dd>{record.collectedBy}</dd></div><div><dt>Acquired (UTC)</dt><dd>{new Date(record.acquiredAt).toLocaleString("en-GB",{timeZone:"UTC",dateStyle:"medium",timeStyle:"short"})} UTC</dd></div><div><dt>File reference</dt><dd>{record.fileName}</dd></div><div><dt>Notes</dt><dd>{record.notes}</dd></div></dl></details>}</div><span>{record.size}</span><span className={record.status === "Local draft — not uploaded" ? "module-tag tag-amber" : "case-status-chip case-status-active"}>{record.status}</span></article>)}</div> : <EmptyCaseState title="No evidence registered in this case" detail="Create a metadata-only evidence draft to preview the intake flow. The file itself is not sent to a server."/>}<div className="module-callout"><ShieldCheck size={16}/><div><strong>Integrity is not yet verified.</strong><span>No file is uploaded, hashed or stored by this preview. Evidence drafts contain metadata only. Do not use real evidence.</span></div></div></section>}
-        {section === "analysis" && <section className="panel case-module-panel"><div className="panel-header"><div><div className="panel-kicker">FORENSIC PROCESSING <span>03.01</span></div><h2>Artifact examination</h2></div><TagLabel>PROCESSING SERVICE PENDING</TagLabel></div><div className="case-pipeline">{[["01","Acquire","Register source material"],["02","Preserve","Record hash and custody"],["03","Extract","Parse supported artifacts"],["04","Normalise","Create structured records"],["05","Review","Investigator validates output"]].map(([n,title,desc],index)=><div className={"case-pipeline-step " + (index===0 && evidence.length ? "step-ready" : "")} key={n}><span>{n}</span><strong>{title}</strong><small>{desc}</small></div>)}</div><EmptyCaseState title="No processing jobs" detail="A real processing job will be created by the backend after evidence registration. This is a workflow blueprint, not an execution result." /></section>}
+        {section === "evidence" && <section className="panel case-module-panel">
+          <div className="panel-header"><div><div className="panel-kicker">CASE EVIDENCE REGISTER <span>02.01</span></div><h2>Evidence locker</h2></div><div className="case-evidence-actions"><span className="module-record-count">{visibleEvidence.length} RECORDS</span><button className="button-primary" onClick={()=>{setUploadError("");setUploadNotice("");setShowEvidenceForm(true);}}><Plus size={14}/> {session?.mode==="api"?"Upload evidence":"Add evidence draft"}</button></div></div>
+          <label className="module-search case-evidence-search"><ScanSearch size={15}/><input value={query} onChange={(event)=>setQuery(event.target.value)} placeholder="Search this case's evidence" aria-label="Search this case's evidence"/></label>
+          {uploadNotice&&<div className="module-callout evidence-upload-success"><ShieldCheck size={16}/><div><strong>Evidence workflow update</strong><span>{uploadNotice}</span></div></div>}
+          {visibleEvidence.length ? <div className="case-evidence-list">{visibleEvidence.map((record)=><article className="case-evidence-row" key={record.id}>
+            <div className="evidence-file-icon"><Fingerprint size={17}/></div>
+            <div className="case-evidence-copy"><strong>{record.name}</strong><small>{record.id} · {record.type}</small>
+              {record.isDraft&&<details className="evidence-draft-details"><summary>View local draft metadata</summary><dl className="detail-grid-list"><div><dt>Source</dt><dd>{record.source}</dd></div><div><dt>Collected by</dt><dd>{record.collectedBy}</dd></div><div><dt>Acquired (UTC)</dt><dd>{record.acquiredAt!=="—"?new Date(record.acquiredAt).toLocaleString("en-GB",{timeZone:"UTC",dateStyle:"medium",timeStyle:"short"})+" UTC":"—"}</dd></div><div><dt>File reference</dt><dd>{record.fileName||"Not selected"}</dd></div><div><dt>Notes</dt><dd>{record.notes||"None"}</dd></div></dl></details>}
+              {record.origin==="api"&&<div className="evidence-server-meta"><small>SERVER / {record.status}</small><small>SHA-256: {record.sha256||"Not returned"}</small>{verificationResults[record.id]&&<small className={verificationResults[record.id].match?"evidence-verified":"evidence-not-verified"}>LAST CHECK: {verificationResults[record.id].status.toUpperCase()} · {new Date(verificationResults[record.id].checkedAt).toLocaleString("en-GB")}</small>}</div>}
+            </div>
+            <span>{record.size}</span>
+            <span className={record.isDraft?"module-tag tag-amber":record.origin==="api"?"case-status-chip case-status-active":"module-tag"}>{record.status}</span>
+            {record.origin==="api"&&session?.api&&<button type="button" className="secondary-button evidence-verify-button" disabled={verifyingId===record.id} onClick={()=>void verifyEvidence(record.id)}>{verifyingId===record.id?"Verifying…":"Verify integrity"}</button>}
+          </article>)}</div> : <EmptyCaseState title="No evidence registered in this case" detail="Use the evidence intake form to upload to the connected Flask API or prepare a metadata-only demo draft."/>}
+          <div className="module-callout"><ShieldCheck size={16}/><div><strong>{session?.mode==="api"?"Server-side integrity verification":"Demo evidence is not integrity verified"}</strong><span>{session?.mode==="api"?"SHA-256 is calculated by the backend at acquisition and rechecked against the stored original. A mismatch, missing original or failed request must be investigated.":"No file is uploaded, hashed or stored by this demo preview. Never enter real evidence in demo mode."}</span></div></div>
+        </section>}
+{section === "analysis" && <section className="panel case-module-panel"><div className="panel-header"><div><div className="panel-kicker">FORENSIC PROCESSING <span>03.01</span></div><h2>Artifact examination</h2></div><TagLabel>PROCESSING SERVICE PENDING</TagLabel></div><div className="case-pipeline">{[["01","Acquire","Register source material"],["02","Preserve","Record hash and custody"],["03","Extract","Parse supported artifacts"],["04","Normalise","Create structured records"],["05","Review","Investigator validates output"]].map(([n,title,desc],index)=><div className={"case-pipeline-step " + (index===0 && evidence.length ? "step-ready" : "")} key={n}><span>{n}</span><strong>{title}</strong><small>{desc}</small></div>)}</div><EmptyCaseState title="No processing jobs" detail="A real processing job will be created by the backend after evidence registration. This is a workflow blueprint, not an execution result." /></section>}
         {section === "graph" && <section className="panel case-module-panel"><div className="panel-header"><div><div className="panel-kicker">RELATIONSHIP INTELLIGENCE <span>04.01</span></div><h2>Case relationship map</h2></div><span className="module-record-count">{graphActive ? visibleGraphNodes.length + " / 6 SYNTHETIC NODES" : "NO CASE GRAPH"}</span></div>{graphActive ? <><div className="case-graph-toolbar"><label className="module-search"><Search size={14}/><input aria-label="Search graph nodes" placeholder="Find a node or entity" value={graphQuery} onChange={(event)=>setGraphQuery(event.target.value)}/></label><label className="module-select"><span className="module-kicker">TYPE</span><select aria-label="Filter graph node type" value={graphFilter} onChange={(event)=>setGraphFilter(event.target.value)}><option>All</option><option value="core">Case</option><option value="entity">Entity</option><option value="evidence">Evidence</option><option value="event">Event</option><option value="verified">Integrity</option></select></label><div className="case-graph-controls"><button className="icon-button" aria-label="Zoom out" onClick={()=>setGraphZoom((value)=>Math.max(.65,Number((value-.15).toFixed(2))))} disabled={graphZoom<=.65}><Minus size={15}/></button><span>{Math.round(graphZoom*100)}%</span><button className="icon-button" aria-label="Zoom in" onClick={()=>setGraphZoom((value)=>Math.min(1.6,Number((value+.15).toFixed(2))))} disabled={graphZoom>=1.6}><Plus size={15}/></button><button className="icon-button" aria-label="Reset zoom" onClick={()=>setGraphZoom(1)}><RotateCcw size={14}/></button></div></div><div className="case-graph-explorer"><div className="case-graph-stage"><div className="network-grid"/><div className="case-graph-viewport" style={{transform:"scale("+graphZoom+")"}}><svg viewBox="0 0 100 100" preserveAspectRatio="none">{graphEdges.filter(([from,to])=>visibleNodeIds.has(from)&&visibleNodeIds.has(to)).map(([from,to])=>{const a=graphNodes.find((node)=>node.id===from);const b=graphNodes.find((node)=>node.id===to);return a&&b?<line key={from+"-"+to} x1={a.x} y1={a.y} x2={b.x} y2={b.y}/>:null;})}</svg>{visibleGraphNodes.map((node,index)=><motion.button type="button" key={node.id} className={"case-graph-node graph-node-"+node.kind+(selectedNodeId===node.id?" graph-node-selected":"")} style={{left:node.x+"%",top:node.y+"%"}} onClick={()=>setSelectedNodeId(node.id)} initial={reducedMotion?false:{opacity:0,scale:.4}} animate={{opacity:1,scale:1}} transition={{delay:reducedMotion?0:index*.06,type:"spring",stiffness:150}} aria-pressed={selectedNodeId===node.id}><i/><span>{node.label}</span></motion.button>)}</div>{visibleGraphNodes.length===0&&<div className="case-graph-empty">No nodes match this filter.</div>}<span className="graph-canvas-caption">SAMPLE CASE GRAPH · SELECT A NODE</span></div><aside className="case-graph-inspector"><span className="module-kicker">NODE INSPECTOR</span><div className={"case-graph-inspector-icon graph-node-"+selectedGraphNode.kind}><Network size={18}/></div><strong>{selectedGraphNode.label}</strong><small>NODE / {selectedGraphNode.id.toUpperCase()}</small><dl className="detail-grid-list"><div><dt>Type</dt><dd>{selectedGraphNode.kind}</dd></div><div><dt>Position</dt><dd>{selectedGraphNode.x}, {selectedGraphNode.y}</dd></div><div><dt>Provenance</dt><dd>Synthetic fixture</dd></div></dl><p>Sample relationship data only. A production node must link to the source evidence/artifact and the processing operation that created it.</p></aside></div></> : <EmptyCaseState title="No relationship graph for this case" detail="Graph nodes will be created from normalised artifacts and must retain source provenance."/>}<div className="module-callout"><Network size={16}/><div><strong>Graph is a visual fixture.</strong><span>It is not generated from evidence and does not establish a real relationship.</span></div></div></section>}
         {section === "timeline" && <section className="panel case-module-panel">
           <div className="panel-header"><div><div className="panel-kicker">CHRONOLOGY <span>05.01</span></div><h2>Case event timeline</h2></div><span className="module-record-count">{visibleTimelineEvents.length} / {events.length} SAMPLE EVENTS</span></div>
@@ -254,17 +373,27 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
           </> : <EmptyCaseState title="No case activity recorded" detail="Authoritative audit records will be supplied by the backend. This panel does not create audit events."/>}
           <div className="module-callout"><LockKeyhole size={16}/><div><strong>This is not an authoritative audit log.</strong><span>Server-side actor identity, trusted timestamps, request context and append-only history are still required.</span></div></div>
         </section>}
-{showEvidenceForm && <div className="module-modal-backdrop" onMouseDown={(event)=>{if(event.target===event.currentTarget)setShowEvidenceForm(false);}}><form className="module-modal evidence-draft-modal" role="dialog" aria-modal="true" aria-labelledby="evidence-draft-title" onSubmit={submitEvidenceDraft}>
-        <div className="module-modal-head"><div><span className="module-kicker">EVIDENCE INTAKE / LOCAL PREVIEW</span><h2 id="evidence-draft-title">Register evidence metadata</h2></div><button type="button" className="icon-button" onClick={()=>setShowEvidenceForm(false)} aria-label="Close"><span aria-hidden="true">×</span></button></div>
-        <div className="evidence-draft-warning"><ShieldCheck size={16}/><span><strong>Metadata-only draft.</strong> The selected file will not be uploaded, read, hashed or copied. Do not select real case evidence in this preview.</span></div>
-        <label>Evidence name<input required maxLength={120} value={evidenceName} onChange={(event)=>setEvidenceName(event.target.value)} placeholder="e.g. workstation-memory-image"/></label>
-        <label>Evidence type<select value={evidenceType} onChange={(event)=>setEvidenceType(event.target.value)}><option>Disk image</option><option>Memory image</option><option>Mobile extraction</option><option>Network capture</option><option>Log / structured data</option><option>Document / media</option><option>Other</option></select></label>
-        <label>Source / acquisition location<input required maxLength={160} value={evidenceSource} onChange={(event)=>setEvidenceSource(event.target.value)} placeholder="e.g. Examiner-provided training sample"/></label>
-        <div className="evidence-draft-fields"><label>Collected by<input required maxLength={80} value={collectedBy} onChange={(event)=>setCollectedBy(event.target.value)} placeholder="Investigator"/></label><label>Acquired at<input required type="datetime-local" value={acquiredAt} onChange={(event)=>setAcquiredAt(event.target.value)}/></label></div>
-        <label>Optional training file reference<input type="file" onChange={(event)=>{const file=event.target.files?.[0];setSelectedFile(file?{name:file.name,size:(file.size/1024/1024).toFixed(2)+" MB"}:null);}}/><small className="evidence-file-note">{selectedFile ? selectedFile.name+" · "+selectedFile.size+" · name/size only" : "Optional. Only the file name and size will be recorded in this browser."}</small></label>
-        <label>Notes<textarea rows={3} maxLength={500} value={evidenceNotes} onChange={(event)=>setEvidenceNotes(event.target.value)} placeholder="Training notes or acquisition context"/></label>
-        <div className="module-modal-actions"><button type="button" className="secondary-button" onClick={()=>setShowEvidenceForm(false)}>Cancel</button><button type="submit" className="button-primary"><Upload size={14}/> Save local draft</button></div>
-      </form></div>}
+{showEvidenceForm && <div className="module-modal-backdrop" onMouseDown={(event)=>{if(event.target===event.currentTarget&&!uploadBusy)clearUploadForm();}}>
+        <form className="module-modal evidence-draft-modal" role="dialog" aria-modal="true" aria-labelledby="evidence-draft-title" onSubmit={submitEvidenceDraft}>
+          <div className="module-modal-head"><div><span className="module-kicker">{session?.mode==="api"?"EVIDENCE ACQUISITION / CONNECTED API":"EVIDENCE INTAKE / LOCAL PREVIEW"}</span><h2 id="evidence-draft-title">{session?.mode==="api"?"Upload evidence":"Register evidence metadata"}</h2></div><button type="button" className="icon-button" onClick={clearUploadForm} disabled={uploadBusy} aria-label="Close"><span aria-hidden="true">×</span></button></div>
+          {session?.mode==="api" ? <>
+            <div className="evidence-draft-warning"><ShieldCheck size={16}/><span><strong>Connected server acquisition.</strong> The selected file will be sent to the Flask quarantine endpoint. The server calculates SHA-256 and records acquisition/custody events. Maximum request size in the current backend: 512 MiB.</span></div>
+            <label>Evidence classification<select value={evidenceType} onChange={(event)=>setEvidenceType(event.target.value)}><option>Disk image</option><option>Memory image</option><option>Mobile extraction</option><option>Network capture</option><option>Log / structured data</option><option>Document / media</option><option>Other</option></select></label>
+            <label className="connected-file-dropzone" htmlFor="evidence-api-file"><Upload size={22}/><strong>{selectedFile?selectedFile.name:"Choose evidence file"}</strong><span>{selectedFile?formatFileSize(selectedFile.size):"Select a file for authenticated server-side acquisition"}</span><input id="evidence-api-file" type="file" onChange={(event)=>setSelectedFile(event.target.files?.[0]??null)}/></label>
+            <p className="evidence-file-note">Do not upload real evidence until the backend has passed the agreed security review and you are using an approved environment. This connected route is a development integration.</p>
+          </> : <>
+            <div className="evidence-draft-warning"><ShieldCheck size={16}/><span><strong>Metadata-only demo draft.</strong> The selected file bytes are not read, copied or sent anywhere. Only its name and size are shown. Do not select real evidence.</span></div>
+            <label>Evidence name<input required maxLength={120} value={evidenceName} onChange={(event)=>setEvidenceName(event.target.value)} placeholder="e.g. workstation-memory-image"/></label>
+            <label>Evidence type<select value={evidenceType} onChange={(event)=>setEvidenceType(event.target.value)}><option>Disk image</option><option>Memory image</option><option>Mobile extraction</option><option>Network capture</option><option>Log / structured data</option><option>Document / media</option><option>Other</option></select></label>
+            <label>Source / acquisition location<input required maxLength={160} value={evidenceSource} onChange={(event)=>setEvidenceSource(event.target.value)} placeholder="e.g. Examiner-provided training sample"/></label>
+            <div className="evidence-draft-fields"><label>Collected by<input required maxLength={80} value={collectedBy} onChange={(event)=>setCollectedBy(event.target.value)} placeholder="Investigator"/></label><label>Acquired at<input required type="datetime-local" value={acquiredAt} onChange={(event)=>setAcquiredAt(event.target.value)}/></label></div>
+            <label>Optional training file reference<input type="file" onChange={(event)=>setSelectedFile(event.target.files?.[0]??null)}/><small className="evidence-file-note">{selectedFile?selectedFile.name+" · "+formatFileSize(selectedFile.size):"Optional. Only the file name and size will be recorded in this browser."}</small></label>
+            <label>Notes<textarea rows={3} maxLength={500} value={evidenceNotes} onChange={(event)=>setEvidenceNotes(event.target.value)} placeholder="Training notes or acquisition context"/></label>
+          </>}
+          {uploadError&&<p className="login-error" role="alert">{uploadError}</p>}
+          <div className="module-modal-actions"><button type="button" className="secondary-button" onClick={clearUploadForm} disabled={uploadBusy}>Cancel</button><button type="submit" className="button-primary" disabled={uploadBusy}>{uploadBusy?<><span className="login-spinner"/> Uploading…</>:<><Upload size={14}/>{session?.mode==="api"?"Upload to Flask":"Save local draft"}</>}</button></div>
+        </form>
+      </div>}
       </motion.div>
     </motion.div>
   );
