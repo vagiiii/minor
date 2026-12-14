@@ -4,6 +4,7 @@ import { demoEvidenceRecords } from "./demoData";
 
 export interface LocalEvidenceDraft extends Omit<EvidenceRecord, "origin" | "sha256"> {
   status: "Local draft — not uploaded";
+  createdAt: string;
 }
 
 const draftRecords: LocalEvidenceDraft[] = [];
@@ -24,7 +25,8 @@ function isLocalEvidenceDraft(value: unknown): value is LocalEvidenceDraft {
     typeof item.acquiredAt === "string" && item.acquiredAt.length <= 80 &&
     typeof item.notes === "string" && item.notes.length <= 500 &&
     typeof item.fileName === "string" && item.fileName.length <= 255 &&
-    typeof item.status === "string" && item.status.length <= 60;
+    typeof item.status === "string" && item.status.length <= 60 &&
+    typeof item.createdAt === "string" && item.createdAt.length <= 80;
 }
 
 function notifyEvidenceChange(): void {
