@@ -1,0 +1,233 @@
+import type { CaseRecord, CaseStatus, EvidenceRecord } from "./models";
+
+export interface TraceDfApiOptions {
+  baseUrl: string;
+  token: string;
+  timeoutMs?: number;
+}
+
+export interface ApiCaseDto {
+  case_id: string;
+  title: string;
+  description?: string;
+  created_by?: string;
+  created_at?: string;
+  updated_at?: string;
+  status: string;
+  evidence_count?: number;
+}
+
+export interface ApiEvidenceDto {
+  evidence_id: string;
+  case_id: string;
+  original_name: string;
+  size: number;
+  sha256?: string | null;
+  mime?: string;
+  classification?: string;
+  status?: string;
+  added_by?: string;
+  added_at?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface ApiVerificationDto {
+  evidence_id: string;
+  expected_sha256: string | null;
+  actual_sha256: string | null;
+  match: boolean;
+  status: "verified" | "tampered" | "missing";
+  checked_at: string;
+}
+
+export interface ApiManifestDto {
+  case_id: string;
+  generated_at: string;
+  evidence: Array<{
+    evidence_id: string;
+    original_name: string;
+    size: number;
+    sha256: string;
+    added_at: string;
+  }>;
+  manifest_sha256: string;
+}
+
+export class TraceDfApiError extends Error {
+  readonly status: number;
+  readonly details: unknown;
+
+  constructor(message: string, status: number, details?: unknown) {
+    super(message);
+    this.name = "TraceDfApiError";
+    this.status = status;
+    this.details = details;
+  }
+}
+
+function normaliseBaseUrl(value: string): string {
+  const candidate = value.trim().replace(/\/+$/, "");
+  if (!candidate) throw new Error("Enter the Flask API base URL.");
+  const parsed = new URL(candidate);
+  if (parsed.protocol !== "https:" && parsed.hostname !== "localhost" && parsed.hostname !== "127.0.0.1") {
+    throw new Error("Use HTTPS for remote API connections. HTTP is allowed only for localhost development.");
+  }
+  return candidate;
+}
+
+function mapStatus(value: string): CaseStatus {
+  switch (value) {
+    case "in_progress": return "Processing";
+    case "under_review": return "Review";
+    case "closed":
+    case "archived": return "Closed";
+    case "open":
+    default: return "Active";
+  }
+}
+
+function mapCase(dto: ApiCaseDto): CaseRecord {
+  return {
+    id: dto.case_id,
+    name: dto.title,
+    category: dto.description?.trim() || "Digital investigation",
+    owner: dto.created_by || "Identity not returned by API",
+    evidence: Number.isSafeInteger(dto.evidence_count) ? Math.max(0, dto.evidence_count ?? 0) : 0,
+    status: mapStatus(dto.status),
+    updatedAt: dto.updated_at || dto.created_at || "Date unavailable",
+    source: "api",
+  };
+}
+
+function mapEvidence(dto: ApiEvidenceDto): EvidenceRecord {
+  const metadata = dto.metadata ?? {};
+  const mime = typeof dto.mime === "string" ? dto.mime : "";
+  const typeLabel = typeof metadata.type_label === "string" ? metadata.type_label : mime || "File";
+  const sizeValue = typeof dto.size === "number" && Number.isFinite(dto.size) ? dto.size : 0;
+  return {
+    id: dto.evidence_id,
+    caseId: dto.case_id,
+    name: dto.original_name,
+    type: typeLabel,
+    size: formatBytes(sizeValue),
+    status: dto.status || "Acquired",
+    source: "Flask evidence API",
+    collectedBy: dto.added_by || "Identity not returned by API",
+    acquiredAt: dto.added_at || "Date unavailable",
+    notes: typeof dto.classification === "string" ? dto.classification : "",
+    fileName: dto.original_name,
+    sha256: typeof dto.sha256 === "string" ? dto.sha256 : null,
+    origin: "api",
+  };
+}
+
+function formatBytes(value: number): string {
+  if (value < 1024) return value + " B";
+  if (value < 1024 * 1024) return (value / 1024).toFixed(1) + " KB";
+  if (value < 1024 * 1024 * 1024) return (value / (1024 * 1024)).toFixed(1) + " MB";
+  return (value / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+}
+
+export class TraceDfApi {
+  readonly baseUrl: string;
+  private readonly token: string;
+  private readonly timeoutMs: number;
+
+  constructor(options: TraceDfApiOptions) {
+    this.baseUrl = normaliseBaseUrl(options.baseUrl);
+    if (!options.token.trim()) throw new Error("Enter the API bearer token.");
+    this.token = options.token.trim();
+    this.timeoutMs = options.timeoutMs ?? 15000;
+  }
+
+  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      const response = await fetch(this.baseUrl + path, {
+        ...init,
+        signal: controller.signal,
+        headers: {
+          Authorization: "Bearer " + this.token,
+          ...(init.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+          ...init.headers,
+        },
+      });
+      const raw = await response.text();
+      let payload: unknown = null;
+      if (raw) {
+        try { payload = JSON.parse(raw) as unknown; }
+        catch { payload = raw; }
+      }
+      if (!response.ok) {
+        const message = payload && typeof payload === "object" && "error" in payload
+          ? String((payload as { error: unknown }).error)
+          : "The API request failed (" + response.status + ").";
+        throw new TraceDfApiError(message, response.status, payload);
+      }
+      return payload as T;
+    } catch (error) {
+      if (error instanceof TraceDfApiError) throw error;
+      if (error instanceof DOMException && error.name === "AbortError") {
+        throw new Error("The API request timed out. Check that the Flask server is running.");
+      }
+      if (error instanceof TypeError) {
+        throw new Error("Could not reach the Flask API. Check its URL, CORS settings and server status.");
+      }
+      throw error;
+    } finally {
+      window.clearTimeout(timeout);
+    }
+  }
+
+  async health(): Promise<{ status: string }> {
+    return this.request("/api/health");
+  }
+
+  async listCases(): Promise<CaseRecord[]> {
+    const payload = await this.request<unknown>("/api/cases");
+    if (!Array.isArray(payload)) throw new Error("The API returned an unexpected case-list response.");
+    return payload.map((item) => mapCase(item as ApiCaseDto));
+  }
+
+  async createCase(title: string, description = ""): Promise<CaseRecord> {
+    const payload = await this.request<ApiCaseDto>("/api/cases", {
+      method: "POST",
+      body: JSON.stringify({ title, description }),
+    });
+    return mapCase(payload);
+  }
+
+  async listEvidence(caseId?: string): Promise<EvidenceRecord[]> {
+    const query = caseId ? "?case_id=" + encodeURIComponent(caseId) : "";
+    const payload = await this.request<unknown>("/api/evidence" + query);
+    if (!Array.isArray(payload)) throw new Error("The API returned an unexpected evidence-list response.");
+    return payload.map((item) => mapEvidence(item as ApiEvidenceDto));
+  }
+
+  async uploadEvidence(caseId: string, file: File, classification = "unclassified"): Promise<EvidenceRecord> {
+    const body = new FormData();
+    body.set("case_id", caseId);
+    body.set("classification", classification);
+    body.set("file", file, file.name);
+    const payload = await this.request<ApiEvidenceDto>("/api/evidence/upload", { method: "POST", body });
+    return mapEvidence(payload);
+  }
+
+  async verifyEvidence(evidenceId: string): Promise<ApiVerificationDto> {
+    return this.request("/api/evidence/" + encodeURIComponent(evidenceId) + "/verify", { method: "POST" });
+  }
+
+  async getCaseManifest(caseId: string): Promise<ApiManifestDto> {
+    return this.request("/api/cases/" + encodeURIComponent(caseId) + "/manifest");
+  }
+
+  async getCaseActivity(caseId: string): Promise<unknown[]> {
+    return this.request("/api/cases/" + encodeURIComponent(caseId) + "/activity");
+  }
+}
+
+export function configuredApiBaseUrl(): string {
+  const configured = import.meta.env.VITE_TRACE_DF_API_URL;
+  return typeof configured === "string" && configured.trim() ? configured.trim() : "http://localhost:5000";
+}
