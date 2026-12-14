@@ -31,12 +31,13 @@ function mapActivity(caseId: string, payload: unknown[]): InvestigationEvent[] {
       source: reference,
       caseId,
       kind,
+      actor: typeof row.actor === "string" ? row.actor : undefined,
     };
   });
 }
 
 /** Uses the same authenticated case-activity source for the global and case-scoped views. */
-export function useInvestigationActivity(caseId?: string): InvestigationActivityState {
+export function useInvestigationActivity(caseId?: string, refreshKey = 0): InvestigationActivityState {
   const session = useInvestigatorSession();
   const cases = useCaseRecords();
   const [events, setEvents] = useState<InvestigationEvent[]>([]);
@@ -74,7 +75,7 @@ export function useInvestigationActivity(caseId?: string): InvestigationActivity
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [caseId, cases, session]);
+  }, [caseId, cases, session, refreshKey]);
 
   return { events, loading, error };
 }
