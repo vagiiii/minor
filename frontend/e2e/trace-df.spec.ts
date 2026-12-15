@@ -167,6 +167,11 @@ test("uses the shared case register to upload synthetic evidence and display the
   expect(verifyCalls).toBe(1);
   expect(authorizationHeaders.length).toBeGreaterThan(0);
   expect(authorizationHeaders.every((value) => value === "Bearer " + TEST_TOKEN)).toBe(true);
+
+  await page.getByRole("button", { name: "Open investigator profile" }).click();
+  await expect(page.getByRole("heading", { name: /E2E Investigator/ })).toBeVisible();
+  await page.getByRole("button", { name: "Sign out of TRACE-DF" }).click();
+  await expect(page.getByRole("heading", { name: "Welcome back." })).toBeVisible();
 });
 
 test("keeps the investigator on the login page when the Flask API rejects a test token", async ({ page }) => {
