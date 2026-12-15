@@ -169,7 +169,7 @@ function App() {
     if (route.kind === "case") return <CaseWorkspace caseId={route.caseId} section={route.section} onNavigate={navigate} reducedMotion={reducedMotion}/>;
     if (route.kind === "profile") return <InvestigatorProfilePage session={session} onSignOut={handleSignOut} onBack={() => navigate("/dashboard")}/>;
     if (route.kind === "notFound") return <div className="case-not-found"><span className="module-kicker">ROUTE NOT FOUND · 404</span><h1>This workspace route does not exist.</h1><p>The address <code>{route.path}</code> does not match a TRACE-DF module.</p><button className="button-primary" onClick={() => navigate("/dashboard")}>Return to investigator dashboard <ChevronRight size={15}/></button></div>;
-    return route.kind === "module" ? <WorkspacePage page={route.page} reducedMotion={reducedMotion} motionEnabled={motionEnabled} onMotionEnabledChange={setMotionEnabled} density={density} onDensityChange={setDensity}/> : <div className="case-not-found"><h1>Preparing investigator workspace…</h1></div>;
+    return route.kind === "module" ? <WorkspacePage page={route.page} onNavigate={navigate} reducedMotion={reducedMotion} motionEnabled={motionEnabled} onMotionEnabledChange={setMotionEnabled} density={density} onDensityChange={setDensity}/> : <div className="case-not-found"><h1>Preparing investigator workspace…</h1></div>;
   };
 
   return (
