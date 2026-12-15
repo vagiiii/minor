@@ -1,0 +1,5 @@
+[project]
+name = "forensight-blockchain"
+version = "1.0.0"
+description = "ForenSight Blockchain Integrity Module"
+requires-python = ">=3.14,<3.15"

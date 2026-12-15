@@ -1,0 +1,10 @@
+services:
+  forensight-blockchain:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - ENV=development
+      - DATABASE_URL=sqlite:///./data/database/forensight_ledger.db
+    volumes:
+      - ./data:/app/data
