@@ -161,8 +161,8 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
         const uploaded = await session.api.uploadEvidence(caseId, selectedFile, evidenceType);
         await refreshSessionData();
         setEventsRevision((value) => value + 1);
-        setUploadNotice("Evidence " + uploaded.id + " was accepted by the Flask API. Review the server-returned digest and verify it below.");
         clearUploadForm();
+        setUploadNotice("Evidence " + uploaded.id + " was accepted by the Flask API. Review the server-returned digest and verify it below.");
       } catch (error) {
         setUploadError(error instanceof Error ? error.message : "The evidence upload failed.");
       } finally {
