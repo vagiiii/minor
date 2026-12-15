@@ -143,7 +143,13 @@ function App() {
 
   useEffect(() => {
     if (!session && route.kind !== "login") {
-      setRequestedPath(window.location.pathname + window.location.search);
+      const currentPath = window.location.pathname + window.location.search;
+      // React StrictMode replays mount effects in development. The first pass
+      // preserves the deep link and replaces the URL with /login; a replay
+      // must not overwrite that saved destination with /login itself.
+      if (window.location.pathname !== "/login") {
+        setRequestedPath(currentPath);
+      }
       window.history.replaceState({}, "", "/login");
       setRoute({ kind: "login" });
     } else if (session && route.kind === "login") {
