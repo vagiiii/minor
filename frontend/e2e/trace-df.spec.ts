@@ -58,7 +58,7 @@ async function enterConnectedMode(page: Page) {
   await page.getByRole("tab", { name: /Connect to API/ }).click();
   await page.getByLabel("Flask API base URL").fill(API_BASE);
   await page.getByLabel("Display name").fill("E2E Investigator");
-  await page.getByRole("textbox", { name: /Paste the token provided by the backend administrator/ }).fill(TEST_TOKEN);
+  await page.getByLabel("Bearer token").fill(TEST_TOKEN);
   await page.getByRole("button", { name: /Validate token and enter/ }).click();
 }
 
