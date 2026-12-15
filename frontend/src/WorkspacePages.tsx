@@ -55,7 +55,7 @@ function SearchInput({ value, onChange, placeholder }: { value: string; onChange
   return <label className="module-search"><Search size={15} /><input aria-label={placeholder} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} /></label>;
 }
 
-function CasesPage() {
+function CasesPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const items = useCaseRecords();
   const session = useInvestigatorSession();
   const sourceIsApi = session?.mode === "api";
@@ -102,16 +102,16 @@ function CasesPage() {
       <button className="module-back" onClick={() => setSelected(null)}>← Back to investigations</button>
       <div className="case-detail-head"><div><span className="module-kicker">{selected.id} / CASE WORKSPACE</span><h2 ref={selectedCaseHeadingRef} tabIndex={-1}>{selected.name}</h2><p>{selected.category} · Owner: {selected.owner}</p></div><Tag tone={selected.status === "Active" ? "cyan" : selected.status === "Review" ? "violet" : selected.status === "Closed" ? "green" : "amber"}>{selected.status}</Tag></div>
       <div className="module-metrics"><Metric title="REGISTERED EVIDENCE" value={String(selected.evidence).padStart(2,"0")} icon={Fingerprint} note="Shared record count"/><Metric title="CASE OWNER" value={selected.owner} icon={UserRound} note="Displayed owner"/><Metric title="CASE STATE" value={selected.status} icon={FolderOpen} note="Current status"/></div>
-      <button className="button-primary" onClick={() => window.location.assign("/cases/" + encodeURIComponent(selected.id) + "/overview")}>Open case workspace <ChevronRight size={15}/></button>
+      <button className="button-primary" onClick={() => onNavigate("/cases/" + encodeURIComponent(selected.id) + "/overview")}>Open case workspace <ChevronRight size={15}/></button>
     </Panel> : <Panel>
       <div className="module-toolbar"><SearchInput value={query} onChange={setQuery} placeholder="Search case ID, name, category or owner"/><label className="module-select"><Filter size={14}/><select aria-label="Filter cases by status" value={status} onChange={(event)=>setStatus(event.target.value)}><option>All</option><option>Active</option><option>Review</option><option>Processing</option><option>Closed</option></select><ChevronDown size={13}/></label><span className="module-record-count">{filtered.length} / {items.length} CASES</span></div>
-      <div className="module-table-wrap"><table className="module-table"><thead><tr><th>CASE</th><th>CATEGORY</th><th>OWNER</th><th>EVIDENCE</th><th>STATUS</th><th/></tr></thead><tbody>{filtered.map((item)=><tr key={item.id}><td><button type="button" className="case-row-open" aria-label={item.name + ", case " + item.id} onClick={()=>window.location.assign("/cases/"+encodeURIComponent(item.id)+"/overview")}><strong>{item.name}</strong><small>{item.id}</small></button></td><td>{item.category}</td><td>{item.owner}</td><td className="mono-value">{String(item.evidence).padStart(2,"0")}</td><td><Tag tone={item.status==="Active"?"cyan":item.status==="Review"?"violet":item.status==="Closed"?"green":"amber"}>{item.status}</Tag></td><td><ChevronRight size={15}/></td></tr>)}{!filtered.length&&<tr><td colSpan={6} className="module-empty">No cases match your search.</td></tr>}</tbody></table></div>
+      <div className="module-table-wrap"><table className="module-table"><thead><tr><th>CASE</th><th>CATEGORY</th><th>OWNER</th><th>EVIDENCE</th><th>STATUS</th><th/></tr></thead><tbody>{filtered.map((item)=><tr key={item.id}><td><button type="button" className="case-row-open" aria-label={item.name + ", case " + item.id} onClick={()=>onNavigate("/cases/"+encodeURIComponent(item.id)+"/overview")}><strong>{item.name}</strong><small>{item.id}</small></button></td><td>{item.category}</td><td>{item.owner}</td><td className="mono-value">{String(item.evidence).padStart(2,"0")}</td><td><Tag tone={item.status==="Active"?"cyan":item.status==="Review"?"violet":item.status==="Closed"?"green":"amber"}>{item.status}</Tag></td><td><ChevronRight size={15}/></td></tr>)}{!filtered.length&&<tr><td colSpan={6} className="module-empty">No cases match your search.</td></tr>}</tbody></table></div>
     </Panel>}
     {creating && <div className="module-modal-backdrop" onMouseDown={(event)=>{if(event.target===event.currentTarget)setCreating(false);}}><form ref={dialogRef} className="module-modal" role="dialog" aria-modal="true" aria-labelledby="create-demo-case-title" onSubmit={submit}><div className="module-modal-head"><div><span className="module-kicker">LOCAL INTERACTION / DEMO</span><h2 id="create-demo-case-title">Create sample case</h2></div><button type="button" className="icon-button" onClick={()=>setCreating(false)} aria-label="Close"><X size={17}/></button></div><label>Case title<input autoFocus required maxLength={90} value={name} onChange={(event)=>setName(event.target.value)} placeholder="e.g. Operation Northstar"/></label><label>Category<select value={category} onChange={(event)=>setCategory(event.target.value)}><option>Digital evidence review</option><option>Endpoint investigation</option><option>Network forensics</option><option>Account compromise</option><option>Artifact examination</option></select></label><div className="module-callout"><AlertTriangle size={16}/><div><strong>This creates a browser-session demo record.</strong><span>It is not saved to the Flask backend and must not be used for an actual investigation.</span></div></div><div className="module-modal-actions"><button type="button" className="secondary-button" onClick={()=>setCreating(false)}>Cancel</button><button type="submit" className="button-primary"><Plus size={15}/> Create demo case</button></div></form></div>}
   </>;
 }
 
-function EvidencePage() {
+function EvidencePage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [caseFilter, setCaseFilter] = useState("All");
@@ -143,7 +143,7 @@ function EvidencePage() {
       <Panel className="evidence-detail">{selected?<><PanelTitle eyebrow="ARTIFACT RECORD" title={selected.name} right={<Tag tone={selected.origin==="api"?"green":selected.origin==="local-draft"?"amber":"muted"}>{selected.origin==="api"?"Server record":selected.origin==="local-draft"?"Local draft":"Demo record"}</Tag>}/>
         <dl className="detail-grid-list"><div><dt>Evidence ID</dt><dd>{selected.id}</dd></div><div><dt>Case reference</dt><dd>{selected.caseId}</dd></div><div><dt>Source</dt><dd>{selected.source}</dd></div><div><dt>Type / size</dt><dd>{selected.type} · {selected.size}</dd></div><div><dt>Digest algorithm</dt><dd>{selected.sha256?"SHA-256 · server supplied":"Not calculated"}</dd></div><div><dt>Digest state</dt><dd className="hash-value">{selected.sha256??"Not calculated — awaiting trusted backend response"}</dd></div></dl>
         <div className="module-callout"><ShieldCheck size={17}/><div><strong>{selected.sha256?"Server digest available":"No trusted digest available"}</strong><span>A browser selection or local draft is never a verification result. Run verification in the case workspace after server acquisition.</span></div></div>
-        <button type="button" className="secondary-button" onClick={()=>window.location.assign("/cases/"+encodeURIComponent(selected.caseId)+"/evidence")}>Open case evidence workflow <ChevronRight size={14}/></button>
+        <button type="button" className="secondary-button" onClick={()=>onNavigate("/cases/"+encodeURIComponent(selected.caseId)+"/evidence")}>Open case evidence workflow <ChevronRight size={14}/></button>
       </>:<div className="module-empty evidence-no-selection">No evidence matches. Clear the search or filters.</div>}</Panel>
     </div>
   </>;
@@ -489,6 +489,7 @@ function HelpPage() {
 
 export function WorkspacePage({
   page,
+  onNavigate,
   reducedMotion,
   motionEnabled,
   onMotionEnabledChange,
@@ -496,13 +497,14 @@ export function WorkspacePage({
   onDensityChange,
 }: {
   page: WorkspacePageName;
+  onNavigate: (path: string) => void;
   reducedMotion: boolean;
   motionEnabled: boolean;
   onMotionEnabledChange: (enabled: boolean) => void;
   density: "Comfortable" | "Compact";
   onDensityChange: (density: "Comfortable" | "Compact") => void;
 }) {
-  const pages: Record<Exclude<WorkspacePageName, "Settings" | "Intelligence graph">, () => ReactNode> = {
+  const pages: Record<Exclude<WorkspacePageName, "Settings" | "Intelligence graph">, (props: { onNavigate: (path: string) => void }) => ReactNode> = {
     Investigations: CasesPage,
     "Evidence lab": EvidencePage,
     Timeline: TimelinePage,
@@ -523,7 +525,7 @@ export function WorkspacePage({
       ? <GraphPage reducedMotion={reducedMotion} />
       : (() => {
         const Page = pages[page];
-        return <Page />;
+        return <Page onNavigate={onNavigate} />;
       })();
 
   return (
