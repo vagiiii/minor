@@ -147,10 +147,11 @@ function App() {
       window.history.replaceState({}, "", "/login");
       setRoute({ kind: "login" });
     } else if (session && route.kind === "login") {
-      window.history.replaceState({}, "", "/dashboard");
-      setRoute({ kind: "dashboard" });
+      const destination = requestedPath.startsWith("/login") ? "/dashboard" : requestedPath;
+      window.history.replaceState({}, "", destination);
+      setRoute(parseRoute(new URL(destination, window.location.origin).pathname));
     }
-  }, [session, route.kind]);
+  }, [session, route.kind, requestedPath]);
 
   const activePath = routePath(route);
   const title = route.kind === "dashboard" ? "Investigator dashboard"
