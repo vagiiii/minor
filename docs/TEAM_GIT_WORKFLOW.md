@@ -96,7 +96,7 @@ Use synthetic training evidence only. The present queue, parser and storage impl
 - Integrated development branch: `work/trace-df-auth-and-ux`.
 - Integration PR: [PR #4](https://github.com/vagiiii/minor/pull/4), currently open and draft.
 - Earlier integration PR: [PR #3](https://github.com/vagiiii/minor/pull/3), also open. It overlaps the same application history; do not merge both without reviewing their ancestry and file changes.
-- The current development branch is reported as 422 commits ahead and 2 behind `main`. GitHub reports it as diverged/not mergeable. Do not force-push or merge automatically.
+- The current development branch is reported as 440 commits ahead and 2 behind `main` (17 December 2026). GitHub reports it as diverged/not mergeable. Do not force-push or merge automatically.
 - Keep all implementation commits on the development branch until branch ancestry is reconciled and the full CI suite passes.
 
 Before reconciling:
@@ -128,9 +128,11 @@ Resolve the two-commit divergence only after inspecting the exact commits and co
 - [x] Background processing worker, persisted runs and bounded parsers.
 - [x] Timeline, exact-match correlation, graph, findings and report exports.
 - [x] Backend tests, Python compilation, frontend typecheck/build and documentation CI jobs have passed on the most recent observed run.
-- [~] Browser E2E: latest rerun is still being checked after correcting the async processing mock.
-- [~] Complete case-list pagination and investigator assignment UX.
-- [~] Complete case closure checklist/sign-off and agent-output review/annotation.
+- [~] Browser E2E: observed run had 7 passed and 1 failed (case lifecycle row did not refresh after status change); refresh fix and newer assignment/removal/closure tests await a fresh CI run.
+- [x] Case-list pagination/search/filter/sort UI and backend.
+- [x] Administrator case-member listing, assignment and removal UI/API.
+- [x] Explicit case-closure confirmation UI; [ ] full closure checklist/sign-off remains outstanding.
+- [ ] Agent-output review/annotation and connected graph/timeline E2E coverage.
 - [ ] Reconcile main/feature branch divergence safely.
 - [ ] Run the full CI suite successfully on the final reconciled head.
 - [ ] Complete formal security, accessibility, performance, deployment and backup/restore reviews.
