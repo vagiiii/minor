@@ -1,0 +1,132 @@
+import json
+
+from flask import Blueprint, current_app, g, jsonify, request
+
+from . import forensic
+from .auth import WRITE, require_role
+from .custody import record
+from .db import get_db
+from .evidence import check_integrity, evidence_path, get_evidence
+from .util import canon, err, now_iso, sha256_hex
+
+bp = Blueprint("processing", __name__, url_prefix="/api/processing")
+art_bp = Blueprint("artifacts", __name__, url_prefix="/api/artifacts")
+
+
+def run_dict(row):
+    d = dict(row)
+    d.pop("id")
+    d["config"] = json.loads(d.pop("config_json"))
+    d["limitations"] = json.loads(d.pop("limitations_json"))
+    return d
+
+
+@bp.post("")
+@require_role(*WRITE)
+def run_processing():
+    db = get_db()
+    body = request.get_json(silent=True) or {}
+    ev = get_evidence(db, body.get("evidence_id", ""))
+    if not ev:
+        return err("evidence not found", 404)
+    profile = body.get("profile", "full")
+    if profile not in forensic.PROFILES:
+        return err(f"unknown profile; choose one of {sorted(forensic.PROFILES)}")
+    opts = body.get("options") or {}
+    try:
+        tz = forensic.parse_tz(opts.get("assume_timezone", "UTC"))
+        year = int(opts.get("syslog_year", ev["added_at"][:4]))
+    except (ValueError, TypeError) as e:
+        return err(str(e))
+
+    # Never process evidence whose integrity cannot be confirmed.
+    integrity = check_integrity(db, ev, g.user)
+    if not integrity["match"]:
+        record(db, ev["case_id"], ev["evidence_id"], "processing_refused", g.user, {"reason": integrity["status"]})
+        return err("integrity check failed; processing refused", 409, integrity=integrity)
+
+    max_bytes = current_app.config["MAX_TEXT_BYTES"]
+    config = {"profile": profile, "assume_timezone": opts.get("assume_timezone", "UTC"), "syslog_year": year,
+              "tool_version": forensic.TOOL_VERSION, "max_text_bytes": max_bytes}
+    cur = db.execute(
+        "INSERT INTO processing_runs(evidence_id, profile, tool_version, config_json, config_hash, status,"
+        " started_at, started_by) VALUES(?,?,?,?,?,?,?,?)",
+        (ev["evidence_id"], profile, forensic.TOOL_VERSION, canon(config), sha256_hex(canon(config).encode()),
+         "running", now_iso(), g.user))
+    run_id = f"RUN-{cur.lastrowid:03d}"
+    db.execute("UPDATE processing_runs SET run_id=? WHERE id=?", (run_id, cur.lastrowid))
+    db.commit()
+
+    try:
+        ident = {"mime": ev["mime"], **{k: json.loads(ev["metadata_json"])[k] for k in ("is_text",)},
+                 "label": json.loads(ev["metadata_json"])["type_label"],
+                 "basis": json.loads(ev["metadata_json"])["identified_by"]}
+        result = forensic.process_file(evidence_path(ev), ident, forensic.PROFILES[profile], tz, year, max_bytes)
+    except Exception as exc:  # recorded, never swallowed
+        db.execute("UPDATE processing_runs SET status='failed', error=?, finished_at=? WHERE run_id=?",
+                   (str(exc), now_iso(), run_id))
+        record(db, ev["case_id"], ev["evidence_id"], "processing_failed", g.user, {"run_id": run_id, "error": str(exc)})
+        return err("processing failed", 500, run_id=run_id, detail=str(exc))
+
+    db.executemany(
+        "INSERT INTO artifacts(run_id, evidence_id, type, value, line_no, ts, data_json) VALUES(?,?,?,?,?,?,?)",
+        [(run_id, ev["evidence_id"], t, v, ln, ts, json.dumps(d)) for t, v, ln, ts, d in result["artifacts"]])
+    status = "completed" if result["supported"] else "unsupported_content"
+    db.execute("UPDATE processing_runs SET status=?, limitations_json=?, finished_at=? WHERE run_id=?",
+               (status, json.dumps(result["limitations"]), now_iso(), run_id))
+    record(db, ev["case_id"], ev["evidence_id"], "processed", g.user,
+           {"run_id": run_id, "profile": profile, "status": status, "artifacts": len(result["artifacts"])})
+    row = db.execute("SELECT * FROM processing_runs WHERE run_id=?", (run_id,)).fetchone()
+    out = run_dict(row)
+    out["artifact_count"] = len(result["artifacts"])
+    return jsonify(out), 201
+
+
+@bp.get("")
+@require_role()
+def list_runs():
+    db, evidence_id = get_db(), request.args.get("evidence_id")
+    sql, args = "SELECT * FROM processing_runs", ()
+    if evidence_id:
+        sql, args = sql + " WHERE evidence_id=?", (evidence_id,)
+    return jsonify([run_dict(r) for r in db.execute(sql + " ORDER BY id", args)])
+
+
+@bp.get("/<run_id>")
+@require_role()
+def read_run(run_id):
+    db = get_db()
+    row = db.execute("SELECT * FROM processing_runs WHERE run_id=?", (run_id,)).fetchone()
+    if not row:
+        return err("run not found", 404)
+    out = run_dict(row)
+    out["artifact_counts"] = {r["type"]: r["n"] for r in db.execute(
+        "SELECT type, COUNT(*) n FROM artifacts WHERE run_id=? GROUP BY type", (run_id,))}
+    return jsonify(out)
+
+
+@art_bp.get("")
+@require_role()
+def list_artifacts():
+    db = get_db()
+    evidence_id, run_id = request.args.get("evidence_id"), request.args.get("run_id")
+    if not (evidence_id or run_id):
+        return err("evidence_id or run_id is required")
+    if not run_id:
+        r = db.execute("SELECT run_id FROM processing_runs WHERE evidence_id=? AND status='completed'"
+                       " ORDER BY id DESC LIMIT 1", (evidence_id,)).fetchone()
+        if not r:
+            return jsonify([])
+        run_id = r["run_id"]
+    sql, args = "SELECT * FROM artifacts WHERE run_id=?", [run_id]
+    if request.args.get("type"):
+        sql, args = sql + " AND type=?", args + [request.args["type"]]
+    limit = max(1, min(int(request.args.get("limit", 500)), 5000))
+    offset = max(0, int(request.args.get("offset", 0)))
+    rows = db.execute(sql + " ORDER BY id LIMIT ? OFFSET ?", args + [limit, offset])
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["data"] = json.loads(d.pop("data_json"))
+        out.append(d)
+    return jsonify(out)

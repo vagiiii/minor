@@ -1,0 +1,58 @@
+import sqlite3
+
+from flask import current_app, g
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users(
+  id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, token_hash TEXT UNIQUE NOT NULL,
+  role TEXT NOT NULL CHECK(role IN ('admin','investigator','reviewer')), created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS cases(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, case_id TEXT UNIQUE, title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open',
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, closed_at TEXT);
+CREATE TABLE IF NOT EXISTS evidence(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, evidence_id TEXT UNIQUE,
+  case_id TEXT NOT NULL REFERENCES cases(case_id), original_name TEXT NOT NULL, stored_name TEXT,
+  size INTEGER NOT NULL, sha256 TEXT NOT NULL, mime TEXT,
+  classification TEXT NOT NULL DEFAULT 'unclassified', status TEXT NOT NULL DEFAULT 'quarantined',
+  metadata_json TEXT NOT NULL DEFAULT '{}', added_by TEXT NOT NULL, added_at TEXT NOT NULL,
+  last_verified_at TEXT);
+CREATE TABLE IF NOT EXISTS custody_events(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, case_id TEXT, evidence_id TEXT, action TEXT NOT NULL,
+  actor TEXT NOT NULL, details_json TEXT NOT NULL, ts TEXT NOT NULL,
+  prev_hash TEXT NOT NULL, event_hash TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS processing_runs(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT UNIQUE, evidence_id TEXT NOT NULL,
+  profile TEXT NOT NULL, tool_version TEXT NOT NULL, config_json TEXT NOT NULL,
+  config_hash TEXT NOT NULL, status TEXT NOT NULL, limitations_json TEXT NOT NULL DEFAULT '[]',
+  error TEXT, started_at TEXT NOT NULL, finished_at TEXT, started_by TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS artifacts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, evidence_id TEXT NOT NULL,
+  type TEXT NOT NULL, value TEXT NOT NULL, line_no INTEGER, ts TEXT,
+  data_json TEXT NOT NULL DEFAULT '{}');
+CREATE INDEX IF NOT EXISTS ix_art_ev ON artifacts(evidence_id, type);
+CREATE INDEX IF NOT EXISTS ix_art_run ON artifacts(run_id);
+CREATE INDEX IF NOT EXISTS ix_cust_case ON custody_events(case_id);
+CREATE INDEX IF NOT EXISTS ix_cust_ev ON custody_events(evidence_id);
+"""
+
+
+def get_db():
+    if "db" not in g:
+        g.db = sqlite3.connect(current_app.config["DB_PATH"])
+        g.db.row_factory = sqlite3.Row
+        g.db.execute("PRAGMA foreign_keys=ON")
+    return g.db
+
+
+def close_db(_exc=None):
+    db = g.pop("db", None)
+    if db is not None:
+        db.close()
+
+
+def init_db(app):
+    with app.app_context():
+        db = get_db()
+        db.executescript(SCHEMA)
+        db.commit()

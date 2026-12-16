@@ -1,0 +1,62 @@
+import os
+
+import click
+from flask import Flask, jsonify
+
+from . import analysis, cases, custody, db as dbm, evidence, processing
+from .auth import ROLES, create_user
+
+
+def create_app(config=None):
+    app = Flask(__name__)
+    config = config or {}
+    data_dir = os.path.abspath(config.get("DATA_DIR") or os.environ.get("TRACEDF_DATA", "data"))
+    app.config.update(
+        DATA_DIR=data_dir,
+        DB_PATH=config.get("DB_PATH") or os.path.join(data_dir, "tracedf.db"),
+        QUARANTINE_DIR=config.get("QUARANTINE_DIR") or os.path.join(data_dir, "quarantine"),
+        MAX_CONTENT_LENGTH=512 * 1024 * 1024,
+        MAX_TEXT_BYTES=50 * 1024 * 1024,
+        CORS_ORIGIN=os.environ.get("TRACEDF_CORS_ORIGIN"),
+    )
+    app.config.update({k: v for k, v in config.items() if k not in ("DATA_DIR", "DB_PATH", "QUARANTINE_DIR")})
+    os.makedirs(app.config["QUARANTINE_DIR"], exist_ok=True)
+    dbm.init_db(app)
+    app.teardown_appcontext(dbm.close_db)
+
+    for module in (cases, evidence, custody, processing, analysis):
+        app.register_blueprint(module.bp)
+    app.register_blueprint(processing.art_bp)
+
+    @app.get("/api/health")
+    def health():
+        return jsonify({"status": "ok"})
+
+    @app.errorhandler(404)
+    def not_found(_e):
+        return jsonify({"error": "not found"}), 404
+
+    @app.errorhandler(405)
+    def bad_method(_e):
+        return jsonify({"error": "method not allowed"}), 405
+
+    @app.errorhandler(413)
+    def too_big(_e):
+        return jsonify({"error": "file too large"}), 413
+
+    @app.after_request
+    def cors(resp):
+        if app.config["CORS_ORIGIN"]:
+            resp.headers["Access-Control-Allow-Origin"] = app.config["CORS_ORIGIN"]
+            resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+            resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, OPTIONS"
+        return resp
+
+    @app.cli.command("create-user")
+    @click.argument("username")
+    @click.argument("role", type=click.Choice(ROLES))
+    def create_user_cmd(username, role):
+        """Create a user and print its API token (shown once)."""
+        click.echo(create_user(dbm.get_db(), username, role))
+
+    return app
