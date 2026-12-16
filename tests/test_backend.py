@@ -304,7 +304,7 @@ def test_binary_capture_is_identified_but_not_parsed(client, admin_token):
     case_id = create_case(client, admin_token)
     uploaded = client.post(
         "/api/evidence/upload",
-        data={"case_id": case_id, "file": (io.BytesIO(bytes.fromhex("d4c3b2a1"))},
+        data={"case_id": case_id, "file": (io.BytesIO(bytes.fromhex("d4c3b2a1") + b"\\x00" * 64), "capture.pcap")},
         headers=headers(admin_token),
         content_type="multipart/form-data",
     )
@@ -318,7 +318,7 @@ def test_binary_capture_is_identified_but_not_parsed(client, admin_token):
     assert run.status_code == 201
     result = run.get_json()
     assert result["status"] == "unsupported_content"
-    assert any("version" in limitation.lower() for limitation in result["limitations"])
+    assert any("truncated" in limitation.lower() for limitation in result["limitations"])
 
 
 
