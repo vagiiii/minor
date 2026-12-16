@@ -1243,7 +1243,7 @@ def test_mbr_disk_parser_extracts_partition_table_without_mounting(tmp_path):
 
     assert identify(bytes(image[:512]))["mime"] == "application/x-disk-image"
     result = parse_disk_partition_metadata(str(path))
-    assert result["supported"] is True
+    assert result["supported"] is True, result["limitations"]
     partition = next(item for item in result["artifacts"] if item[0] == "disk_partition")
     assert partition[4]["type"] == 0x83
     assert partition[4]["start_lba"] == 1
