@@ -1,6 +1,7 @@
-"""Deterministic forensic engine with bounded text and classic-PCAP adapters.
+"""Deterministic forensic engine with bounded structured, disk-metadata and network adapters.
 
-Disk images, memory dumps, PCAPNG, and specialist mobile artefacts remain identification-only.
+Filesystem traversal/recovery, memory analysis, EWF, packet reassembly and payload decoding
+remain unsupported and are reported as limitations.
 """
 import codecs
 import csv
@@ -15,6 +16,7 @@ import sqlite3
 import zlib
 import uuid
 import tempfile
+import math
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
