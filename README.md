@@ -176,7 +176,7 @@ These are research and design references. Listing a standard or tool does not im
 
 ---
 
-*TRACE-DF is an academic project under development. The repository contains an initial Python/Flask backend and a separately developed frontend prototype; it is not a production-ready forensic platform.*
+*TRACE-DF is an academic project under development. The integration branch contains a connected React/TypeScript frontend and Python/Flask backend with evidence, processing, analysis, findings and reporting workflows. It is not a production-ready forensic platform; use synthetic training evidence only.*
 
 
 ## 10. Validation and development boundary
