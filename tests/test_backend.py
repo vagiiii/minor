@@ -702,6 +702,13 @@ def test_finding_review_and_report_generation_require_sources_and_preserve_audit
     assert submitted.status_code == 200
     assert submitted.get_json()["status"] == "submitted"
 
+    missing_review_rationale = client.post(
+        f"/api/findings/{finding_id}/review",
+        json={"decision": "accepted", "note": "   "},
+        headers=headers(reviewer_token),
+    )
+    assert missing_review_rationale.status_code == 400
+
     reviewed = client.post(
         f"/api/findings/{finding_id}/review",
         json={"decision": "accepted", "note": "Source reference checked against the synthetic fixture."},
@@ -720,6 +727,11 @@ def test_finding_review_and_report_generation_require_sources_and_preserve_audit
     report_body = report.get_json()
     assert report_body["content"]["reviewed_findings"][0]["finding_id"] == finding_id
     assert report_body["content"]["evidence_register"][0]["evidence_id"] == evidence_id
+    assert "processing_runs" in report_body["content"]
+    assert "agent_task_history" in report_body["content"]
+    assert report_body["content"]["agent_task_history"] == []
+    assert report_body["content"]["custody_history"]
+    assert "historical_context" in report_body["content"]
 
     read_back = client.get(
         f"/api/reports/{report_body['report_id']}",
@@ -820,7 +832,10 @@ def test_analyst_assist_tasks_are_persisted_audited_and_case_scoped(client, app,
 
     task_list = client.get(f"/api/agents/tasks?case_id={case_id}", headers=headers(admin_token))
     assert task_list.status_code == 200
-    assert any(item["task_id"] == task_id for item in task_list.get_json()["items"])
+    listed_task = next(item for item in task_list.get_json()["items"] if item["task_id"] == task_id)
+    assert listed_task["result"]["agent_id"] == "evidence_inventory"
+    assert listed_task["result"]["observations"][0]["evidence_ref"] == evidence_id
+    assert listed_task["limitations"]
 
     activity = client.get(f"/api/cases/{case_id}/activity", headers=headers(admin_token))
     assert any(event["action"] == "agent_task_completed" for event in activity.get_json())
