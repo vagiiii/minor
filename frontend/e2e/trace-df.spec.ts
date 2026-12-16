@@ -681,3 +681,49 @@ test("requires persisted evidence, accepted findings, report and acknowledgement
   await expect(page.getByText(/backend accepted the case-closure transition/i)).toBeVisible();
   expect(statusTransition).toEqual({ status: "closed" });
 });
+
+
+test("submits evidence-scoped agent tasks and reloads persisted task results", async ({ page }) => {
+  let agentRuns = 0;
+  let taskReads = 0;
+  await installApiMock(page, async (path, method, route) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
+    if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
+    if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
+    if (path === "/api/agents/tasks?case_id=CASE-001" && method === "GET") {
+      taskReads += 1;
+      return { body: { items: agentRuns ? [{
+        task_id: "TASK-001", case_id: "CASE-001", agent_id: "evidence_inventory",
+        status: "completed", objective: "Inventory registered evidence",
+        created_at: "2026-12-17T08:00:00Z", completed_at: "2026-12-17T08:00:02Z",
+        result: { summary: "One evidence item indexed", evidence_refs: ["EVD-001"] },
+        provenance: { source: "synthetic-e2e", review_required: true },
+      }] : [] } };
+    }
+    if (path === "/api/agents/run" && method === "POST") {
+      agentRuns += 1;
+      expect(route.request().postDataJSON()).toEqual({
+        case_id: "CASE-001",
+        agent_id: "evidence_inventory",
+        objective: "Inventory registered evidence",
+      });
+      return { body: { task_id: "TASK-001", status: "queued" } };
+    }
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
+  await page.goto("/");
+  await enterConnectedMode(page);
+  await page.getByRole("button", { name: "Cases log" }).click();
+  await page.getByRole("button", { name: /Open API Training Investigation, case CASE-001/ }).click();
+  await page.getByRole("navigation", { name: "Case workspace sections" }).getByRole("button", { name: /AI agents|Agents/ }).click();
+  await page.getByRole("combobox", { name: "Agent task" }).selectOption("evidence_inventory");
+  await page.getByRole("textbox", { name: "Task objective" }).fill("Inventory registered evidence");
+  await page.getByRole("button", { name: "Run agent task" }).click();
+  await expect(page.getByText(/Agent request submitted/)).toBeVisible();
+  await expect(page.getByText(/evidence_inventory · completed/)).toBeVisible();
+  await expect(page.getByText(/One evidence item indexed/)).toBeVisible();
+  await expect(page.getByText(/review_required/)).toBeVisible();
+  expect(agentRuns).toBe(1);
+  expect(taskReads).toBeGreaterThanOrEqual(2);
+});
