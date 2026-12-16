@@ -1426,3 +1426,38 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   .historical-reference-heading { flex-direction:column; }
   .historical-reference-card { padding:14px; }
 }
+
+/* Final interaction and readability pass: consistent focus, tactile feedback and calm motion. */
+:where(button, a, input, select, textarea, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--accent-ochre);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 5px rgba(212,174,117,.12);
+}
+:where(button, a) { -webkit-tap-highlight-color: transparent; }
+:where(button:not(:disabled), a) { touch-action: manipulation; }
+:where(button:not(:disabled), .module-card, .panel, .investigator-metric, .case-overview-card) {
+  transition-property: transform, border-color, background-color, box-shadow;
+  transition-duration: .22s;
+  transition-timing-function: cubic-bezier(.2,.75,.25,1);
+}
+:where(button:not(:disabled)):active { transform: translateY(1px) scale(.99); }
+:where(button:disabled) { cursor: not-allowed; opacity: .58; }
+:where(input, select, textarea) { min-height: 40px; font-size: 14px; }
+:where(label) { line-height: 1.5; }
+:where(small) { font-size: max(11px, .82em); line-height: 1.5; }
+:where(p) { line-height: 1.65; }
+:where(.nav-item, .case-section-nav button) { min-height: 42px; font-size: 12px; }
+:where(.module-card, .panel, .investigator-metric, .historical-reference-card) {
+  backdrop-filter: blur(8px);
+}
+@media (hover:hover) and (pointer:fine) {
+  .module-card:hover, .panel:hover { border-color: rgba(199,135,97,.27); }
+  .investigator-metric:hover { transform: translateY(-2px); }
+}
+@media (prefers-reduced-motion:reduce) {
+  :where(button, a, .module-card, .panel, .investigator-metric, .case-overview-card) {
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+  }
+}
+
