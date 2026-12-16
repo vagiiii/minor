@@ -371,20 +371,23 @@ def parse_pcapng(path, max_bytes):
                     break
                 raw_type, raw_length = struct.unpack(endian + "II", prefix)
                 if raw_type == 0x0A0D0D0A:
+                    bom = source.read(4)
+                    total_read += len(bom)
+                    section_endian = "<" if bom == b"\\x4d\\x3c\\x2b\\x1a" else ">" if bom == b"\\x1a\\x2b\\x3c\\x4d" else None
+                    if section_endian is None:
+                        limitations.append("Invalid PCAPNG section byte-order magic.")
+                        break
+                    raw_length = struct.unpack(section_endian + "I", prefix[4:8])[0]
                     if raw_length < 28 or raw_length > min(max_bytes, 16 * 1024 * 1024):
                         limitations.append("Invalid or oversized PCAPNG section block.")
                         break
-                    body = source.read(raw_length - 8)
-                    total_read += len(body)
-                    if len(body) != raw_length - 8 or struct.unpack(endian + "I", body[-4:])[0] != raw_length:
+                    body = bom + source.read(raw_length - 12)
+                    total_read += len(body) - 4
+                    if len(body) != raw_length - 8 or struct.unpack(section_endian + "I", body[-4:])[0] != raw_length:
                         limitations.append("Truncated PCAPNG section block.")
                         break
-                    bom = body[4:8]
-                    endian = "<" if bom == b"\\x4d\\x3c\\x2b\\x1a" else ">" if bom == b"\\x1a\\x2b\\x3c\\x4d" else None
-                    if endian is None:
-                        limitations.append("Invalid PCAPNG section byte-order magic.")
-                        break
-                    major, minor = struct.unpack(endian + "HH", body[:4])
+                    endian = section_endian
+                    major, minor = struct.unpack(endian + "HH", body[4:8])
                     if major != 1:
                         limitations.append(f"Unsupported PCAPNG major version {major}.")
                         break
@@ -442,8 +445,6 @@ def parse_pcapng(path, max_bytes):
                     packet = payload[20:20 + captured]
                     converted.write(struct.pack("<IIII", seconds, micros, captured, original))
                     converted.write(packet)
-                    if captured % 4:
-                        converted.write(b"\\x00" * (4 - captured % 4))
                     packet_count += 1
         if total_read >= max_bytes:
             limitations.append(f"PCAPNG input read budget reached ({max_bytes} bytes).")
