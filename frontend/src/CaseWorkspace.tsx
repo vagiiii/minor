@@ -719,10 +719,10 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
             {closureError && <p className="login-error" role="alert">{closureError}</p>}
             {closureNotice && <p className="module-success" role="status">{closureNotice}</p>}
             <div className="module-modal-actions">
-              {item.status === "In Progress" && <button type="button" className="secondary-button" disabled={!closureReady || !closureAcknowledged || closureBusy} onClick={()=>void transitionCaseStatus("under_review")}>{closureBusy ? "Updating…" : "Submit case for review"}</button>}
-              {item.status === "Under Review" && <button type="button" className="button-primary" disabled={!closureReady || !closureAcknowledged || closureBusy} onClick={()=>void transitionCaseStatus("closed")}>{closureBusy ? "Updating…" : "Close case"}</button>}
+              {item.status === "Processing" && <button type="button" className="secondary-button" disabled={!closureReady || !closureAcknowledged || closureBusy} onClick={()=>void transitionCaseStatus("under_review")}>{closureBusy ? "Updating…" : "Submit case for review"}</button>}
+              {item.status === "Review" && <button type="button" className="button-primary" disabled={!closureReady || !closureAcknowledged || closureBusy} onClick={()=>void transitionCaseStatus("closed")}>{closureBusy ? "Updating…" : "Close case"}</button>}
               {item.status === "Closed" && <span className="module-record-count">CASE CLOSED BY SERVER</span>}
-              {!["In Progress","Under Review","Closed"].includes(item.status) && <span className="module-record-count">Current status: {item.status}</span>}
+              {!["Processing","Review","Closed"].includes(item.status) && <span className="module-record-count">Current status: {item.status}</span>}
             </div>
             {!closureReady && <p className="module-footnote">Complete every pending requirement above before requesting the next status transition.</p>}
           </section>}
