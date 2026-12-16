@@ -22,17 +22,6 @@ const agentRoles = [
   { id: "AGT-03", name: "Timeline Analyst", role: "Event reconstruction", purpose: "Organise source events and identify chronology conflicts." },
   { id: "AGT-04", name: "Investigation Assistant", role: "Evidence-linked research support", purpose: "Prepare traceable suggestions for investigator review." },
 ];
-const findingRecords = [
-  { id: "FND-006", title: "Unusual account activity cluster", caseId: "TRC-2026-004", state: "Needs investigator review", sourceCount: 3 },
-  { id: "FND-004", title: "Chronology requires verification", caseId: "TRC-2026-001", state: "Draft", sourceCount: 2 },
-  { id: "FND-002", title: "Network event grouping", caseId: "TRC-2026-007", state: "Draft", sourceCount: 4 },
-];
-const reportRecords = [
-  { id: "RPT-004", title: "Northstar — preliminary review", caseId: "TRC-2026-001", date: "09 Dec 2026" },
-  { id: "RPT-003", title: "Glasshouse — evidence inventory", caseId: "TRC-2026-004", date: "08 Dec 2026" },
-  { id: "RPT-001", title: "Silent Current — case summary", caseId: "TRC-2026-007", date: "07 Dec 2026" },
-];
-
 function DemoNote({ children = "Illustrative sample data only. This module is not connected to forensic services." }: { children?: string }) {
   return <div className="module-notice"><Sparkles size={14} /><span><strong>DEMO / PROTOTYPE</strong> {children}</span></div>;
 }
