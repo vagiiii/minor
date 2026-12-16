@@ -747,3 +747,50 @@ def test_analyst_assist_rejects_unknown_agent_and_invalid_objective(client, admi
         headers=headers(admin_token),
     )
     assert oversized_objective.status_code == 400
+
+
+def test_classic_pcap_parser_extracts_ethernet_ipv4_and_ports_with_provenance(tmp_path):
+    import struct
+    from minor.forensic import parse_classic_pcap
+
+    source = bytes.fromhex("00112233445566778899aabb0800")
+    ip = bytearray(20)
+    ip[0] = 0x45
+    ip[2:4] = struct.pack("!H", 28)
+    ip[8] = 64
+    ip[9] = 17
+    ip[12:16] = bytes([192, 0, 2, 10])
+    ip[16:20] = bytes([198, 51, 100, 20])
+    udp = struct.pack("!HHHH", 53000, 53, 8, 0)
+    packet = source + bytes(ip) + udp
+    pcap = tmp_path / "synthetic.pcap"
+    pcap.write_bytes(
+        b"\\xd4\\xc3\\xb2\\xa1"
+        + struct.pack("<HHIIII", 2, 4, 0, 0, 65535, 1)
+        + struct.pack("<IIII", 1, 500000, len(packet), len(packet))
+        + packet
+    )
+
+    result = parse_classic_pcap(str(pcap), 1024 * 1024)
+    assert result["supported"] is True
+    assert any(a[0] == "network_packet" and a[1] == "192.0.2.10 -> 198.51.100.20" for a in result["artifacts"])
+    assert any(a[0] == "indicator" and a[1] == "192.0.2.10" and a[4]["direction"] == "source" for a in result["artifacts"])
+    endpoint = next(a for a in result["artifacts"] if a[0] == "network_endpoint")
+    assert endpoint[1] == "192.0.2.10:53000 -> 198.51.100.20:53"
+    assert endpoint[2] == 1
+    assert endpoint[3] == "1970-01-01T00:00:01.500000Z"
+    assert any("IPv6" in item for item in result["limitations"])
+
+
+def test_classic_pcap_parser_rejects_unsupported_link_type(tmp_path):
+    import struct
+    from minor.forensic import parse_classic_pcap
+
+    pcap = tmp_path / "unsupported-link.pcap"
+    pcap.write_bytes(
+        b"\\xd4\\xc3\\xb2\\xa1"
+        + struct.pack("<HHIIII", 2, 4, 0, 0, 65535, 101)
+    )
+    result = parse_classic_pcap(str(pcap), 1024)
+    assert result["supported"] is False
+    assert "Ethernet (1)" in result["limitations"][0]
