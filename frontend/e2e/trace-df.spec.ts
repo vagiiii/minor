@@ -172,7 +172,7 @@ test("uses the shared case register to upload synthetic evidence and display the
   expect(authorizationHeaders.every((value) => value === "Bearer " + TEST_TOKEN)).toBe(true);
 
   await page.getByRole("button", { name: "Open investigator profile", exact: true }).click();
-  await expect(page.getByRole("heading", { name: /E2E Investigator/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /e2e-investigator/ })).toBeVisible();
   await page.getByRole("button", { name: "Sign out of TRACE-DF" }).click();
   await expect(page.getByRole("heading", { name: "Welcome back." })).toBeVisible();
 });
