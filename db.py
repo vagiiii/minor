@@ -130,6 +130,26 @@ CREATE TABLE IF NOT EXISTS agent_tasks(
 );
 CREATE INDEX IF NOT EXISTS ix_agent_tasks_case ON agent_tasks(case_id, created_at);
 
+CREATE TABLE IF NOT EXISTS processing_jobs(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id TEXT UNIQUE NOT NULL,
+  evidence_id TEXT NOT NULL REFERENCES evidence(evidence_id),
+  profile TEXT NOT NULL,
+  options_json TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL CHECK(status IN ('queued','running','completed','failed')),
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  started_at TEXT,
+  finished_at TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  run_id TEXT,
+  error TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_processing_jobs_status_created
+  ON processing_jobs(status, created_at);
+CREATE INDEX IF NOT EXISTS ix_processing_jobs_evidence
+  ON processing_jobs(evidence_id, created_at);
+
 """
 
 
