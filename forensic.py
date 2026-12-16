@@ -145,29 +145,44 @@ def parse_classic_pcap(path, max_bytes):
             if len(packet) != captured:
                 limits.append("Truncated PCAP packet payload."); break
             packet_no += 1
-            if len(packet) < 14 or struct.unpack("!H", packet[12:14])[0] != 0x0800: continue
+            if len(packet) < 14: continue
+            ethertype = struct.unpack("!H", packet[12:14])[0]
             ip = packet[14:]
-            if len(ip) < 20 or ip[0] >> 4 != 4: continue
-            ihl = (ip[0] & 15) * 4
-            if ihl < 20 or len(ip) < ihl: continue
-            total_len = struct.unpack("!H", ip[2:4])[0]
-            if total_len < ihl: continue
-            src = str(ipaddress.IPv4Address(ip[12:16]))
-            dst = str(ipaddress.IPv4Address(ip[16:20]))
-            proto = ip[9]
+            if ethertype == 0x0800:
+                if len(ip) < 20 or ip[0] >> 4 != 4: continue
+                header_len = (ip[0] & 15) * 4
+                if header_len < 20 or len(ip) < header_len: continue
+                total_len = struct.unpack("!H", ip[2:4])[0]
+                if total_len < header_len: continue
+                src = str(ipaddress.IPv4Address(ip[12:16]))
+                dst = str(ipaddress.IPv4Address(ip[16:20]))
+                proto, transport_offset, network_protocol, indicator_type = ip[9], header_len, "IPv4", "ipv4"
+            elif ethertype == 0x86DD:
+                if len(ip) < 40 or ip[0] >> 4 != 6: continue
+                payload_len = struct.unpack("!H", ip[4:6])[0]
+                if len(ip) < 40 + payload_len: continue
+                src = str(ipaddress.IPv6Address(ip[8:24]))
+                dst = str(ipaddress.IPv6Address(ip[24:40]))
+                proto, transport_offset, network_protocol, indicator_type = ip[6], 40, "IPv6", "ipv6"
+                if proto in (0, 43, 44, 50, 51, 60):
+                    limits.append("IPv6 extension headers and fragmented/encrypted IPv6 packets are not decoded.")
+                    continue
+            else:
+                continue
             ts = datetime.fromtimestamp(sec + fraction / fractional_scale, timezone.utc)
             base = {"packet_number": packet_no, "captured_length": captured, "original_length": original,
-                    "link_type": "ethernet", "network_protocol": "IPv4", "transport_protocol": {6: "TCP", 17: "UDP"}.get(proto, str(proto))}
+                    "link_type": "ethernet", "network_protocol": network_protocol,
+                    "transport_protocol": {6: "TCP", 17: "UDP"}.get(proto, str(proto))}
             arts.append(("network_packet", f"{src} -> {dst}", packet_no, fmt_ts(ts), base))
-            arts.append(("indicator", src, packet_no, fmt_ts(ts), {"indicator_type": "ipv4", "packet_number": packet_no, "direction": "source"}))
-            arts.append(("indicator", dst, packet_no, fmt_ts(ts), {"indicator_type": "ipv4", "packet_number": packet_no, "direction": "destination"}))
-            transport = ip[ihl:min(total_len, len(ip))]
+            arts.append(("indicator", src, packet_no, fmt_ts(ts), {"indicator_type": indicator_type, "packet_number": packet_no, "direction": "source"}))
+            arts.append(("indicator", dst, packet_no, fmt_ts(ts), {"indicator_type": indicator_type, "packet_number": packet_no, "direction": "destination"}))
+            transport = ip[transport_offset:]
             if proto in (6, 17) and len(transport) >= 4:
                 sport, dport = struct.unpack("!HH", transport[:4])
                 arts.append(("network_endpoint", f"{src}:{sport} -> {dst}:{dport}", packet_no, fmt_ts(ts),
                              {**base, "source_port": sport, "destination_port": dport}))
         if packet_no >= MAX_PCAP_PACKETS: limits.append(f"PCAP packet count capped at {MAX_PCAP_PACKETS}.")
-    limits.append("Classic PCAP Ethernet/IPv4 headers only; IPv6, reassembly, payload decoding and PCAPNG are not parsed.")
+    limits.append("Classic PCAP Ethernet IPv4/IPv6 base headers and TCP/UDP ports only; extension headers, fragments, reassembly, payload decoding and PCAPNG are not parsed.")
     return {"artifacts": arts, "limitations": limits, "supported": True}
 
 
