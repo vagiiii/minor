@@ -6,12 +6,14 @@ import codecs
 import re
 import ipaddress
 import struct
+import zipfile
 from datetime import datetime, timedelta, timezone
 
 TOOL_VERSION = "tracedf-engine/0.3.0"
 MAX_PCAP_PACKETS = 100_000
 MAX_PCAP_PACKET_BYTES = 4 * 1024 * 1024
 MAX_LOG_EVENTS = 100_000
+MAX_ARCHIVE_ENTRIES = 2_000
 
 MAGIC = [
     (b"\x89PNG\r\n\x1a\n", "image/png", "PNG image"),
@@ -291,9 +293,50 @@ def parse_classic_pcap(path, max_bytes):
     return {"artifacts": arts, "limitations": limits, "supported": True}
 
 
+def parse_zip_metadata(path, max_bytes):
+    """Read bounded ZIP central-directory metadata only; never extract archive members."""
+    artifacts, limitations = [], []
+    try:
+        with zipfile.ZipFile(path, "r") as archive:
+            infos = archive.infolist()
+            if len(infos) > MAX_ARCHIVE_ENTRIES:
+                limitations.append(f"Archive entry count capped at {MAX_ARCHIVE_ENTRIES}.")
+            total_uncompressed = 0
+            for info in infos[:MAX_ARCHIVE_ENTRIES]:
+                total_uncompressed += info.file_size
+                if info.file_size > max_bytes or total_uncompressed > max_bytes * 10:
+                    limitations.append("Archive declared uncompressed-size limit reached; remaining entries skipped.")
+                    break
+                if info.flag_bits & 0x1:
+                    limitations.append("Encrypted archive entries are listed but not inspected.")
+                metadata = {
+                    "compressed_size": info.compress_size,
+                    "uncompressed_size": info.file_size,
+                    "compression_method": info.compress_type,
+                    "crc32": f"{info.CRC:08x}",
+                    "is_directory": info.is_dir(),
+                    "encrypted": bool(info.flag_bits & 0x1),
+                    "modified_time": list(info.date_time),
+                }
+                artifacts.append(("archive_entry", info.filename[:1000], None, None, metadata))
+            artifacts.insert(0, ("archive_summary", f"{len(infos)} archive entr(y/ies)", None, None,
+                                 {"entry_count": len(infos), "listed_count": min(len(infos), MAX_ARCHIVE_ENTRIES),
+                                  "total_declared_uncompressed_bytes": total_uncompressed}))
+    except (zipfile.BadZipFile, OSError, RuntimeError, ValueError) as exc:
+        return {"artifacts": [], "limitations": [f"ZIP central-directory parsing failed safely: {type(exc).__name__}."],
+                "supported": False}
+    limitations.append("ZIP processing reads central-directory metadata only; members are never extracted or executed.")
+    return {"artifacts": artifacts, "limitations": limitations, "supported": True}
+
+
 def process_file(path, ident, modules, tz, year, max_bytes):
     """Returns {"artifacts": [(type, value, line_no, ts, data)], "limitations": [...], "supported": bool}."""
     arts, limits = [], []
+    if ident.get("mime") == "application/zip" and "identify" in modules:
+        result = parse_zip_metadata(path, max_bytes)
+        result["artifacts"].insert(0, ("file_identification", ident["label"], None, None,
+                                      {"mime": ident["mime"], "basis": ident["basis"]}))
+        return result
     if ident.get("mime") == "application/vnd.tcpdump.pcap" and ("indicators" in modules or "network" in modules):
         result = parse_classic_pcap(path, max_bytes)
         if "identify" in modules:
