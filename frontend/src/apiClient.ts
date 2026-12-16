@@ -70,6 +70,19 @@ export interface ApiProcessingRunDto {
   error?: string | null;
 }
 
+export interface ApiProcessingJobDto {
+  job_id: string;
+  evidence_id: string;
+  profile: "identify" | "indicators" | "full";
+  status: "queued" | "running" | "completed" | "failed";
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  attempts: number;
+  run_id: string | null;
+  error: string | null;
+}
+
 export interface ApiArtifactDto {
   id: number;
   run_id: string;
@@ -284,6 +297,16 @@ export class TraceDfApi {
 
   async getGraph(caseId: string): Promise<unknown> {
     return this.request("/api/graph?case_id=" + encodeURIComponent(caseId));
+  }
+
+  async enqueueProcessing(evidenceId: string, profile: "identify" | "indicators" | "full" = "full"): Promise<ApiProcessingJobDto> {
+    return this.request("/api/processing/enqueue", {
+      method: "POST", body: JSON.stringify({ evidence_id: evidenceId, profile }),
+    });
+  }
+
+  async getProcessingJob(jobId: string): Promise<ApiProcessingJobDto> {
+    return this.request("/api/processing/jobs/" + encodeURIComponent(jobId));
   }
 
   async listProcessingRuns(evidenceId?: string): Promise<ApiProcessingRunDto[]> {
