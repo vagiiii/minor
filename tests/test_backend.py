@@ -1164,3 +1164,65 @@ def test_structured_json_depth_and_size_are_bounded(tmp_path):
                                        ["identify", "indicators"])
     assert result["supported"] is True
     assert any("truncated" in item.lower() for item in result["limitations"])
+
+
+def test_llm_synthesis_is_disabled_without_explicit_provider_configuration(client, admin_token, monkeypatch):
+    import minor.llm_agents as llm_agents
+
+    monkeypatch.delenv("TRACE_DF_LLM_API_KEY", raising=False)
+    monkeypatch.delenv("TRACE_DF_LLM_MODEL", raising=False)
+    case_id = create_case(client, admin_token, "Synthetic LLM disabled case")
+    response = client.post(
+        "/api/agents/run-llm", json={"case_id": case_id}, headers=headers(admin_token)
+    )
+    assert response.status_code == 503
+    assert "not configured" in response.get_json()["error"].lower()
+
+
+def test_llm_synthesis_discards_unreferenced_provider_claims(monkeypatch):
+    import minor.llm_agents as llm_agents
+
+    monkeypatch.setenv("TRACE_DF_LLM_API_KEY", "synthetic-test-key")
+    monkeypatch.setenv("TRACE_DF_LLM_MODEL", "synthetic-model")
+    monkeypatch.setenv("TRACE_DF_LLM_BASE_URL", "https://provider.example.test/v1")
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def read(self, _limit):
+            import json
+            return json.dumps({"choices": [{"message": {"content": json.dumps({
+                "summary": "Synthetic summary",
+                "observations": [
+                    {"claim": "Supported statement", "classification": "observation",
+                     "source_refs": ["EVD-1"], "confidence": "moderate"},
+                    {"claim": "Fabricated reference", "classification": "observation",
+                     "source_refs": ["EVD-999"], "confidence": "high"},
+                ],
+            })}}]}).encode()
+
+    def fake_urlopen(request, timeout):
+        assert timeout == 30
+        assert request.full_url.startswith("https://")
+        return FakeResponse()
+
+    monkeypatch.setattr(llm_agents.urllib.request, "urlopen", fake_urlopen)
+    result = llm_agents.synthesize("CASE-1", [{
+        "agent_id": "evidence_inventory",
+        "observations": [{"evidence_ref": "EVD-1", "sha256": "a" * 64}],
+    }])
+    assert len(result["observations"]) == 1
+    assert result["observations"][0]["source_refs"] == ["EVD-1"]
+    assert result["observations"][0]["requires_human_review"] is True
+
+
+def test_llm_synthesis_rejects_non_https_provider(monkeypatch):
+    import minor.llm_agents as llm_agents
+
+    monkeypatch.setenv("TRACE_DF_LLM_API_KEY", "synthetic-test-key")
+    monkeypatch.setenv("TRACE_DF_LLM_MODEL", "synthetic-model")
+    monkeypatch.setenv("TRACE_DF_LLM_BASE_URL", "http://provider.example.test/v1")
+    with pytest.raises(llm_agents.LLMConfigurationError):
+        llm_agents.synthesize("CASE-1", [])
