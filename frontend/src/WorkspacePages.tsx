@@ -503,7 +503,7 @@ function ConnectedGraphPage({ initialCaseId }: { initialCaseId?: string }) {
 function ConnectedTimelinePage() {
   const session=useInvestigatorSession();
   const cases=useCaseRecords().filter((item)=>item.source==="api");
-  const [caseId,setCaseId]=useState(initialCaseId??cases[0]?.id??"");
+  const [caseId,setCaseId]=useState(cases[0]?.id??"");
   const [events,setEvents]=useState<Array<Record<string,unknown>>>([]);
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState("");
@@ -684,8 +684,8 @@ export function WorkspacePage({
     "Evidence lab": EvidencePage,
     Timeline: TimelinePage,
     "AI agents": AgentsPage,
-    Findings: ConnectedFindingsPage,
-    Reports: ConnectedReportsPage,
+    Findings: () => <ConnectedFindingsPage />,
+    Reports: () => <ConnectedReportsPage />,
     "Audit trail": AuditPage,
     Help: HelpPage,
   };
