@@ -58,10 +58,14 @@ def run_processing():
     db.commit()
 
     try:
-        ident = {"mime": ev["mime"], **{k: json.loads(ev["metadata_json"])[k] for k in ("is_text",)},
-                 "label": json.loads(ev["metadata_json"])["type_label"],
-                 "basis": json.loads(ev["metadata_json"])["identified_by"]}
-        result = forensic.process_file(evidence_path(ev), ident, forensic.PROFILES[profile], tz, year, max_bytes)
+        metadata = json.loads(ev["metadata_json"])
+        ident = {"mime": ev["mime"], "is_text": metadata["is_text"],
+                 "label": metadata["type_label"], "basis": metadata["identified_by"]}
+        modules = list(forensic.PROFILES[profile])
+        # Archive metadata is a separate safe adapter, never a recursive extraction pipeline.
+        if ev["mime"] == "application/zip" and profile == "identify":
+            modules = ["identify", "archive_metadata"]
+        result = forensic.process_file(evidence_path(ev), ident, modules, tz, year, max_bytes)
     except Exception as exc:  # recorded, never swallowed
         db.execute("UPDATE processing_runs SET status='failed', error=?, finished_at=? WHERE run_id=?",
                    (str(exc), now_iso(), run_id))
