@@ -1704,3 +1704,36 @@ def test_classic_pcap_contains_platform_timestamp_range_errors(tmp_path, monkeyp
     assert result["supported"] is True
     assert result["artifacts"] == []
     assert any("datetime range" in item.lower() for item in result["limitations"])
+
+
+def test_upload_storage_failure_rolls_back_record_and_cleans_temporary_file(client, admin_token, app, monkeypatch):
+    from minor import evidence as evidence_module
+
+    case_id = create_case(client, admin_token)
+
+    def fail_replace(_source, _destination):
+        raise OSError("synthetic storage failure")
+
+    monkeypatch.setattr(evidence_module.os, "replace", fail_replace)
+    response = upload_text(client, admin_token, case_id, b"synthetic evidence")
+
+    assert response.status_code == 500
+    assert response.get_json()["error"].startswith("evidence upload failed")
+    with app.app_context():
+        db = evidence_module.get_db()
+        assert db.execute("SELECT COUNT(*) FROM evidence").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM custody_events").fetchone()[0] == 0
+    assert not list(Path(app.config["QUARANTINE_DIR"]).glob(".incoming-*"))
+
+
+def test_upload_empty_file_leaves_no_temporary_file_or_record(client, admin_token, app):
+    case_id = create_case(client, admin_token)
+    response = upload_text(client, admin_token, case_id, b"")
+
+    assert response.status_code == 400
+    with app.app_context():
+        from minor.db import get_db
+        db = get_db()
+        assert db.execute("SELECT COUNT(*) FROM evidence").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM custody_events").fetchone()[0] == 0
+    assert not list(Path(app.config["QUARANTINE_DIR"]).glob(".incoming-*"))
