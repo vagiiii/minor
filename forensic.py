@@ -341,6 +341,8 @@ def parse_disk_partition_metadata(path, max_bytes=4 * 1024 * 1024, max_entries=4
                                     "bootable": boot == 0x80, "boot_flag_raw": boot})
             if any(item["boot_flag_raw"] not in (0, 0x80) for item in entries):
                 limitations.append("One or more MBR boot indicators are non-standard.")
+            if not entries:
+                limitations.append("No valid in-bounds MBR partition entries were found.")
             gpt = any(item["type"] == 0xEE for item in entries)
             if gpt:
                 image.seek(512)
@@ -355,6 +357,8 @@ def parse_disk_partition_metadata(path, max_bytes=4 * 1024 * 1024, max_entries=4
                     checked[16:20] = b"\\x00" * 4
                     crc_valid = (zlib.crc32(checked) & 0xFFFFFFFF) == header_crc
                     current_lba, backup_lba, first_usable, last_usable = struct.unpack("<QQQQ", header[24:56])
+                    if current_lba != 1 or backup_lba >= size // 512 or first_usable > last_usable or last_usable >= size // 512:
+                        raise ValueError("GPT header LBA bounds are inconsistent with image size")
                     disk_guid = str(uuid.UUID(bytes_le=header[56:72]))
                     entries_lba, entry_count, entry_size, entries_crc = struct.unpack("<QIII", header[72:92])
                     if not crc_valid:
