@@ -1,14 +1,16 @@
-"""Deterministic forensic engine: file identification, indicator extraction, log timestamps.
+"""Deterministic forensic engine with bounded text and classic-PCAP adapters.
 
-Pure functions, no Flask or DB access, so results are reproducible and unit-testable.
-Disk images, memory dumps and PCAPs are only IDENTIFIED; real parsing needs Sleuth Kit /
-Volatility 3 adapters, which are NOT implemented here.
+Disk images, memory dumps, PCAPNG, and specialist mobile artefacts remain identification-only.
 """
 import codecs
 import re
+import ipaddress
+import struct
 from datetime import datetime, timedelta, timezone
 
-TOOL_VERSION = "tracedf-engine/0.1.0"
+TOOL_VERSION = "tracedf-engine/0.2.0"
+MAX_PCAP_PACKETS = 100_000
+MAX_PCAP_PACKET_BYTES = 4 * 1024 * 1024
 MAX_LOG_EVENTS = 100_000
 
 MAGIC = [
@@ -108,9 +110,74 @@ def fmt_ts(dt):
     return dt.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
+def parse_classic_pcap(path, max_bytes):
+    """Parse bounded classic-PCAP Ethernet/IPv4 headers into source-offset artefacts."""
+    arts, limits, total_bytes, packet_no = [], [], 0, 0
+    with open(path, "rb") as fh:
+        header = fh.read(24)
+        if len(header) != 24:
+            return {"artifacts": [], "limitations": ["Truncated PCAP global header."], "supported": False}
+        formats = {
+            b"\xd4\xc3\xb2\xa1": ("<", 1_000_000),
+            b"\xa1\xb2\xc3\xd4": (">", 1_000_000),
+            b"\x4d\x3c\xb2\xa1": ("<", 1_000_000_000),
+            b"\xa1\xb2\x3c\x4d": (">", 1_000_000_000),
+        }
+        if header[:4] not in formats:
+            return {"artifacts": [], "limitations": ["Unsupported classic-PCAP byte order or magic."], "supported": False}
+        endian, fractional_scale = formats[header[:4]]
+        major, minor, _zone, _sigfigs, snaplen, linktype = struct.unpack(endian + "HHIIII", header[4:24])
+        if major != 2 or minor not in (2, 3, 4):
+            return {"artifacts": [], "limitations": [f"Unsupported PCAP version {major}.{minor}."], "supported": False}
+        if linktype != 1:
+            return {"artifacts": [], "limitations": [f"Unsupported PCAP link type {linktype}; Ethernet (1) is required."], "supported": False}
+        while packet_no < MAX_PCAP_PACKETS:
+            record = fh.read(16)
+            if not record: break
+            if len(record) != 16:
+                limits.append("Truncated PCAP packet record header."); break
+            sec, fraction, captured, original = struct.unpack(endian + "IIII", record)
+            total_bytes += 16 + captured
+            if captured > min(snaplen or MAX_PCAP_PACKET_BYTES, MAX_PCAP_PACKET_BYTES) or total_bytes > max_bytes:
+                limits.append("PCAP byte or packet-size processing limit reached."); break
+            packet = fh.read(captured)
+            if len(packet) != captured:
+                limits.append("Truncated PCAP packet payload."); break
+            packet_no += 1
+            if len(packet) < 14 or struct.unpack("!H", packet[12:14])[0] != 0x0800: continue
+            ip = packet[14:]
+            if len(ip) < 20 or ip[0] >> 4 != 4: continue
+            ihl = (ip[0] & 15) * 4
+            if ihl < 20 or len(ip) < ihl: continue
+            total_len = struct.unpack("!H", ip[2:4])[0]
+            if total_len < ihl: continue
+            src = str(ipaddress.IPv4Address(ip[12:16]))
+            dst = str(ipaddress.IPv4Address(ip[16:20]))
+            proto = ip[9]
+            ts = datetime.fromtimestamp(sec + fraction / fractional_scale, timezone.utc)
+            base = {"packet_number": packet_no, "captured_length": captured, "original_length": original,
+                    "link_type": "ethernet", "network_protocol": "IPv4", "transport_protocol": {6: "TCP", 17: "UDP"}.get(proto, str(proto))}
+            arts.append(("network_packet", f"{src} -> {dst}", packet_no, fmt_ts(ts), base))
+            arts.append(("indicator", src, packet_no, fmt_ts(ts), {"indicator_type": "ipv4", "packet_number": packet_no, "direction": "source"}))
+            arts.append(("indicator", dst, packet_no, fmt_ts(ts), {"indicator_type": "ipv4", "packet_number": packet_no, "direction": "destination"}))
+            transport = ip[ihl:min(total_len, len(ip))]
+            if proto in (6, 17) and len(transport) >= 4:
+                sport, dport = struct.unpack("!HH", transport[:4])
+                arts.append(("network_endpoint", f"{src}:{sport} -> {dst}:{dport}", packet_no, fmt_ts(ts),
+                             {**base, "source_port": sport, "destination_port": dport}))
+        if packet_no >= MAX_PCAP_PACKETS: limits.append(f"PCAP packet count capped at {MAX_PCAP_PACKETS}.")
+    limits.append("Classic PCAP Ethernet/IPv4 headers only; IPv6, reassembly, payload decoding and PCAPNG are not parsed.")
+    return {"artifacts": arts, "limitations": limits, "supported": True}
+
+
 def process_file(path, ident, modules, tz, year, max_bytes):
     """Returns {"artifacts": [(type, value, line_no, ts, data)], "limitations": [...], "supported": bool}."""
     arts, limits = [], []
+    if ident.get("mime") == "application/vnd.tcpdump.pcap" and ("indicators" in modules or "network" in modules):
+        result = parse_classic_pcap(path, max_bytes)
+        if "identify" in modules:
+            result["artifacts"].insert(0, ("file_identification", ident["label"], None, None, {"mime": ident["mime"], "basis": ident["basis"]}))
+        return result
     if "identify" in modules:
         arts.append(("file_identification", ident["label"], None, None,
                      {"mime": ident["mime"], "basis": ident["basis"]}))
