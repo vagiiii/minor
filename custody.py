@@ -19,7 +19,7 @@ def _event_hash(prev, case_id, evidence_id, action, actor, details, ts):
     return sha256_hex(payload.encode())
 
 
-def record(db, case_id, evidence_id, action, actor, details=None):
+def record(db, case_id, evidence_id, action, actor, details=None, commit=True):
     """Append an event and COMMIT. Returns the new event hash."""
     details = details or {}
     with _lock:
@@ -32,7 +32,8 @@ def record(db, case_id, evidence_id, action, actor, details=None):
             " VALUES(?,?,?,?,?,?,?,?)",
             (case_id, evidence_id, action, actor, canon(details), ts, prev, h),
         )
-        db.commit()
+        if commit:
+            db.commit()
     return h
 
 
