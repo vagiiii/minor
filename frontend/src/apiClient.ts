@@ -361,6 +361,12 @@ export class TraceDfApi {
     return this.request("/api/agents/run", { method: "POST", body: JSON.stringify({ case_id: caseId, agent_id: agentId, objective }) });
   }
 
+  async runLLMSynthesis(caseId: string, objective: string): Promise<unknown> {
+    return this.request("/api/agents/run-llm", {
+      method: "POST", body: JSON.stringify({ case_id: caseId, objective }),
+    });
+  }
+
   async listAgentTasks(caseId: string): Promise<{ items: unknown[] }> {
     return this.request("/api/agents/tasks?case_id=" + encodeURIComponent(caseId));
   }
