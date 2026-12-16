@@ -9,6 +9,7 @@ from flask import Blueprint, g, jsonify, request
 
 from .auth import WRITE, require_role
 from .cases import get_case
+from .custody import record
 from .db import get_db
 from .util import err, now_iso
 
@@ -75,6 +76,10 @@ def create_historical_case():
          body["procedural_status"].strip(), body["summary"].strip(), body["narrative"].strip(),
          json.dumps(sources, sort_keys=True), now, g.user),
     )
+    record(db, None, None, "historical_reference_created", g.user, {
+        "historical_case_id": cur.lastrowid, "title": body["title"].strip(),
+        "source_count": len(sources),
+    })
     db.commit()
     row = db.execute("SELECT * FROM historical_cases WHERE id=?", (cur.lastrowid,)).fetchone()
     return jsonify(_case_dict(row)), 201
@@ -105,6 +110,9 @@ def link_historical_case(case_id):
         linked_at=excluded.linked_at, review_status='pending'""",
         (case_id, reference_id, relevance, rationale.strip(), g.user, now, "pending"),
     )
+    record(db, case_id, None, "historical_reference_linked", g.user, {
+        "historical_case_id": reference_id, "relevance": relevance,
+    })
     db.commit()
     return jsonify({"case_id": case_id, "historical_case_id": reference_id,
                     "relevance": relevance, "rationale": rationale.strip(),
@@ -146,6 +154,9 @@ def review_historical_link(case_id, reference_id):
     )
     if cursor.rowcount != 1:
         return err("historical link not found", 404)
+    record(db, case_id, None, "historical_reference_reviewed", g.user, {
+        "historical_case_id": reference_id, "decision": decision,
+    })
     db.commit()
     row = db.execute(
         """SELECT review_status, relevance, rationale, linked_by, linked_at,
