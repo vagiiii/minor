@@ -1499,7 +1499,8 @@ def test_pcapng_simple_packet_block_is_decoded_without_inventing_timestamp(tmp_p
     packet = next(item for item in result["artifacts"] if item[0] == "network_packet")
     assert packet[1] == "192.0.2.44 -> 198.51.100.45"
     assert packet[3] is None
-    assert any("timestamp" in item.lower() and "zero" in item.lower() for item in result["limitations"])
+    assert packet[3] is None
+    assert any("timestamp" in item.lower() and "unavailable" in item.lower() for item in result["limitations"])
 
 
 def test_pcapng_simple_packet_respects_interface_snaplen(tmp_path):
