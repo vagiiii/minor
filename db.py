@@ -141,6 +141,8 @@ def init_db(app):
             db.execute("ALTER TABLE users ADD COLUMN expires_at TEXT")
         if "revoked_at" not in user_columns:
             db.execute("ALTER TABLE users ADD COLUMN revoked_at TEXT")
+        if "password_hash" not in user_columns:
+            db.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
         # Existing legacy tokens receive a bounded lifetime from their original creation time.
         db.execute(
             "UPDATE users SET expires_at=strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+12 hours') "
