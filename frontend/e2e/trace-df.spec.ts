@@ -1,0 +1,387 @@
+import { expect, test, type Page, type Route } from "@playwright/test";
+
+const API_BASE = "http://localhost:5000";
+const TEST_TOKEN = "e2e-only-fake-token-not-a-real-credential";
+const TEST_CASE = {
+  case_id: "CASE-001",
+  title: "API Training Investigation",
+  description: "Synthetic endpoint investigation for browser tests",
+  created_by: "e2e-investigator",
+  created_at: "2026-12-15T08:00:00Z",
+  updated_at: "2026-12-15T08:00:00Z",
+  status: "open",
+  evidence_count: 0,
+};
+const TEST_EVIDENCE = {
+  evidence_id: "EVD-001",
+  case_id: "CASE-001",
+  original_name: "synthetic-test-evidence.txt",
+  size: 14,
+  sha256: "a".repeat(64),
+  mime: "text/plain",
+  classification: "Log / structured data",
+  status: "Acquired",
+  added_by: "e2e-investigator",
+  added_at: "2026-12-15T08:05:00Z",
+  metadata: { type_label: "Synthetic text file" },
+};
+const CORS_HEADERS = {
+  "access-control-allow-origin": "http://127.0.0.1:5173",
+  "access-control-allow-headers": "Authorization, Content-Type",
+  "access-control-allow-methods": "GET, POST, PATCH, OPTIONS",
+};
+
+async function installApiMock(
+  page: Page,
+  respond: (path: string, method: string, route: Route) => Promise<{ status?: number; body: unknown }>,
+): Promise<string[]> {
+  const authorizationHeaders: string[] = [];
+  await page.route(API_BASE + "/**", async (route) => {
+    const request = route.request();
+    if (request.method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: CORS_HEADERS });
+      return;
+    }
+    authorizationHeaders.push(request.headers().authorization ?? "");
+    const requestPath = new URL(request.url()).pathname;
+    const result = requestPath === "/api/me" && request.method() === "GET"
+      ? { body: { username: "e2e-investigator", role: "admin" } }
+      : await respond(requestPath, request.method(), route);
+    await route.fulfill({
+      status: result.status ?? 200,
+      contentType: "application/json",
+      headers: CORS_HEADERS,
+      body: JSON.stringify(result.body),
+    });
+  });
+  return authorizationHeaders;
+}
+
+async function enterConnectedMode(page: Page) {
+  await page.getByRole("tab", { name: /Connect to API/ }).click();
+  await page.getByLabel("Flask API base URL").fill(API_BASE);
+  await page.getByLabel("Display name").fill("E2E Investigator");
+  await page.getByLabel("Bearer token", { exact: true }).fill(TEST_TOKEN);
+  await page.getByRole("button", { name: /Validate token and enter/ }).click();
+}
+
+test("protects a case deep link, supports keyboard login and saves a demo-only evidence draft", async ({ page }) => {
+  let unexpectedApiRequests = 0;
+  await page.route(API_BASE + "/**", async (route) => {
+    unexpectedApiRequests += 1;
+    await route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      headers: CORS_HEADERS,
+      body: JSON.stringify({ error: "Demo mode must not call the API." }),
+    });
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/cases/TRC-2026-001/evidence");
+
+  await expect(page.getByRole("heading", { name: "Welcome back." })).toBeVisible();
+  expect(await page.evaluate(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(true);
+
+  const investigatorChoice = page.getByRole("button", { name: /Vaidika Rai/ });
+  await investigatorChoice.focus();
+  await page.keyboard.press("Enter");
+  await expect(investigatorChoice).toHaveAttribute("aria-pressed", "true");
+
+  const enterButton = page.getByRole("button", { name: /Enter demo workspace/ });
+  await enterButton.focus();
+  await page.keyboard.press("Enter");
+
+  await expect(page).toHaveURL(/\/cases\/TRC-2026-001\/evidence$/);
+  await expect(page.getByRole("heading", { name: /Northstar \/ Device Cluster/ })).toBeVisible();
+  await page.getByRole("button", { name: "Add evidence draft" }).click();
+  await expect(page.getByRole("heading", { name: "Register evidence metadata" })).toBeVisible();
+
+  await page.getByLabel("Evidence name").fill("playwright-demo-evidence.txt");
+  await page.getByLabel("Source / acquisition location").fill("Synthetic Playwright training fixture");
+  await page.getByLabel("Collected by").fill("Vaidika Rai");
+  await page.getByLabel("Acquired at").fill("2026-12-15T08:30");
+  await page.getByRole("button", { name: "Save local draft" }).click();
+
+  await expect(page.getByText(/Local metadata draft saved/)).toBeVisible();
+  await expect(page.getByText("playwright-demo-evidence.txt")).toBeVisible();
+  await expect(page.getByText("Local draft — not uploaded")).toBeVisible();
+  expect(unexpectedApiRequests).toBe(0);
+});
+
+test("uses the shared case register to upload synthetic evidence and display the server verification result", async ({ page }) => {
+  let uploadedEvidence: typeof TEST_EVIDENCE | null = null;
+  let verifyCalls = 0;
+  const authorizationHeaders = await installApiMock(page, async (path, method) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
+    if (path === "/api/evidence" && method === "GET") return { body: uploadedEvidence ? [uploadedEvidence] : [] };
+    if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
+    if (path === "/api/evidence/upload" && method === "POST") {
+      uploadedEvidence = { ...TEST_EVIDENCE };
+      return { status: 201, body: uploadedEvidence };
+    }
+    if (path === "/api/evidence/EVD-001/verify" && method === "POST") {
+      verifyCalls += 1;
+      return {
+        body: {
+          evidence_id: "EVD-001",
+          expected_sha256: TEST_EVIDENCE.sha256,
+          actual_sha256: TEST_EVIDENCE.sha256,
+          match: true,
+          status: "verified",
+          checked_at: "2026-12-15T08:10:00Z",
+        },
+      };
+    }
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
+
+  await page.goto("/");
+  await enterConnectedMode(page);
+  await expect(page.getByText("CONNECTED API", { exact: true })).toBeVisible();
+
+  const storage = await page.evaluate(() => ({
+    localStorageLength: window.localStorage.length,
+    sessionStorageLength: window.sessionStorage.length,
+  }));
+  expect(storage.localStorageLength).toBe(0);
+  expect(storage.sessionStorageLength).toBe(0);
+
+  await page.getByRole("button", { name: "Cases log" }).click();
+  await expect(page.getByRole("heading", { name: /Cases log/ })).toBeVisible();
+  await page.getByRole("button", { name: /Open API Training Investigation, case CASE-001/ }).click();
+  await expect(page).toHaveURL(/\/cases\/CASE-001\/overview$/);
+
+  const caseNavigation = page.getByRole("navigation", { name: "Case workspace sections" });
+  await caseNavigation.getByRole("button", { name: "Evidence" }).click();
+  await expect(page).toHaveURL(/\/cases\/CASE-001\/evidence$/);
+  await page.getByRole("button", { name: "Upload evidence" }).click();
+  await page.locator("#evidence-api-file").setInputFiles({
+    name: "synthetic-test-evidence.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("SYNTHETIC TEST"),
+  });
+  await page.getByRole("button", { name: "Upload to Flask" }).click();
+
+  await expect(page.getByText(/Evidence EVD-001 was accepted by the Flask API/)).toBeVisible();
+  await expect(page.getByText("synthetic-test-evidence.txt")).toBeVisible();
+  await page.getByRole("button", { name: "Verify integrity" }).click();
+  await expect(page.getByText(/LAST CHECK: VERIFIED/)).toBeVisible();
+  expect(verifyCalls).toBe(1);
+  expect(authorizationHeaders.length).toBeGreaterThan(0);
+  expect(authorizationHeaders.every((value) => value === "Bearer " + TEST_TOKEN)).toBe(true);
+
+  await page.getByRole("button", { name: "Open investigator profile", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /e2e-investigator/ })).toBeVisible();
+  await page.getByRole("button", { name: "Sign out of TRACE-DF" }).click();
+  await expect(page.getByRole("heading", { name: "Welcome back." })).toBeVisible();
+});
+
+test("keeps the investigator on the login page when the Flask API rejects a test token", async ({ page }) => {
+  await installApiMock(page, async (path, method) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if ((path === "/api/cases" || path === "/api/evidence") && method === "GET") {
+      return { status: 401, body: { error: "invalid token" } };
+    }
+    return { status: 404, body: { error: "not found" } };
+  });
+
+  await page.goto("/");
+  await enterConnectedMode(page);
+
+  await expect(page.getByRole("alert")).toContainText("invalid token");
+  await expect(page.getByRole("heading", { name: "Welcome back." })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Validate token and enter/ })).toBeVisible();
+});
+
+test("runs a supported processing profile and inspects its source-linked artifacts", async ({ page }) => {
+  let hasRun = false;
+  let processingCalls = 0;
+  let artifactCalls = 0;
+  const run = {
+    run_id: "RUN-001",
+    evidence_id: "EVD-001",
+    profile: "indicators",
+    tool_version: "trace-df-test-parser/1.0",
+    config_hash: "b".repeat(64),
+    status: "completed",
+    started_at: "2026-12-16T08:00:00Z",
+    finished_at: "2026-12-16T08:00:01Z",
+    started_by: "e2e-investigator",
+    config: { profile: "indicators", assume_timezone: "UTC" },
+    limitations: [],
+    artifact_count: 1,
+  };
+  const artifact = {
+    id: 1,
+    run_id: "RUN-001",
+    evidence_id: "EVD-001",
+    type: "indicator",
+    value: "198.51.100.25",
+    line_no: 1,
+    ts: null,
+    data: { indicator_type: "ipv4", source_line: 1 },
+  };
+  const authorizationHeaders = await installApiMock(page, async (path, method, route) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
+    if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
+    if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
+    if (path === "/api/processing" && method === "GET") return { body: hasRun ? [run] : [] };
+    if (path === "/api/processing" && method === "POST") {
+      processingCalls += 1;
+      const body = route.request().postDataJSON() as { evidence_id?: string; profile?: string };
+      expect(body).toEqual({ evidence_id: "EVD-001", profile: "indicators" });
+      hasRun = true;
+      return { status: 201, body: run };
+    }
+    if (path === "/api/artifacts" && method === "GET") {
+      artifactCalls += 1;
+      return { body: hasRun ? [artifact] : [] };
+    }
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
+
+  await page.goto("/");
+  await enterConnectedMode(page);
+  await page.getByRole("button", { name: "Cases log" }).click();
+  await page.getByRole("button", { name: /Open API Training Investigation, case CASE-001/ }).click();
+  await page.getByRole("navigation", { name: "Case workspace sections" })
+    .getByRole("button", { name: "Forensic analysis" }).click();
+
+  await expect(page.getByLabel("Evidence to process")).toHaveValue("EVD-001");
+  await page.getByLabel("Processing profile").selectOption("indicators");
+  await page.getByRole("button", { name: "Run forensic processing" }).click();
+
+  await expect(page.getByText("RUN-001", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("completed", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("198.51.100.25")).toBeVisible();
+  await expect(page.getByText("indicator", { exact: true })).toBeVisible();
+  expect(processingCalls).toBe(1);
+  expect(artifactCalls).toBeGreaterThan(0);
+  expect(authorizationHeaders.length).toBeGreaterThan(0);
+  expect(authorizationHeaders.every((value) => value === "Bearer " + TEST_TOKEN)).toBe(true);
+});
+
+
+test("creates a server case and advances its persisted lifecycle from the case register", async ({ page }) => {
+  let cases = [{ ...TEST_CASE }];
+  let createCalls = 0;
+  let statusCalls = 0;
+  const authorizationHeaders = await installApiMock(page, async (path, method, route) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: cases };
+    if (path === "/api/evidence" && method === "GET") return { body: [] };
+    if (path === "/api/cases" && method === "POST") {
+      createCalls += 1;
+      const body = route.request().postDataJSON() as { title: string; description: string };
+      expect(body.title).toBe("Operation Vertical Slice");
+      const created = {
+        case_id: "CASE-002", title: body.title, description: body.description,
+        created_by: "e2e-investigator", created_at: "2026-12-16T09:00:00Z",
+        updated_at: "2026-12-16T09:00:00Z", status: "open", evidence_count: 0,
+      };
+      cases = [...cases, created];
+      return { status: 201, body: created };
+    }
+    if (path === "/api/cases/CASE-002/status" && method === "PATCH") {
+      statusCalls += 1;
+      expect(route.request().postDataJSON()).toEqual({ status: "in_progress" });
+      cases = cases.map((item) => item.case_id === "CASE-002" ? { ...item, status: "in_progress" } : item);
+      return { body: cases.find((item) => item.case_id === "CASE-002") };
+    }
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
+
+  await page.goto("/");
+  await enterConnectedMode(page);
+  await page.getByRole("button", { name: "Cases log" }).click();
+  await page.getByRole("button", { name: "New case" }).click();
+  await page.getByLabel("Case title").fill("Operation Vertical Slice");
+  await page.getByLabel("Investigation category").selectOption({ label: "Endpoint investigation" });
+  await page.getByRole("button", { name: "Create on server" }).click();
+  await expect(page).toHaveURL(/\/cases\/CASE-002\/overview$/);
+  await expect(page.getByRole("heading", { name: "Operation Vertical Slice." })).toBeVisible();
+
+  await page.getByRole("button", { name: "Cases log" }).click();
+  await expect(page.getByRole("button", { name: /Open Operation Vertical Slice, case CASE-002/ })).toBeVisible();
+  await page.getByRole("button", { name: "Move Operation Vertical Slice to In progress" }).click();
+  await expect(page.locator(".cases-directory-row").filter({ hasText: "Operation Vertical Slice" }).getByText("Processing", { exact: true })).toBeVisible();
+  expect(createCalls).toBe(1);
+  expect(statusCalls).toBe(1);
+  expect(authorizationHeaders.length).toBeGreaterThan(0);
+  expect(authorizationHeaders.every((value) => value === "Bearer " + TEST_TOKEN)).toBe(true);
+});
+
+
+test("creates, submits and reviews an evidence-linked finding before generating and exporting its report", async ({ page }) => {
+  let finding: Record<string, unknown> | null = null;
+  let report: Record<string, unknown> | null = null;
+  const auth = await installApiMock(page, async (path, method, route) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
+    if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
+    if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
+    if (path === "/api/cases/CASE-001/findings" && method === "GET") {
+      return { body: { case_id: "CASE-001", items: finding ? [finding] : [] } };
+    }
+    if (path === "/api/cases/CASE-001/findings" && method === "POST") {
+      const body = route.request().postDataJSON() as { title: string; statement: string; sources: Array<{ evidence_id: string; rationale: string }> };
+      expect(body.sources[0].evidence_id).toBe("EVD-001");
+      finding = {
+        finding_id: "FND-0001", case_id: "CASE-001", title: body.title, statement: body.statement,
+        status: "draft", confidence: "moderate", sources: body.sources, reviews: [],
+      };
+      return { status: 201, body: finding };
+    }
+    if (path === "/api/findings/FND-0001/submit" && method === "POST") {
+      finding = { ...finding!, status: "submitted" };
+      return { body: finding };
+    }
+    if (path === "/api/findings/FND-0001/review" && method === "POST") {
+      const body = route.request().postDataJSON() as { decision: string; note: string };
+      expect(body.decision).toBe("accepted");
+      finding = { ...finding!, status: "accepted", reviews: [{ decision: "accepted", reviewer: "e2e-reviewer", note: body.note }] };
+      return { body: finding };
+    }
+    if (path === "/api/cases/CASE-001/reports" && method === "GET") {
+      return { body: { case_id: "CASE-001", items: report ? [report] : [] } };
+    }
+    if (path === "/api/cases/CASE-001/reports" && method === "POST") {
+      report = {
+        report_id: "RPT-0001", case_id: "CASE-001", title: "Synthetic investigation report",
+        status: "generated", version: 1, created_by: "e2e-investigator",
+        created_at: "2026-12-16T10:00:00Z",
+        content: { case: TEST_CASE, evidence_register: [TEST_EVIDENCE], reviewed_findings: [finding] },
+      };
+      return { status: 201, body: report };
+    }
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
+
+  await page.goto("/");
+  await enterConnectedMode(page);
+  await page.getByRole("button", { name: "Findings", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Findings review." })).toBeVisible();
+  await page.getByLabel("Title", { exact: true }).fill("Suspicious network indicator");
+  await page.getByLabel("Statement", { exact: true }).fill("A synthetic IP indicator appears in the acquired log.");
+  await page.getByLabel("Source rationale").fill("Line 1 of the synthetic acquired log contains the indicator.");
+  await page.getByRole("button", { name: "Save finding draft" }).click();
+  await expect(page.getByText("FND-0001 · DRAFT")).toBeVisible();
+  await page.getByRole("button", { name: "Submit for review" }).click();
+  await expect(page.getByText("FND-0001 · SUBMITTED")).toBeVisible();
+  await page.getByRole("button", { name: "Accept" }).click();
+  await expect(page.getByText("FND-0001 · ACCEPTED")).toBeVisible();
+
+  await page.getByRole("button", { name: "Reports", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Reports and documentation." })).toBeVisible();
+  await page.getByLabel("Report title").fill("Synthetic investigation report");
+  await page.getByRole("button", { name: "Generate report snapshot" }).click();
+  await expect(page.getByText("RPT-0001 · version 1 · generated")).toBeVisible();
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export JSON" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("RPT-0001.json");
+  expect(auth.length).toBeGreaterThan(0);
+  expect(auth.every((value) => value === "Bearer " + TEST_TOKEN)).toBe(true);
+});

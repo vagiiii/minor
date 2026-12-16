@@ -1,0 +1,124 @@
+"""Curated historical-case references and explicit links to active investigations.
+
+This module stores sourced reference material only. It does not assert that a historical
+case is evidence in a live investigation, and it does not claim semantic RAG retrieval.
+"""
+import json
+
+from flask import Blueprint, g, jsonify, request
+
+from .auth import WRITE, require_role
+from .cases import get_case
+from .db import get_db
+from .util import err, now_iso
+
+bp = Blueprint("historical_cases", __name__, url_prefix="/api")
+
+
+def _case_dict(row):
+    item = dict(row)
+    item["source_refs"] = json.loads(item.pop("source_refs_json"))
+    return item
+
+
+@bp.get("/historical-cases")
+@require_role()
+def list_historical_cases():
+    db = get_db()
+    query = (request.args.get("q") or "").strip().casefold()
+    region = (request.args.get("region") or "").strip().casefold()
+    rows = db.execute("SELECT * FROM historical_cases ORDER BY case_year DESC, id")
+    results = []
+    for row in rows:
+        item = _case_dict(row)
+        searchable = " ".join((item["title"], item["summary"], item["narrative"], item["category"])).casefold()
+        if query and query not in searchable:
+            continue
+        if region and region not in item["jurisdiction"].casefold():
+            continue
+        results.append(item)
+    return jsonify({"count": len(results), "items": results})
+
+
+@bp.get("/historical-cases/<int:reference_id>")
+@require_role()
+def read_historical_case(reference_id):
+    row = get_db().execute("SELECT * FROM historical_cases WHERE id=?", (reference_id,)).fetchone()
+    return jsonify(_case_dict(row)) if row else err("historical case not found", 404)
+
+
+@bp.post("/historical-cases")
+@require_role("admin")
+def create_historical_case():
+    body = request.get_json(silent=True) or {}
+    required = ("title", "jurisdiction", "category", "procedural_status", "summary", "narrative")
+    if any(not isinstance(body.get(key), str) or not body[key].strip() for key in required):
+        return err("title, jurisdiction, category, procedural_status, summary and narrative are required")
+    sources = body.get("source_refs")
+    if not isinstance(sources, list) or not sources or any(
+        not isinstance(s, dict) or not isinstance(s.get("label"), str)
+        or not isinstance(s.get("url"), str) or not s["url"].startswith("https://")
+        for s in sources
+    ):
+        return err("source_refs must contain at least one labelled HTTPS source")
+    year = body.get("case_year")
+    if year is not None and (not isinstance(year, int) or year < 1800 or year > 2200):
+        return err("case_year must be a valid year")
+    now = now_iso()
+    db = get_db()
+    cur = db.execute(
+        """INSERT INTO historical_cases
+        (title, jurisdiction, case_year, category, procedural_status, summary, narrative,
+         source_refs_json, created_at, created_by)
+        VALUES(?,?,?,?,?,?,?,?,?,?)""",
+        (body["title"].strip(), body["jurisdiction"].strip(), year, body["category"].strip(),
+         body["procedural_status"].strip(), body["summary"].strip(), body["narrative"].strip(),
+         json.dumps(sources, sort_keys=True), now, g.user),
+    )
+    db.commit()
+    row = db.execute("SELECT * FROM historical_cases WHERE id=?", (cur.lastrowid,)).fetchone()
+    return jsonify(_case_dict(row)), 201
+
+
+@bp.post("/cases/<case_id>/historical-links")
+@require_role(*WRITE)
+def link_historical_case(case_id):
+    db = get_db()
+    if not get_case(db, case_id):
+        return err("case not found", 404)
+    body = request.get_json(silent=True) or {}
+    reference_id = body.get("historical_case_id")
+    rationale = body.get("rationale")
+    relevance = body.get("relevance", "contextual")
+    if not isinstance(reference_id, int) or not isinstance(rationale, str) or not rationale.strip():
+        return err("historical_case_id and a non-empty investigator rationale are required")
+    if relevance not in ("contextual", "similar_pattern", "legal_precedent", "technical_method"):
+        return err("unsupported relevance value")
+    if not db.execute("SELECT 1 FROM historical_cases WHERE id=?", (reference_id,)).fetchone():
+        return err("historical case not found", 404)
+    now = now_iso()
+    db.execute(
+        """INSERT INTO case_historical_links
+        (case_id, historical_case_id, relevance, rationale, linked_by, linked_at, review_status)
+        VALUES(?,?,?,?,?,?,?) ON CONFLICT(case_id, historical_case_id) DO UPDATE SET
+        relevance=excluded.relevance, rationale=excluded.rationale, linked_by=excluded.linked_by,
+        linked_at=excluded.linked_at, review_status='pending'""",
+        (case_id, reference_id, relevance, rationale.strip(), g.user, now, "pending"),
+    )
+    db.commit()
+    return jsonify({"case_id": case_id, "historical_case_id": reference_id,
+                    "relevance": relevance, "rationale": rationale.strip(),
+                    "linked_by": g.user, "linked_at": now, "review_status": "pending"}), 201
+
+
+@bp.get("/cases/<case_id>/historical-links")
+@require_role()
+def list_case_historical_links(case_id):
+    db = get_db()
+    if not get_case(db, case_id):
+        return err("case not found", 404)
+    rows = db.execute(
+        """SELECT h.*, l.relevance, l.rationale, l.linked_by, l.linked_at, l.review_status
+        FROM case_historical_links l JOIN historical_cases h ON h.id=l.historical_case_id
+        WHERE l.case_id=? ORDER BY l.linked_at DESC""", (case_id,))
+    return jsonify({"case_id": case_id, "items": [_case_dict(row) for row in rows]})

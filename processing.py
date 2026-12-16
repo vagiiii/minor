@@ -86,10 +86,15 @@ def run_processing():
 @require_role()
 def list_runs():
     db, evidence_id = get_db(), request.args.get("evidence_id")
-    sql, args = "SELECT * FROM processing_runs", ()
     if evidence_id:
-        sql, args = sql + " WHERE evidence_id=?", (evidence_id,)
-    return jsonify([run_dict(r) for r in db.execute(sql + " ORDER BY id", args)])
+        rows = db.execute("SELECT * FROM processing_runs WHERE evidence_id=? ORDER BY id", (evidence_id,))
+    elif g.role == "admin":
+        rows = db.execute("SELECT * FROM processing_runs ORDER BY id")
+    else:
+        rows = db.execute(
+            "SELECT r.* FROM processing_runs r JOIN evidence e ON e.evidence_id=r.evidence_id "
+            "JOIN case_members m ON m.case_id=e.case_id WHERE m.username=? ORDER BY r.id", (g.user,))
+    return jsonify([run_dict(r) for r in rows])
 
 
 @bp.get("/<run_id>")

@@ -1,0 +1,530 @@
+from __future__ import annotations
+
+import importlib
+import io
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+# The current backend is a Python package at the repository root. Add its
+# parent to sys.path so the package imports using the cloned folder name.
+if str(REPO_ROOT.parent) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT.parent))
+backend_package = importlib.import_module(REPO_ROOT.name)
+create_app = backend_package.create_app
+
+
+@pytest.fixture()
+def app(tmp_path: Path):
+    data_dir = tmp_path / "runtime-data"
+    app = create_app({
+        "TESTING": True,
+        "DATA_DIR": str(data_dir),
+        "DB_PATH": str(data_dir / "test.sqlite3"),
+        "QUARANTINE_DIR": str(data_dir / "quarantine"),
+    })
+    return app
+
+
+@pytest.fixture()
+def client(app):
+    return app.test_client()
+
+
+@pytest.fixture()
+def admin_token(app) -> str:
+    result = app.test_cli_runner().invoke(args=["create-user", "test-admin", "admin"])
+    assert result.exit_code == 0, result.output
+    token = result.output.strip()
+    assert token
+    return token
+
+
+@pytest.fixture()
+def reviewer_token(app) -> str:
+    result = app.test_cli_runner().invoke(args=["create-user", "test-reviewer", "reviewer"])
+    assert result.exit_code == 0, result.output
+    token = result.output.strip()
+    assert token
+    return token
+
+
+def headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def create_case(client: Any, token: str, title: str = "Synthetic test case") -> str:
+    response = client.post(
+        "/api/cases",
+        json={"title": title, "description": "Generated test fixture; not a real case."},
+        headers=headers(token),
+    )
+    assert response.status_code == 201, response.get_json()
+    return response.get_json()["case_id"]
+
+
+def upload_text(client: Any, token: str, case_id: str, content: bytes):
+    return client.post(
+        "/api/evidence/upload",
+        data={
+            "case_id": case_id,
+            "file": (io.BytesIO(content), "synthetic-events.log"),
+        },
+        headers=headers(token),
+        content_type="multipart/form-data",
+    )
+
+
+def test_health_is_public_and_case_routes_require_auth(client):
+    assert client.get("/api/health").status_code == 200
+    assert client.get("/api/cases").status_code == 401
+
+
+def test_case_lifecycle_and_role_restrictions(client, admin_token, reviewer_token):
+    case_id = create_case(client, admin_token)
+    assigned_reviewer = client.post(
+        f"/api/cases/{case_id}/members",
+        json={"username": "test-reviewer"},
+        headers=headers(admin_token),
+    )
+    assert assigned_reviewer.status_code == 201
+
+    assert client.get(f"/api/cases/{case_id}", headers=headers(reviewer_token)).status_code == 200
+
+    forbidden = client.post(
+        "/api/cases",
+        json={"title": "Reviewer cannot create"},
+        headers=headers(reviewer_token),
+    )
+    assert forbidden.status_code == 403
+
+    first_transition = client.patch(
+        f"/api/cases/{case_id}/status",
+        json={"status": "in_progress"},
+        headers=headers(admin_token),
+    )
+    assert first_transition.status_code == 200
+    assert first_transition.get_json()["status"] == "in_progress"
+
+    invalid_transition = client.patch(
+        f"/api/cases/{case_id}/status",
+        json={"status": "closed"},
+        headers=headers(admin_token),
+    )
+    assert invalid_transition.status_code == 400
+
+
+def test_case_metadata_update_is_validated_persisted_and_audited(client, admin_token, reviewer_token):
+    case_id = create_case(client, admin_token, "Original synthetic case")
+
+    updated = client.patch(
+        f"/api/cases/{case_id}",
+        json={"title": "Revised synthetic case", "description": "Updated test description"},
+        headers=headers(admin_token),
+    )
+    assert updated.status_code == 200
+    payload = updated.get_json()
+    assert payload["title"] == "Revised synthetic case"
+    assert payload["description"] == "Updated test description"
+    assert payload["status"] == "open"
+
+    read_back = client.get(f"/api/cases/{case_id}", headers=headers(admin_token))
+    assert read_back.status_code == 200
+    assert read_back.get_json()["title"] == "Revised synthetic case"
+
+    activity = client.get(f"/api/cases/{case_id}/activity", headers=headers(admin_token))
+    assert activity.status_code == 200
+    assert any(event["action"] == "case_metadata_updated" for event in activity.get_json())
+
+    forbidden = client.patch(
+        f"/api/cases/{case_id}",
+        json={"title": "Reviewer cannot edit"},
+        headers=headers(reviewer_token),
+    )
+    assert forbidden.status_code == 403
+
+    invalid = client.patch(
+        f"/api/cases/{case_id}",
+        json={"status": "closed"},
+        headers=headers(admin_token),
+    )
+    assert invalid.status_code == 400
+
+    empty_title = client.patch(
+        f"/api/cases/{case_id}",
+        json={"title": "   "},
+        headers=headers(admin_token),
+    )
+    assert empty_title.status_code == 400
+
+    closed = client.patch(
+        f"/api/cases/{case_id}/status",
+        json={"status": "in_progress"},
+        headers=headers(admin_token),
+    )
+    assert closed.status_code == 200
+    under_review = client.patch(
+        f"/api/cases/{case_id}/status",
+        json={"status": "under_review"},
+        headers=headers(admin_token),
+    )
+    assert under_review.status_code == 200
+    closed = client.patch(
+        f"/api/cases/{case_id}/status",
+        json={"status": "closed"},
+        headers=headers(admin_token),
+    )
+    assert closed.status_code == 200
+    immutable = client.patch(
+        f"/api/cases/{case_id}",
+        json={"description": "Must remain read-only"},
+        headers=headers(admin_token),
+    )
+    assert immutable.status_code == 409
+
+
+def test_upload_hash_verification_and_custody_chain(client, admin_token):
+    case_id = create_case(client, admin_token)
+    content = b"2025-01-02T03:04:05Z 198.51.100.25 analyst@example.test https://example.test/path\n"
+
+    uploaded = upload_text(client, admin_token, case_id, content)
+    assert uploaded.status_code == 201, uploaded.get_json()
+    evidence = uploaded.get_json()
+    assert len(evidence["sha256"]) == 64
+    assert evidence["status"] == "quarantined"
+
+    verification = client.post(
+        f"/api/evidence/{evidence['evidence_id']}/verify",
+        headers=headers(admin_token),
+    )
+    assert verification.status_code == 200
+    assert verification.get_json()["status"] == "verified"
+    assert verification.get_json()["match"] is True
+
+    custody = client.get(
+        f"/api/evidence/{evidence['evidence_id']}/custody",
+        headers=headers(admin_token),
+    )
+    assert custody.status_code == 200
+    assert [event["action"] for event in custody.get_json()][:2] == ["acquired", "quarantined"]
+
+    chain = client.get("/api/custody/verify", headers=headers(admin_token))
+    assert chain.status_code == 200
+    assert chain.get_json()["valid"] is True
+
+
+def test_processing_outputs_artifacts_timeline_correlation_and_graph(client, admin_token):
+    case_id = create_case(client, admin_token)
+    sample = b"2025-01-02T03:04:05Z 198.51.100.25 analyst@example.test https://example.test/path\n"
+
+    first = upload_text(client, admin_token, case_id, sample)
+    second = upload_text(client, admin_token, case_id, sample.replace(b"03:04:05", b"03:05:05"))
+    assert first.status_code == 201
+    assert second.status_code == 201
+
+    run_ids = []
+    for evidence in (first.get_json(), second.get_json()):
+        run = client.post(
+            "/api/processing",
+            json={"evidence_id": evidence["evidence_id"], "profile": "full",
+                  "options": {"assume_timezone": "UTC", "syslog_year": 2025}},
+            headers=headers(admin_token),
+        )
+        assert run.status_code == 201, run.get_json()
+        run_ids.append(run.get_json()["run_id"])
+
+    artifacts = client.get(
+        f"/api/artifacts?run_id={run_ids[0]}",
+        headers=headers(admin_token),
+    )
+    assert artifacts.status_code == 200
+    assert any(row["type"] == "indicator" for row in artifacts.get_json())
+    assert any(row["type"] == "log_event" for row in artifacts.get_json())
+
+    timeline = client.get(f"/api/timeline?case_id={case_id}", headers=headers(admin_token))
+    assert timeline.status_code == 200
+    assert timeline.get_json()["count"] == 2
+    assert timeline.get_json()["timezone"] == "UTC"
+
+    correlation = client.get(f"/api/correlation?case_id={case_id}", headers=headers(admin_token))
+    assert correlation.status_code == 200
+    assert any(
+        item["details"]["indicator_type"] == "ipv4"
+        for item in correlation.get_json()["findings"]
+    )
+
+    graph = client.get(f"/api/graph?case_id={case_id}", headers=headers(admin_token))
+    assert graph.status_code == 200
+    assert graph.get_json()["nodes"]
+    assert graph.get_json()["edges"]
+
+
+def test_integrity_mismatch_refuses_processing(client, admin_token, app):
+    case_id = create_case(client, admin_token)
+    uploaded = upload_text(
+        client, admin_token, case_id,
+        b"2025-01-02T03:04:05Z synthetic original content\n",
+    )
+    assert uploaded.status_code == 201
+    evidence_id = uploaded.get_json()["evidence_id"]
+
+    stored_file = Path(app.config["QUARANTINE_DIR"]) / evidence_id
+    stored_file.chmod(0o600)
+    stored_file.write_bytes(b"changed after acquisition")
+
+    response = client.post(
+        "/api/processing",
+        json={"evidence_id": evidence_id, "profile": "identify"},
+        headers=headers(admin_token),
+    )
+    assert response.status_code == 409
+    assert response.get_json()["integrity"]["status"] == "tampered"
+
+
+def test_binary_capture_is_identified_but_not_parsed(client, admin_token):
+    case_id = create_case(client, admin_token)
+    uploaded = client.post(
+        "/api/evidence/upload",
+        data={"case_id": case_id, "file": (io.BytesIO(b"\xd4\xc3\xb2\xa1" + b"\x00" * 64), "capture.pcap")},
+        headers=headers(admin_token),
+        content_type="multipart/form-data",
+    )
+    assert uploaded.status_code == 201
+
+    run = client.post(
+        "/api/processing",
+        json={"evidence_id": uploaded.get_json()["evidence_id"], "profile": "full"},
+        headers=headers(admin_token),
+    )
+    assert run.status_code == 201
+    result = run.get_json()
+    assert result["status"] == "unsupported_content"
+    assert any("adapter" in limitation.lower() for limitation in result["limitations"])
+
+
+
+def test_historical_case_catalog_requires_sources_and_auth(client, admin_token, reviewer_token):
+    assert client.get("/api/historical-cases").status_code == 401
+
+    invalid = client.post(
+        "/api/historical-cases",
+        json={
+            "title": "Synthetic historical reference",
+            "jurisdiction": "India",
+            "category": "cybercrime",
+            "procedural_status": "reported",
+            "summary": "Synthetic test only",
+            "narrative": "Synthetic test narrative",
+            "source_refs": [{"label": "Missing URL"}],
+        },
+        headers=headers(admin_token),
+    )
+    assert invalid.status_code == 400
+
+    payload = {
+        "title": "Synthetic Indian cybercrime reference",
+        "jurisdiction": "India",
+        "case_year": 2020,
+        "category": "cybercrime",
+        "procedural_status": "reported; synthetic test fixture",
+        "summary": "Synthetic reference mentioning phishing and email indicators.",
+        "narrative": "This is generated test data and does not describe a real case.",
+        "source_refs": [{"label": "Synthetic test source", "url": "https://example.test/reference"}],
+    }
+    created = client.post("/api/historical-cases", json=payload, headers=headers(admin_token))
+    assert created.status_code == 201, created.get_json()
+    reference_id = created.get_json()["id"]
+
+    listed = client.get("/api/historical-cases?q=phishing", headers=headers(reviewer_token))
+    assert listed.status_code == 200
+    assert any(item["id"] == reference_id for item in listed.get_json()["items"])
+
+
+def test_historical_candidates_are_case_scoped_and_never_auto_linked(client, admin_token):
+    case_id = create_case(client, admin_token, "Phishing email investigation")
+    reference = client.post(
+        "/api/historical-cases",
+        json={
+            "title": "Synthetic phishing reference",
+            "jurisdiction": "India",
+            "case_year": 2021,
+            "category": "phishing",
+            "procedural_status": "reported; synthetic fixture",
+            "summary": "phishing email credential theft",
+            "narrative": "synthetic reference for isolated tests",
+            "source_refs": [{"label": "Synthetic", "url": "https://example.test/synthetic"}],
+        },
+        headers=headers(admin_token),
+    )
+    assert reference.status_code == 201
+    reference_id = reference.get_json()["id"]
+
+    candidates = client.get(
+        f"/api/cases/{case_id}/historical-candidates",
+        headers=headers(admin_token),
+    )
+    assert candidates.status_code == 200
+    assert candidates.get_json()["retrieval_method"] == "lexical_overlap"
+    assert any(item["id"] == reference_id for item in candidates.get_json()["items"])
+    assert candidates.get_json()["items"][0]["relationship_status"] == "candidate_only"
+
+    links = client.get(f"/api/cases/{case_id}/historical-links", headers=headers(admin_token))
+    assert links.status_code == 200
+    assert links.get_json()["items"] == []
+
+
+def test_historical_graph_requires_explicit_investigator_link(client, admin_token, reviewer_token):
+    case_id = create_case(client, admin_token, "Synthetic incident involving credential phishing")
+    reference = client.post(
+        "/api/historical-cases",
+        json={
+            "title": "Synthetic legal precedent reference",
+            "jurisdiction": "India",
+            "case_year": 2019,
+            "category": "cybercrime",
+            "procedural_status": "reported; synthetic fixture",
+            "summary": "Synthetic phishing case reference",
+            "narrative": "Not a real case and not evidence.",
+            "source_refs": [{"label": "Synthetic", "url": "https://example.test/precedent"}],
+        },
+        headers=headers(admin_token),
+    )
+    reference_id = reference.get_json()["id"]
+
+    denied = client.post(
+        f"/api/cases/{case_id}/historical-links",
+        json={"historical_case_id": reference_id, "rationale": "Test link"},
+        headers=headers(reviewer_token),
+    )
+    assert denied.status_code == 403
+
+    linked = client.post(
+        f"/api/cases/{case_id}/historical-links",
+        json={
+            "historical_case_id": reference_id,
+            "relevance": "similar_pattern",
+            "rationale": "Synthetic test rationale; requires investigator review.",
+        },
+        headers=headers(admin_token),
+    )
+    assert linked.status_code == 201
+    assert linked.get_json()["review_status"] == "pending"
+
+    graph = client.get(f"/api/cases/{case_id}/historical-graph", headers=headers(admin_token))
+    assert graph.status_code == 200
+    assert graph.get_json()["domains_separated"] is True
+    assert any(node["type"] == "historical_case" for node in graph.get_json()["nodes"])
+    assert graph.get_json()["edges"][0]["relation"] == "historical_context_reference"
+
+
+def create_user_token(app, username: str, role: str) -> str:
+    result = app.test_cli_runner().invoke(args=["create-user", username, role])
+    assert result.exit_code == 0, result.output
+    return result.output.strip()
+
+
+def test_case_membership_scopes_cases_evidence_processing_and_artifacts(client, app, admin_token):
+    case_id = create_case(client, admin_token, "Restricted synthetic investigation")
+    outsider = create_user_token(app, "outsider-investigator", "investigator")
+
+    assert client.get("/api/cases", headers=headers(outsider)).get_json() == []
+    assert client.get(f"/api/cases/{case_id}", headers=headers(outsider)).status_code == 404
+    assert client.get(f"/api/cases/{case_id}/activity", headers=headers(outsider)).status_code == 404
+    assert client.get(f"/api/cases/{case_id}/manifest", headers=headers(outsider)).status_code == 404
+
+    denied_upload = upload_text(client, outsider, case_id, b"synthetic unauthorized upload")
+    assert denied_upload.status_code == 404
+    assert client.get(f"/api/evidence?case_id={case_id}", headers=headers(outsider)).status_code == 404
+
+    upload = upload_text(client, admin_token, case_id, b"2025-01-02T03:04:05Z 198.51.100.8 synthetic\n")
+    assert upload.status_code == 201
+    evidence_id = upload.get_json()["evidence_id"]
+    assert client.get("/api/evidence", headers=headers(outsider)).get_json() == []
+    assert client.get(f"/api/evidence/{evidence_id}", headers=headers(outsider)).status_code == 404
+    assert client.post(f"/api/evidence/{evidence_id}/verify", headers=headers(outsider)).status_code == 404
+    assert client.get(f"/api/evidence/{evidence_id}/custody", headers=headers(outsider)).status_code == 404
+
+    run = client.post(
+        "/api/processing",
+        json={"evidence_id": evidence_id, "profile": "full"},
+        headers=headers(admin_token),
+    )
+    assert run.status_code == 201
+    run_id = run.get_json()["run_id"]
+    assert client.get("/api/processing", headers=headers(outsider)).get_json() == []
+    assert client.get(f"/api/processing/{run_id}", headers=headers(outsider)).status_code == 404
+    assert client.get(f"/api/artifacts?run_id={run_id}", headers=headers(outsider)).status_code == 404
+    assert client.get("/api/custody/verify", headers=headers(outsider)).status_code == 403
+
+    # Membership is explicit, attributable, and removable by an administrator.
+    assigned = client.post(
+        f"/api/cases/{case_id}/members",
+        json={"username": "outsider-investigator"},
+        headers=headers(admin_token),
+    )
+    assert assigned.status_code == 201
+    assert client.get(f"/api/cases/{case_id}", headers=headers(outsider)).status_code == 200
+    assert client.get(f"/api/evidence/{evidence_id}", headers=headers(outsider)).status_code == 200
+    assert client.get(f"/api/processing/{run_id}", headers=headers(outsider)).status_code == 200
+    assert client.get(f"/api/artifacts?run_id={run_id}", headers=headers(outsider)).status_code == 200
+
+    removed = client.delete(
+        f"/api/cases/{case_id}/members/outsider-investigator",
+        headers=headers(admin_token),
+    )
+    assert removed.status_code == 200
+    assert client.get(f"/api/cases/{case_id}", headers=headers(outsider)).status_code == 404
+
+
+def test_case_member_admin_routes_reject_non_admins(client, app, admin_token):
+    case_id = create_case(client, admin_token)
+    investigator = create_user_token(app, "regular-investigator", "investigator")
+    reviewer = create_user_token(app, "regular-reviewer", "reviewer")
+
+    assert client.post(
+        f"/api/cases/{case_id}/members",
+        json={"username": "regular-reviewer"},
+        headers=headers(investigator),
+    ).status_code == 403
+    assert client.post(
+        f"/api/cases/{case_id}/members",
+        json={"username": "regular-reviewer"},
+        headers=headers(reviewer),
+    ).status_code == 403
+    assert client.get(f"/api/cases/{case_id}/members", headers=headers(reviewer)).status_code == 404
+
+
+def test_verified_identity_endpoint_returns_database_identity_and_role(client, admin_token, reviewer_token):
+    admin = client.get("/api/me", headers=headers(admin_token))
+    reviewer = client.get("/api/me", headers=headers(reviewer_token))
+    assert admin.status_code == 200
+    assert admin.get_json() == {"username": "test-admin", "role": "admin"}
+    assert reviewer.status_code == 200
+    assert reviewer.get_json() == {"username": "test-reviewer", "role": "reviewer"}
+    assert client.get("/api/me").status_code == 401
+
+
+def test_tokens_expire_and_revoke(client, app, admin_token):
+    assert client.get("/api/me", headers=headers(admin_token)).status_code == 200
+    with app.app_context():
+        from minor.db import get_db
+        db = get_db()
+        db.execute(
+            "UPDATE users SET expires_at='2000-01-01T00:00:00.000Z' WHERE username='test-admin'"
+        )
+        db.commit()
+    expired = client.get("/api/me", headers=headers(admin_token))
+    assert expired.status_code == 401
+    assert expired.get_json()["error"] == "token expired"
+
+    fresh_token = create_user_token(app, "revocation-target", "investigator")
+    assert client.get("/api/me", headers=headers(fresh_token)).status_code == 200
+    result = client.application.test_cli_runner().invoke(args=["revoke-token", "revocation-target"])
+    assert result.exit_code == 0, result.output
+    revoked = client.get("/api/me", headers=headers(fresh_token))
+    assert revoked.status_code == 401
+    assert revoked.get_json()["error"] == "token revoked"
