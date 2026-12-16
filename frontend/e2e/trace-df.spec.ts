@@ -233,12 +233,13 @@ test("runs a supported processing profile and inspects its source-linked artifac
       processingCalls += 1;
       const body = route.request().postDataJSON() as { evidence_id?: string; profile?: string };
       expect(body).toEqual({ evidence_id: "EVD-001", profile: "indicators" });
+      hasRun = true;
       return { status: 202, body: {
         job_id: "JOB-E2E-001", evidence_id: "EVD-001", profile: "indicators",
         status: "queued", created_at: "2026-12-16T08:00:00Z",
       } };
     }
-    if (path === "/api/processing/jobs/JOB-E2E-001" && method === "GET") {
+    if (path.startsWith("/api/processing/jobs/") && method === "GET") {
       hasRun = true;
       return { body: {
         job_id: "JOB-E2E-001", evidence_id: "EVD-001", profile: "indicators",
