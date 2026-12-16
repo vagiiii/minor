@@ -8,7 +8,7 @@ import ipaddress
 import struct
 from datetime import datetime, timedelta, timezone
 
-TOOL_VERSION = "tracedf-engine/0.2.0"
+TOOL_VERSION = "tracedf-engine/0.3.0"
 MAX_PCAP_PACKETS = 100_000
 MAX_PCAP_PACKET_BYTES = 4 * 1024 * 1024
 MAX_LOG_EVENTS = 100_000
@@ -111,6 +111,63 @@ def fmt_ts(dt):
     return dt.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
+def _dns_name(message, offset):
+    """Decode one bounded DNS wire-format name; return (name, next_offset)."""
+    labels, cursor, next_offset, jumped, visited = [], offset, None, False, set()
+    for _ in range(128):
+        if cursor >= len(message):
+            raise ValueError("truncated DNS name")
+        length = message[cursor]
+        if length & 0xC0 == 0xC0:
+            if cursor + 1 >= len(message):
+                raise ValueError("truncated DNS compression pointer")
+            pointer = ((length & 0x3F) << 8) | message[cursor + 1]
+            if pointer >= len(message) or pointer in visited:
+                raise ValueError("invalid DNS compression pointer")
+            visited.add(pointer)
+            if not jumped:
+                next_offset = cursor + 2
+            cursor, jumped = pointer, True
+            continue
+        if length & 0xC0:
+            raise ValueError("unsupported DNS label encoding")
+        cursor += 1
+        if length == 0:
+            return ".".join(labels), (next_offset if jumped else cursor)
+        if length > 63 or cursor + length > len(message):
+            raise ValueError("invalid DNS label length")
+        label = message[cursor:cursor + length]
+        try:
+            labels.append(label.decode("ascii").lower())
+        except UnicodeDecodeError:
+            labels.append(label.decode("ascii", "replace").lower())
+        cursor += length
+        if not jumped:
+            next_offset = cursor
+    raise ValueError("DNS name exceeds decoding limit")
+
+
+def parse_dns_questions(payload):
+    """Extract bounded DNS question names; never decode answer payloads as evidence."""
+    if len(payload) < 12:
+        return []
+    _ident, flags, qdcount, _ancount, _nscount, _arcount = struct.unpack("!HHHHHH", payload[:12])
+    if flags & 0x8000 or qdcount == 0:
+        return []
+    if qdcount > 64:
+        raise ValueError("DNS question count exceeds 64")
+    offset, questions = 12, []
+    for _ in range(qdcount):
+        name, offset = _dns_name(payload, offset)
+        if offset + 4 > len(payload):
+            raise ValueError("truncated DNS question")
+        qtype, qclass = struct.unpack("!HH", payload[offset:offset + 4])
+        offset += 4
+        if name and len(name) <= 253:
+            questions.append({"name": name, "query_type": qtype, "query_class": qclass})
+    return questions
+
+
 def parse_classic_pcap(path, max_bytes):
     """Parse bounded classic-PCAP Ethernet/IPv4 headers into source-offset artefacts."""
     arts, limits, total_bytes, packet_no = [], [], 0, 0
@@ -147,20 +204,39 @@ def parse_classic_pcap(path, max_bytes):
             packet_no += 1
             if len(packet) < 14: continue
             ethertype = struct.unpack("!H", packet[12:14])[0]
-            ip = packet[14:]
+            network_offset, vlan_tags = 14, []
+            while ethertype in (0x8100, 0x88A8, 0x9100):
+                if len(packet) < network_offset + 4:
+                    limits.append("Truncated Ethernet VLAN tag.")
+                    ethertype = 0
+                    break
+                tci, ethertype = struct.unpack("!HH", packet[network_offset:network_offset + 4])
+                vlan_tags.append({"vlan_id": tci & 0x0FFF, "priority": (tci >> 13) & 0x7,
+                                  "drop_eligible": bool(tci & 0x1000)})
+                network_offset += 4
+            ip = packet[network_offset:]
             if ethertype == 0x0800:
                 if len(ip) < 20 or ip[0] >> 4 != 4: continue
                 header_len = (ip[0] & 15) * 4
                 if header_len < 20 or len(ip) < header_len: continue
                 total_len = struct.unpack("!H", ip[2:4])[0]
-                if total_len < header_len: continue
+                if total_len < header_len or len(ip) < total_len: continue
+                fragment = struct.unpack("!H", ip[6:8])[0]
+                if fragment & 0x3FFF:
+                    limits.append("IPv4 fragments are identified by header presence but not reassembled or decoded.")
+                    continue
+                ip = ip[:total_len]
                 src = str(ipaddress.IPv4Address(ip[12:16]))
                 dst = str(ipaddress.IPv4Address(ip[16:20]))
                 proto, transport_offset, network_protocol, indicator_type = ip[9], header_len, "IPv4", "ipv4"
             elif ethertype == 0x86DD:
                 if len(ip) < 40 or ip[0] >> 4 != 6: continue
                 payload_len = struct.unpack("!H", ip[4:6])[0]
+                if payload_len == 0:
+                    limits.append("IPv6 jumbograms are not supported.")
+                    continue
                 if len(ip) < 40 + payload_len: continue
+                ip = ip[:40 + payload_len]
                 src = str(ipaddress.IPv6Address(ip[8:24]))
                 dst = str(ipaddress.IPv6Address(ip[24:40]))
                 proto, transport_offset, network_protocol, indicator_type = ip[6], 40, "IPv6", "ipv6"
@@ -172,17 +248,43 @@ def parse_classic_pcap(path, max_bytes):
             ts = datetime.fromtimestamp(sec + fraction / fractional_scale, timezone.utc)
             base = {"packet_number": packet_no, "captured_length": captured, "original_length": original,
                     "link_type": "ethernet", "network_protocol": network_protocol,
+                    "vlan_tags": vlan_tags,
                     "transport_protocol": {6: "TCP", 17: "UDP"}.get(proto, str(proto))}
             arts.append(("network_packet", f"{src} -> {dst}", packet_no, fmt_ts(ts), base))
             arts.append(("indicator", src, packet_no, fmt_ts(ts), {"indicator_type": indicator_type, "packet_number": packet_no, "direction": "source"}))
             arts.append(("indicator", dst, packet_no, fmt_ts(ts), {"indicator_type": indicator_type, "packet_number": packet_no, "direction": "destination"}))
             transport = ip[transport_offset:]
-            if proto in (6, 17) and len(transport) >= 4:
-                sport, dport = struct.unpack("!HH", transport[:4])
+            if proto == 17 and len(transport) >= 8:
+                sport, dport, udp_length, _checksum = struct.unpack("!HHHH", transport[:8])
+                if udp_length < 8 or udp_length > len(transport):
+                    limits.append("Malformed or truncated UDP datagram was not decoded.")
+                    continue
                 arts.append(("network_endpoint", f"{src}:{sport} -> {dst}:{dport}", packet_no, fmt_ts(ts),
                              {**base, "source_port": sport, "destination_port": dport}))
+                if sport == 53 or dport == 53:
+                    try:
+                        for question in parse_dns_questions(transport[8:udp_length]):
+                            arts.append(("dns_query", question["name"], packet_no, fmt_ts(ts),
+                                         {**base, **question, "source_port": sport,
+                                          "destination_port": dport, "dns_transaction_id":
+                                          struct.unpack("!H", transport[8:10])[0]}))
+                            arts.append(("indicator", question["name"], packet_no, fmt_ts(ts),
+                                         {"indicator_type": "domain", "packet_number": packet_no,
+                                          "source_port": sport, "destination_port": dport}))
+                    except (ValueError, struct.error):
+                        limits.append("A malformed or unsupported DNS question was skipped.")
+            elif proto == 6 and len(transport) >= 20:
+                sport, dport = struct.unpack("!HH", transport[:4])
+                tcp_header_len = (transport[12] >> 4) * 4
+                if tcp_header_len < 20 or tcp_header_len > len(transport):
+                    limits.append("Malformed or truncated TCP header was not decoded.")
+                    continue
+                arts.append(("network_endpoint", f"{src}:{sport} -> {dst}:{dport}", packet_no, fmt_ts(ts),
+                             {**base, "source_port": sport, "destination_port": dport,
+                              "tcp_flags": transport[13], "sequence": struct.unpack("!I", transport[4:8])[0],
+                              "acknowledgement": struct.unpack("!I", transport[8:12])[0]}))
         if packet_no >= MAX_PCAP_PACKETS: limits.append(f"PCAP packet count capped at {MAX_PCAP_PACKETS}.")
-    limits.append("Classic PCAP Ethernet IPv4/IPv6 base headers and TCP/UDP ports only; extension headers, fragments, reassembly, payload decoding and PCAPNG are not parsed.")
+    limits.append("Classic PCAP Ethernet (including VLAN-tagged) IPv4/IPv6 base headers, TCP/UDP metadata and bounded DNS questions are extracted. IPv4/IPv6 fragments, IPv6 extension headers, TCP stream reassembly, payload decoding and PCAPNG are not parsed.")
     return {"artifacts": arts, "limitations": limits, "supported": True}
 
 
