@@ -790,7 +790,7 @@ def test_finding_review_and_report_generation_require_sources_and_preserve_audit
     assert exported.status_code == 200
     assert exported.mimetype == "text/markdown"
     assert report_body["report_id"] in exported.headers["Content-Disposition"]
-    assert "Observed synthetic indicator" in exported.get_data(as_text=True)
+    assert "Revised observed synthetic indicator" in exported.get_data(as_text=True)
     assert evidence_id in exported.get_data(as_text=True)
     assert "unsigned report draft" in exported.get_data(as_text=True)
     assert "Parsed artifact register" in exported.get_data(as_text=True)
