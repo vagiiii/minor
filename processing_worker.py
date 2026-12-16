@@ -111,8 +111,40 @@ def process_next_job(app):
         return True
 
 
+def recover_interrupted_jobs(app):
+    """Requeue jobs left running by a worker process that exited unexpectedly.
+
+    Deployment uses one worker service. Claiming remains serialized with BEGIN IMMEDIATE,
+    so only one worker can own a queued job at a time.
+    """
+    with app.app_context():
+        db = get_db()
+        db.execute("BEGIN IMMEDIATE")
+        interrupted = db.execute(
+            "SELECT job_id, run_id FROM processing_jobs WHERE status='running'"
+        ).fetchall()
+        for item in interrupted:
+            if item["run_id"]:
+                db.execute(
+                    "UPDATE processing_runs SET status='failed', "
+                    "error='Worker stopped before completion; job safely requeued.', finished_at=? "
+                    "WHERE run_id=? AND status='running'",
+                    (now_iso(), item["run_id"]),
+                )
+            db.execute(
+                "UPDATE processing_jobs SET status='queued', started_at=NULL, run_id=NULL, "
+                "error='Worker restarted; job requeued.', finished_at=NULL WHERE job_id=?",
+                (item["job_id"],),
+            )
+        db.commit()
+        return len(interrupted)
+
+
 def run_worker(app, poll_seconds=2):
-    """Continuously drain the durable queue; stop cleanly on process interruption."""
+    """Recover interrupted work, then continuously drain the durable queue."""
+    recovered = recover_interrupted_jobs(app)
+    if recovered:
+        app.logger.warning("Requeued %s interrupted TRACE-DF processing job(s).", recovered)
     while True:
         if not process_next_job(app):
             time.sleep(poll_seconds)
