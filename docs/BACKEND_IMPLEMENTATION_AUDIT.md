@@ -149,3 +149,23 @@ Do not simply rename the frontend statuses to match the backend. Agree and docum
 3. Agree auth/token handling and status mappings.
 4. Build one vertical slice: create case → upload safe synthetic text → verify digest → process → inspect artifacts → timeline/graph.
 5. Do not use real forensic evidence until the security and operational checklist is reviewed.
+
+
+## Implementation correction — connected graph and parsed timeline (17 December 2026)
+
+This section supersedes the earlier integration-mismatch table and recommendations in this audit where they state that the frontend graph/timeline are only fixtures or not connected.
+
+- The case workspace now calls the authenticated `GET /api/graph?case_id=...` endpoint in connected mode. It renders the returned evidence/indicator nodes and exact-match edges; the demo graph is used only in demo mode. Loading, API errors and empty results are separate states.
+- The case workspace now calls `GET /api/timeline?case_id=...` in connected mode. It renders parser-derived log events, UTC timestamps, evidence IDs, source filenames, source line numbers, processing run IDs, evidence SHA-256 digests and parser timestamp assumptions. The demo timeline remains separate.
+- New Playwright acceptance tests cover connected graph nodes/edges and parser-derived timeline provenance.
+- Backend analysis endpoints already have a regression test covering timeline, correlation and graph output.
+
+These frontend changes and browser tests have been committed to `work/trace-df-auth-and-ux`; no fresh CI result for the new head has been observed yet. Do not mark this checkpoint fully verified until the complete workflow passes.
+
+### Remaining integration gaps
+
+1. Complete E2E coverage for finding creation, submission, reviewer decisions and report generation/export (backend coverage exists; browser acceptance coverage is incomplete).
+2. Implement the remaining user-facing case closure checklist/sign-off rather than treating the status-confirmation dialog as a complete closure workflow.
+3. Replace the placeholder custody and audit panels with the actual evidence custody and case activity APIs, retaining chain-verification results and event details.
+4. Add large-result pagination/limits and accessible keyboard/screen-reader review to graph, timeline, findings and reports.
+5. Resolve the two-commit base divergence only after inspecting the missing base commits and safely reconciling the branch. Keep PR #4 draft until all CI checks and review gates pass.
