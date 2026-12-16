@@ -227,6 +227,12 @@ def parse_classic_pcap(path, max_bytes):
                 limits.append("Truncated PCAP packet record header."); break
             sec, fraction, captured, original = struct.unpack(endian + "IIII", record)
             total_bytes += 16 + captured
+            if captured > original:
+                limits.append("Malformed PCAP record has captured length greater than original length; parsing stopped.")
+                break
+            if fraction >= fractional_scale:
+                limits.append("Malformed PCAP record has an invalid timestamp fraction; parsing stopped.")
+                break
             if captured > min(snaplen or MAX_PCAP_PACKET_BYTES, MAX_PCAP_PACKET_BYTES) or total_bytes > max_bytes:
                 limits.append("PCAP byte or packet-size processing limit reached."); break
             packet = fh.read(captured)
@@ -409,7 +415,11 @@ def parse_pcapng(path, max_bytes):
                         limitations.append("Truncated PCAPNG interface description.")
                         continue
                     linktype, _reserved, snaplen = struct.unpack(endian + "HHI", payload[:8])
-                    options = _pcapng_options(payload[8:], endian)
+                    try:
+                        options = _pcapng_options(payload[8:], endian)
+                    except ValueError as exc:
+                        limitations.append(f"Malformed PCAPNG interface options; interface skipped: {exc}.")
+                        continue
                     resolution = options.get(9, [b"\x06"])[0]
                     if len(resolution) != 1:
                         limitations.append("Invalid PCAPNG timestamp resolution; defaulted to microseconds.")
