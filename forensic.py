@@ -415,6 +415,7 @@ def parse_pcapng(path, max_bytes):
                     value = resolution[0]
                     base = 2 if value & 0x80 else 10
                     exponent = value & 0x7F
+                    # PCAPNG stores a 7-bit exponent; Python integers keep the scale bounded.
                     offset_raw = options.get(14, [b"\x00" * 8])[0]
                     if len(offset_raw) != 8:
                         limitations.append("Invalid PCAPNG timestamp offset; interface skipped.")
@@ -435,13 +436,21 @@ def parse_pcapng(path, max_bytes):
                     if interface["linktype"] != 1:
                         limitations.append(f"PCAPNG interface link type {interface['linktype']} skipped; Ethernet is required.")
                         continue
-                    if captured > original or captured > MAX_PCAP_PACKET_BYTES or captured > interface["snaplen"] or len(payload) < 20 + ((captured + 3) & ~3):
+                    if (captured > original or captured > MAX_PCAP_PACKET_BYTES
+                            or (interface["snaplen"] and captured > interface["snaplen"])
+                            or len(payload) < 20 + ((captured + 3) & ~3)):
                         limitations.append("Oversized or truncated PCAPNG packet skipped.")
                         continue
                     ticks = (high << 32) | low
                     timestamp = ticks / interface["ticks_per_second"] + interface["timestamp_offset"]
+                    if not math.isfinite(timestamp) or timestamp < 0 or timestamp > 0xFFFFFFFF + 0.999999:
+                        limitations.append("PCAPNG timestamp is outside classic-PCAP representable bounds; packet skipped.")
+                        continue
                     seconds = int(timestamp)
                     micros = int((timestamp - seconds) * 1_000_000)
+                    if micros < 0 or micros > 999999:
+                        limitations.append("Invalid PCAPNG timestamp fraction; packet skipped.")
+                        continue
                     packet = payload[20:20 + captured]
                     converted.write(struct.pack("<IIII", seconds, micros, captured, original))
                     converted.write(packet)
