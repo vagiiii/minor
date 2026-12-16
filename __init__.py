@@ -92,6 +92,14 @@ def create_app(config=None):
             resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, DELETE, OPTIONS"
         return resp
 
+    @app.cli.command("worker")
+    @click.option("--poll-seconds", default=2, type=click.IntRange(1, 60), show_default=True)
+    def processing_worker_cmd(poll_seconds):
+        """Run the durable processing queue worker in this process."""
+        from .processing_worker import run_worker
+        click.echo("TRACE-DF processing worker started.")
+        run_worker(app, poll_seconds=poll_seconds)
+
     @app.cli.command("create-user")
     @click.argument("username")
     @click.argument("role", type=click.Choice(ROLES))
