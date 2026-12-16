@@ -2,7 +2,7 @@ import json
 
 from flask import Blueprint, g, jsonify, request
 
-from .auth import WRITE, require_role
+from .auth import WRITE, has_case_access, require_role
 from .custody import event_dict, record
 from .db import get_db
 from .util import canon, err, now_iso, sha256_hex
@@ -42,6 +42,10 @@ def create_case():
         (title, (body.get("description") or "").strip(), g.user, now, now))
     case_id = f"CASE-{cur.lastrowid:03d}"
     db.execute("UPDATE cases SET case_id=? WHERE id=?", (case_id, cur.lastrowid))
+    db.execute(
+        "INSERT INTO case_members(case_id, username, assigned_by, assigned_at) VALUES(?,?,?,?)",
+        (case_id, g.user, g.user, now),
+    )
     record(db, case_id, None, "case_created", g.user, {"title": title})
     return jsonify(case_dict(db, get_case(db, case_id))), 201
 
@@ -50,7 +54,13 @@ def create_case():
 @require_role()
 def list_cases():
     db = get_db()
-    return jsonify([case_dict(db, r) for r in db.execute("SELECT * FROM cases ORDER BY id")])
+    if g.role == "admin":
+        rows = db.execute("SELECT * FROM cases ORDER BY id")
+    else:
+        rows = db.execute(
+            "SELECT c.* FROM cases c JOIN case_members m ON m.case_id=c.case_id "
+            "WHERE m.username=? ORDER BY c.id", (g.user,))
+    return jsonify([case_dict(db, r) for r in rows])
 
 
 @bp.get("/<case_id>")
@@ -100,3 +110,52 @@ def activity(case_id):
         return err("case not found", 404)
     return jsonify([event_dict(r) for r in db.execute(
         "SELECT * FROM custody_events WHERE case_id=? ORDER BY id", (case_id,))])
+
+
+@bp.get("/<case_id>/members")
+@require_role()
+def list_members(case_id):
+    db = get_db()
+    if not get_case(db, case_id):
+        return err("case not found", 404)
+    rows = db.execute(
+        "SELECT username, assigned_by, assigned_at FROM case_members WHERE case_id=? ORDER BY username",
+        (case_id,))
+    return jsonify({"case_id": case_id, "items": [dict(row) for row in rows]})
+
+
+@bp.post("/<case_id>/members")
+@require_role("admin")
+def assign_member(case_id):
+    db = get_db()
+    if not get_case(db, case_id):
+        return err("case not found", 404)
+    body = request.get_json(silent=True) or {}
+    username = body.get("username")
+    if not isinstance(username, str) or not username.strip():
+        return err("username is required")
+    username = username.strip()
+    if not db.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
+        return err("user not found", 404)
+    now = now_iso()
+    db.execute(
+        "INSERT OR IGNORE INTO case_members(case_id, username, assigned_by, assigned_at) VALUES(?,?,?,?)",
+        (case_id, username, g.user, now),
+    )
+    record(db, case_id, None, "case_member_assigned", g.user, {"username": username})
+    db.commit()
+    return jsonify({"case_id": case_id, "username": username, "assigned_by": g.user, "assigned_at": now}), 201
+
+
+@bp.delete("/<case_id>/members/<username>")
+@require_role("admin")
+def remove_member(case_id, username):
+    db = get_db()
+    if not get_case(db, case_id):
+        return err("case not found", 404)
+    if not db.execute("SELECT 1 FROM case_members WHERE case_id=? AND username=?", (case_id, username)).fetchone():
+        return err("member not found", 404)
+    db.execute("DELETE FROM case_members WHERE case_id=? AND username=?", (case_id, username))
+    record(db, case_id, None, "case_member_removed", g.user, {"username": username})
+    db.commit()
+    return jsonify({"case_id": case_id, "username": username, "removed": True})
