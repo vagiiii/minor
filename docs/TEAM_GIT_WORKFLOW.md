@@ -76,44 +76,62 @@ Open a pull request:
 - Include routes/DTO changes, setup instructions, tests and limitations.
 - Request Vagisha's review where frontend behaviour or the API contract changes.
 
-## 5. How frontend and backend work combine
+## 5. Current integrated application architecture (17 December 2026)
 
-Both parts are in one Git repository. They do not need to be manually copied into each other's folders.
+The current development branch contains the integrated application. The backend is Python/Flask with SQLite and lives at the repository root; the frontend is React/TypeScript under `frontend/`. Do not recreate a Java/Spring backend or copy the frontend into a separate repository.
 
-1. Vagisha develops frontend code on the frontend branch and updates PR #1.
-2. Vaidika develops backend code on her own feature branch and opens a separate PR to main.
-3. Each PR is reviewed and passes the applicable CI checks.
-4. Once PR #1 is merged, main contains the React frontend and Python backend together.
-5. Vaidika's future backend PRs add changes to the shared backend code; Vagisha's frontend PRs consume the approved API contracts.
-6. Integrate one vertical slice at a time, beginning with case list/create/read, then evidence upload/hash/custody, then processing, timeline and graph.
+Current integrated workflow:
+1. Authenticated investigator opens the React workspace and accesses permitted cases through the Flask API.
+2. Evidence is streamed to quarantine; the server computes SHA-256, records metadata and custody events, and stores the original separately from derived artifacts.
+3. A background processing job is queued and consumed by the worker. Runs, artifacts, parser provenance and limitations are persisted.
+4. Timeline, exact-match correlation and graph views use persisted extracted artifacts.
+5. Analyst-assist tasks are read-only; generated observations require exact source references and human review.
+6. Findings, reviewer decisions and versioned report snapshots/exports are persisted.
 
-## 6. Updating a feature branch after main changes
+Use synthetic training evidence only. The present queue, parser and storage implementation is not a production forensic evidence platform.
 
-After a PR is merged to main:
+## 6. Current branch and pull request status
 
-    git fetch origin
-    git switch main
-    git pull origin main
-    git switch feature/trace-df-frontend-foundation
-    git merge main
+- Stable base: `main`.
+- Integrated development branch: `work/trace-df-auth-and-ux`.
+- Integration PR: [PR #4](https://github.com/vagiiii/minor/pull/4), currently open and draft.
+- Earlier integration PR: [PR #3](https://github.com/vagiiii/minor/pull/3), also open. It overlaps the same application history; do not merge both without reviewing their ancestry and file changes.
+- The current development branch is reported as 422 commits ahead and 2 behind `main`. GitHub reports it as diverged/not mergeable. Do not force-push or merge automatically.
+- Keep all implementation commits on the development branch until branch ancestry is reconciled and the full CI suite passes.
 
-For Vaidika, replace the last branch name with her current backend feature branch. Resolve conflicts in VS Code, run all relevant tests, then commit and push the merge.
+Before reconciling:
+```bash
+git fetch origin
+git switch work/trace-df-auth-and-ux
+git status
+git log --oneline --graph --decorate --left-right origin/main...HEAD
+git diff --stat origin/main...HEAD
+```
 
-Do not use git reset --hard or git push --force to hide conflicts. If a shared file conflicts, coordinate and preserve both sets of required changes.
+Resolve the two-commit divergence only after inspecting the exact commits and conflicts. Prefer a normal merge of the latest main into the feature branch when appropriate; never use `git reset --hard` or force-push a shared branch.
 
-## 7. API contract and integration rules
+## 7. API, evidence and security rules
 
-The Flask backend currently uses unversioned /api routes, bearer tokens created via a CLI command, and SQLite. The frontend demo's IDs/statuses/fields do not yet match the Flask DTOs.
+- The Flask API is authoritative for IDs, roles, status transitions, timestamps, hashes, processing output and custody.
+- Frontend DTO mapping belongs in `frontend/src/apiClient.ts`; do not invent server fields.
+- Preserve original evidence. Derived artifacts must retain evidence/run provenance.
+- Never commit real evidence, PCAPs, disk images, memory dumps, SQLite runtime data, secrets, access tokens or private case data.
+- Parser inputs are untrusted. Current parsing is bounded but is not isolated in a hardened sandbox.
+- Chain-of-custody hash links are application-level tamper evidence, not a digital signature or independently trusted timestamp.
+- LLM synthesis is optional, server-configured and read-only; human review is mandatory.
+- Do not describe the application as production-ready until encryption/key management, immutable storage, backup/restore, parser isolation, operational monitoring, threat modelling and formal security review are complete.
 
-Before integration:
-- Vaidika confirms request/response shapes, validation, roles and status transitions from actual route implementations.
-- Vaidika publishes OpenAPI documentation for the real routes.
-- Vagisha maps server DTOs into typed frontend models and implements request/error/loading states.
-- Both agree on token provisioning for development and a secure production login/identity solution.
-- Server responses remain authoritative for IDs, statuses, timestamps, hashes, processing output and custody.
+## 8. Definition of done and remaining release gates
 
-See docs/API_CONTRACT_DRAFT.md and docs/BACKEND_IMPLEMENTATION_AUDIT.md.
+- [x] React/Flask integration and authenticated case workflows.
+- [x] Evidence intake, SHA-256 integrity checks and custody history.
+- [x] Background processing worker, persisted runs and bounded parsers.
+- [x] Timeline, exact-match correlation, graph, findings and report exports.
+- [x] Backend tests, Python compilation, frontend typecheck/build and documentation CI jobs have passed on the most recent observed run.
+- [~] Browser E2E: latest rerun is still being checked after correcting the async processing mock.
+- [~] Complete case-list pagination and investigator assignment UX.
+- [~] Complete case closure checklist/sign-off and agent-output review/annotation.
+- [ ] Reconcile main/feature branch divergence safely.
+- [ ] Run the full CI suite successfully on the final reconciled head.
+- [ ] Complete formal security, accessibility, performance, deployment and backup/restore reviews.
 
-## 8. Forensic data safety
-
-Git is not an evidence vault. Do not commit disk images, memory dumps, PCAPs, private evidence, user data, tokens or generated SQLite files. Runtime data is excluded by .gitignore. Use synthetic fixtures for tests and demos only. Production storage, integrity, custody, retention, backup, access control and incident response must be designed and reviewed before real evidence is handled.
