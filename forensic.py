@@ -453,6 +453,8 @@ def parse_pcapng(path, max_bytes):
                         continue
                     original = struct.unpack(endian + "I", payload[:4])[0]
                     captured = min(original, interface["snaplen"]) if interface["snaplen"] else original
+                    if interface["snaplen"] and original > interface["snaplen"]:
+                        limitations.append("PCAPNG Simple Packet Block packet is truncated to the interface snap length.")
                     if captured > MAX_PCAP_PACKET_BYTES or len(payload) < 4 + ((captured + 3) & ~3):
                         limitations.append("Oversized or truncated PCAPNG Simple Packet Block skipped.")
                         continue
@@ -536,6 +538,7 @@ def parse_disk_partition_metadata(path, max_bytes=4 * 1024 * 1024, max_entries=4
                 limitations.append("One or more MBR boot indicators are non-standard.")
             if not entries:
                 limitations.append("No valid in-bounds MBR partition entries were found.")
+                return {"artifacts": [], "limitations": limitations, "supported": False}
             gpt = any(item["type"] == 0xEE for item in entries)
             if gpt:
                 image.seek(512)
@@ -639,6 +642,8 @@ def parse_filesystem_boot_metadata(path, partition_offset, partition_length):
                 sectors_per_cluster = boot[13]
                 if bytes_per_sector in (512, 1024, 2048, 4096) and sectors_per_cluster and not (sectors_per_cluster & (sectors_per_cluster - 1)):
                     total_sectors = struct.unpack("<I", boot[32:36])[0] or struct.unpack("<H", boot[19:21])[0]
+                    if total_sectors * bytes_per_sector > partition_length:
+                        return None, "Filesystem declared volume exceeds partition bounds."
                     if total_sectors * bytes_per_sector <= partition_length:
                         if boot[3:11] == b"NTFS    ":
                             cluster_size = bytes_per_sector * sectors_per_cluster
