@@ -39,6 +39,8 @@ export function CasesLog({ onNavigate, reducedMotion }: {
   const [assignedUsername, setAssignedUsername] = useState("");
   const [assignmentBusy, setAssignmentBusy] = useState(false);
   const [assignmentError, setAssignmentError] = useState("");
+  const [caseMembers, setCaseMembers] = useState<Array<{username:string;assigned_by:string;assigned_at:string}>>([]);
+  const [membersLoading, setMembersLoading] = useState(false);
   const [apiPageCases, setApiPageCases] = useState<CaseRecord[]>([]);
   const [page, setPage] = useState(1);
   const [pageSize] = useState(25);
@@ -180,10 +182,54 @@ export function CasesLog({ onNavigate, reducedMotion }: {
     try {
       await session.api.changeCaseStatus(record.id, next.value);
       await refreshSessionData();
+      const refreshed = await session.api.listCasesPage({
+        page, perPage: pageSize, query,
+        status: status === "All" ? "" : ({ Active: "open", Processing: "in_progress", Review: "under_review", Closed: "closed" } as Record<string, string>)[status],
+        sort,
+      });
+      setApiPageCases(refreshed.items);
+      setPageTotal(refreshed.pagination.total);
+      setPageCount(refreshed.pagination.pages);
     } catch (error) {
       setActionError(error instanceof Error ? error.message : "The case status could not be updated.");
     } finally {
       setTransitioningId(null);
+    }
+  };
+
+  const openAssignment = async (caseId: string) => {
+    if (!session?.api || session.profile.role !== "admin") return;
+    if (assigningCaseId === caseId) {
+      setAssigningCaseId(null);
+      return;
+    }
+    setAssigningCaseId(caseId);
+    setAssignedUsername("");
+    setAssignmentError("");
+    setMembersLoading(true);
+    try {
+      const result = await session.api.listCaseMembers(caseId);
+      setCaseMembers(result.items);
+    } catch (error) {
+      setAssignmentError(error instanceof Error ? error.message : "Unable to load assigned investigators.");
+      setCaseMembers([]);
+    } finally {
+      setMembersLoading(false);
+    }
+  };
+
+  const removeMember = async (caseId: string, username: string) => {
+    if (!session?.api || session.profile.role !== "admin" || assignmentBusy) return;
+    setAssignmentBusy(true);
+    setAssignmentError("");
+    try {
+      await session.api.removeCaseMember(caseId, username);
+      const result = await session.api.listCaseMembers(caseId);
+      setCaseMembers(result.items);
+    } catch (error) {
+      setAssignmentError(error instanceof Error ? error.message : "The investigator could not be removed.");
+    } finally {
+      setAssignmentBusy(false);
     }
   };
 
@@ -195,8 +241,9 @@ export function CasesLog({ onNavigate, reducedMotion }: {
     setAssignmentError("");
     try {
       await session.api.assignCaseMember(assigningCaseId, username);
+      const members = await session.api.listCaseMembers(assigningCaseId);
+      setCaseMembers(members.items);
       await refreshSessionData();
-      setAssigningCaseId(null);
       setAssignedUsername("");
     } catch (error) {
       setAssignmentError(error instanceof Error ? error.message : "The investigator could not be assigned.");
@@ -244,8 +291,8 @@ export function CasesLog({ onNavigate, reducedMotion }: {
                 <span className={statusClass(item.status)}>{item.status}</span>
                 <ChevronRight size={16}/>
               </button>
-              {sourceIsApi ? <><button className="cases-directory-edit" onClick={()=>openEdit(item)} aria-label={`Edit ${item.name}`} title="Edit case metadata"><Pencil size={14}/></button>{(() => { const next = nextApiCaseStatus(item.status); return next ? <button className="cases-directory-edit" disabled={transitioningId !== null} onClick={() => void transitionCase(item)} aria-label={"Move " + item.name + " to " + next.label} title={"Move to " + next.label}>{transitioningId === item.id ? "…" : <ArrowUpRight size={14}/>}</button> : null; })()}{session?.profile.role === "admin" && <button className="cases-directory-edit" onClick={()=>{setAssigningCaseId(assigningCaseId===item.id?null:item.id);setAssignmentError("");setAssignedUsername("");}} aria-label={`Assign investigator to ${item.name}`} title="Assign investigator">+</button>}</> : <button className="cases-directory-edit" onClick={()=>openEdit(item)} aria-label={`Edit ${item.name}`} title="Edit demo case"><Pencil size={14}/></button>}
-              {assigningCaseId === item.id && sourceIsApi && session?.profile.role === "admin" && <form onSubmit={assignCase} aria-label={`Assign investigator to ${item.name}`} style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",padding:"10px 14px",width:"100%"}}><label style={{display:"flex",gap:8,alignItems:"center",flex:"1 1 220px"}}><span>Username</span><input aria-label="Investigator username" autoComplete="off" maxLength={80} required value={assignedUsername} onChange={event=>setAssignedUsername(event.target.value)} placeholder="Existing TRACE-DF username"/></label><button type="submit" className="secondary-button" disabled={assignmentBusy}>{assignmentBusy?"Assigning…":"Assign"}</button><button type="button" className="secondary-button" disabled={assignmentBusy} onClick={()=>setAssigningCaseId(null)}>Cancel</button>{assignmentError && <p role="alert" className="login-error" style={{width:"100%"}}>{assignmentError}</p>}</form>}
+              {sourceIsApi ? <><button className="cases-directory-edit" onClick={()=>openEdit(item)} aria-label={`Edit ${item.name}`} title="Edit case metadata"><Pencil size={14}/></button>{(() => { const next = nextApiCaseStatus(item.status); return next ? <button className="cases-directory-edit" disabled={transitioningId !== null} onClick={() => void transitionCase(item)} aria-label={"Move " + item.name + " to " + next.label} title={"Move to " + next.label}>{transitioningId === item.id ? "…" : <ArrowUpRight size={14}/>}</button> : null; })()}{session?.profile.role === "admin" && <button className="cases-directory-edit" onClick={()=>void openAssignment(item.id)} aria-label={`Assign investigator to ${item.name}`} title="Assign investigator">+</button>}</> : <button className="cases-directory-edit" onClick={()=>openEdit(item)} aria-label={`Edit ${item.name}`} title="Edit demo case"><Pencil size={14}/></button>}
+              {assigningCaseId === item.id && sourceIsApi && session?.profile.role === "admin" && <div style={{display:"flex",gap:8,flexWrap:"wrap",padding:"8px 14px",width:"100%"}} aria-label="Assigned investigators">{membersLoading ? <span>Loading assigned investigators…</span> : caseMembers.length ? caseMembers.map(member=><span key={member.username} style={{display:"inline-flex",alignItems:"center",gap:8,border:"1px solid var(--line, rgba(255,255,255,.15))",borderRadius:20,padding:"5px 10px"}}>{member.username}<button type="button" className="cases-directory-edit" aria-label={"Remove " + member.username} disabled={assignmentBusy} onClick={()=>void removeMember(item.id,member.username)}>×</button></span>) : <span>No investigators assigned yet.</span>}</div><form onSubmit={assignCase} aria-label={`Assign investigator to ${item.name}`} style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",padding:"10px 14px",width:"100%"}}><label style={{display:"flex",gap:8,alignItems:"center",flex:"1 1 220px"}}><span>Username</span><input aria-label="Investigator username" autoComplete="off" maxLength={80} required value={assignedUsername} onChange={event=>setAssignedUsername(event.target.value)} placeholder="Existing TRACE-DF username"/></label><button type="submit" className="secondary-button" disabled={assignmentBusy}>{assignmentBusy?"Assigning…":"Assign"}</button><button type="button" className="secondary-button" disabled={assignmentBusy} onClick={()=>setAssigningCaseId(null)}>Cancel</button>{assignmentError && <p role="alert" className="login-error" style={{width:"100%"}}>{assignmentError}</p>}</form>}
             </motion.article>
           ))}
           {!filtered.length && <div className="cases-directory-empty"><FolderKanban size={22}/><strong>No cases found</strong><span>Try another search or remove the status filter.</span><button className="secondary-button" onClick={()=>{setQuery("");setStatus("All");}}>Clear filters</button></div>}
