@@ -34,6 +34,33 @@ CREATE INDEX IF NOT EXISTS ix_art_ev ON artifacts(evidence_id, type);
 CREATE INDEX IF NOT EXISTS ix_art_run ON artifacts(run_id);
 CREATE INDEX IF NOT EXISTS ix_cust_case ON custody_events(case_id);
 CREATE INDEX IF NOT EXISTS ix_cust_ev ON custody_events(evidence_id);
+
+CREATE TABLE IF NOT EXISTS historical_cases(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  jurisdiction TEXT NOT NULL,
+  case_year INTEGER,
+  category TEXT NOT NULL,
+  procedural_status TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  narrative TEXT NOT NULL,
+  source_refs_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_historical_cases_year ON historical_cases(case_year);
+CREATE TABLE IF NOT EXISTS case_historical_links(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  case_id TEXT NOT NULL REFERENCES cases(case_id),
+  historical_case_id INTEGER NOT NULL REFERENCES historical_cases(id),
+  relevance TEXT NOT NULL,
+  rationale TEXT NOT NULL,
+  linked_by TEXT NOT NULL,
+  linked_at TEXT NOT NULL,
+  review_status TEXT NOT NULL DEFAULT 'pending',
+  UNIQUE(case_id, historical_case_id)
+);
+CREATE INDEX IF NOT EXISTS ix_case_historical_links_case ON case_historical_links(case_id);
 """
 
 
