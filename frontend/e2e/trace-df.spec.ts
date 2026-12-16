@@ -500,34 +500,19 @@ test("paginates the connected case register on the server and applies search fil
 });
 
 
-test("requires explicit confirmation before closing a connected investigation", async ({ page }) => {
-  let currentCase = { ...TEST_CASE, status: "under_review" };
-  let statusCalls = 0;
-  await installApiMock(page, async (path, method, route) => {
+test("keeps case closure out of the case directory and inside the readiness-gated workspace", async ({ page }) => {
+  await installApiMock(page, async (path, method) => {
     if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
-    if (path === "/api/cases" && method === "GET") return { body: [currentCase] };
+    if (path === "/api/cases" && method === "GET") return { body: [{ ...TEST_CASE, status: "under_review" }] };
     if (path === "/api/evidence" && method === "GET") return { body: [] };
-    if (path === "/api/cases/CASE-001/status" && method === "PATCH") {
-      statusCalls += 1;
-      expect(route.request().postDataJSON()).toEqual({ status: "closed" });
-      currentCase = { ...currentCase, status: "closed" };
-      return { body: currentCase };
-    }
     return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
   });
-
   await page.goto("/");
   await enterConnectedMode(page);
   await page.getByRole("button", { name: "Cases log" }).click();
-  await expect(page.getByRole("button", { name: "Move API Training Investigation to Closed" })).toBeVisible();
-  await page.getByRole("button", { name: "Move API Training Investigation to Closed" }).click();
-  await expect(page.getByRole("alertdialog", { name: "Confirm closure of API Training Investigation" })).toBeVisible();
-  expect(statusCalls).toBe(0);
-  await page.getByRole("button", { name: "Confirm closure" }).click();
-  await expect(page.locator(".cases-directory-row").filter({ hasText: "API Training Investigation" }).getByText("Closed", { exact: true })).toBeVisible();
-  expect(statusCalls).toBe(1);
+  await expect(page.getByRole("button", { name: /Open API Training Investigation, case CASE-001/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Move API Training Investigation to Closed" })).toHaveCount(0);
 });
-
 
 test("renders the connected intelligence graph from persisted API nodes and edges", async ({ page }) => {
   let graphCalls = 0;
@@ -679,7 +664,7 @@ test("requires persisted evidence, accepted findings, report and acknowledgement
   await expect(closeButton).toBeEnabled();
   await closeButton.click();
   await expect(page.getByText(/backend accepted the case-closure transition/i)).toBeVisible();
-  expect(statusTransition).toEqual({ status: "closed" });
+  expect(statusTransition).toEqual({ status: "closed", acknowledged: true });
 });
 
 
