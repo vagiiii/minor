@@ -33,7 +33,7 @@ const CORS_HEADERS = {
 
 async function installApiMock(
   page: Page,
-  respond: (path: string, method: string, route: Route) => Promise<{ status?: number; body: unknown }>,
+  respond: (path: string, method: string, route: Route) => Promise<{ status?: number; body: unknown; contentType?: string }>,
 ): Promise<string[]> {
   const authorizationHeaders: string[] = [];
   await page.route(API_BASE + "/**", async (route) => {
@@ -52,9 +52,9 @@ async function installApiMock(
         : await respond(requestPath, request.method(), route);
     await route.fulfill({
       status: result.status ?? 200,
-      contentType: "application/json",
+      contentType: result.contentType ?? "application/json",
       headers: CORS_HEADERS,
-      body: JSON.stringify(result.body),
+      body: typeof result.body === "string" ? result.body : JSON.stringify(result.body),
     });
   });
   return authorizationHeaders;
@@ -356,6 +356,12 @@ test("creates, submits and reviews an evidence-linked finding before generating 
         content: { case: TEST_CASE, evidence_register: [TEST_EVIDENCE], reviewed_findings: [finding] },
       };
       return { status: 201, body: report };
+    }
+    if (path === "/api/reports/RPT-0001/export.md" && method === "GET") {
+      return {
+        body: "# Synthetic investigation report\\n",
+        contentType: "text/markdown; charset=utf-8",
+      };
     }
     return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
   });
