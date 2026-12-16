@@ -1281,7 +1281,7 @@ def test_gpt_disk_parser_checks_header_and_entry_crcs(tmp_path):
     entry[:16] = uuid.UUID("EBD0A0A2-B9E5-4433-87C0-68B6B72699C7").bytes_le
     entry[16:32] = uuid.uuid4().bytes_le
     entry[32:56] = struct.pack("<QQQ", 10, 50, 0)
-    encoded_name = "Synthetic".encode("utf-16le")[:16]
+    encoded_name = "Synthetic".encode("utf-16le")[:72]
     entry[56:56 + len(encoded_name)] = encoded_name
     image[2*sector:2*sector+128] = entry
     table_crc = zlib.crc32(entry) & 0xffffffff
