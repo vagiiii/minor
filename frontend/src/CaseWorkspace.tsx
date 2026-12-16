@@ -404,7 +404,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
       const anchor = document.createElement("a");
       anchor.href = url; anchor.download = reportId + "." + format;
       document.body.appendChild(anchor); anchor.click(); anchor.remove();
-      window.URL.revokeObjectURL(url);
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
       setReportNotice(format.toUpperCase() + " export downloaded.");
     } catch (cause) { setReportError(cause instanceof Error ? cause.message : "Could not export report."); }
     finally { setReportBusy(false); }
