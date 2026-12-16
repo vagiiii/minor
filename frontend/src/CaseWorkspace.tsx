@@ -549,6 +549,3 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   );
 }
 
-function TagLabel({ children }: { children: ReactNode }) {
-  return <span className="module-tag tag-amber">{children}</span>;
-}
