@@ -4,6 +4,13 @@ import { ArrowUpRight, ChevronDown, ChevronRight, Filter, FolderKanban, Pencil, 
 import { useCaseRecords, nextDemoCaseId, saveCases, type CaseRecord, type CaseStatus } from "./caseStore";
 import { useInvestigatorSession, refreshSessionData } from "./sessionStore";
 
+function nextApiCaseStatus(status: CaseStatus): { value: "in_progress" | "under_review" | "closed"; label: string } | null {
+  if (status === "Active") return { value: "in_progress", label: "In progress" };
+  if (status === "Processing") return { value: "under_review", label: "Under review" };
+  if (status === "Review") return { value: "closed", label: "Closed" };
+  return null;
+}
+
 const statusOptions: Array<"All" | CaseStatus> = ["All", "Active", "Processing", "Review", "Closed"];
 
 export function CasesLog({ onNavigate, reducedMotion }: {
@@ -26,6 +33,8 @@ export function CasesLog({ onNavigate, reducedMotion }: {
   const [confirmClose, setConfirmClose] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [transitioningId, setTransitioningId] = useState<string | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -117,24 +126,41 @@ export function CasesLog({ onNavigate, reducedMotion }: {
     onNavigate("/cases/" + encodeURIComponent(savedId) + "/overview");
   };
 
+
+  const transitionCase = async (record: CaseRecord) => {
+    const next = nextApiCaseStatus(record.status);
+    if (!session?.api || !next || transitioningId) return;
+    setTransitioningId(record.id);
+    setActionError("");
+    try {
+      await session.api.changeCaseStatus(record.id, next.value);
+      await refreshSessionData();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "The case status could not be updated.");
+    } finally {
+      setTransitioningId(null);
+    }
+  };
+
   const statusClass = (value: CaseStatus) => "case-status-chip case-status-" + value.toLowerCase();
 
   return (
     <motion.div className="cases-log-page" initial={reducedMotion ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={reducedMotion ? { duration: 0 } : { duration: .42, ease: [0.2, .8, .2, 1] }}>
       <header className="page-heading">
         <div><div className="eyebrow"><span className="eyebrow-line" /> INVESTIGATION REGISTER <span className="eyebrow-index">/ 002</span></div><h1>Cases <span>log.</span></h1><p className="page-subtitle">Every investigation, one controlled register. Open a case to enter its own workspace.</p></div>
-        <div className="heading-actions"><span className="sync-label"><span className="sync-dot" /> {sourceIsApi ? "CONNECTED API · READ ONLY" : "LOCAL DEMO DATA"}</span>{!sourceIsApi && <button className="button-primary" onClick={openCreate}><Plus size={16} /> New case <span className="button-shortcut">↗</span></button>}</div>
+        <div className="heading-actions"><span className="sync-label"><span className="sync-dot" /> {sourceIsApi ? "CONNECTED API · SERVER RECORDS" : "LOCAL DEMO DATA"}</span><button className="button-primary" onClick={openCreate}><Plus size={16} /> New case <span className="button-shortcut">↗</span></button></div>
       </header>
 
-      <div className="investigator-banner cases-log-banner"><div className="investigator-banner-mark"><FolderKanban size={18} /></div><div><strong>Multi-case register</strong><span>{sourceIsApi ? "Cases are loaded from the authenticated Flask API. Case creation is enabled; title editing and investigator assignment are not yet exposed." : "Case records are shared across the demo dashboard, case log and workspaces in this browser session."}</span></div><span className="investigator-banner-code">REGISTER / ALL</span></div>
+      <div className="investigator-banner cases-log-banner"><div className="investigator-banner-mark"><FolderKanban size={18} /></div><div><strong>Multi-case register</strong><span>{sourceIsApi ? "Cases are loaded from the authenticated Flask API. Case creation and permitted lifecycle transitions are available; title editing and investigator assignment are not yet exposed." : "Case records are shared across the demo dashboard, case log and workspaces in this browser session."}</span></div><span className="investigator-banner-code">REGISTER / ALL</span></div>
 
       <section className="investigator-metrics cases-summary" aria-label="Case register summary">
-        <article className="investigator-metric metric-cyan"><div><span>TOTAL CASES</span><FolderKanban size={16}/></div><strong>{String(cases.length).padStart(2,"0")}</strong><small>Local demo records</small></article>
+        <article className="investigator-metric metric-cyan"><div><span>TOTAL CASES</span><FolderKanban size={16}/></div><strong>{String(cases.length).padStart(2,"0")}</strong><small>{sourceIsApi ? "Server records" : "Local demo records"}</small></article>
         <article className="investigator-metric"><div><span>ACTIVE</span><ArrowUpRight size={16}/></div><strong>{String(cases.filter(x=>x.status==="Active").length).padStart(2,"0")}</strong><small>Open investigations</small></article>
         <article className="investigator-metric metric-amber"><div><span>IN REVIEW</span><Filter size={16}/></div><strong>{String(cases.filter(x=>x.status==="Review").length).padStart(2,"0")}</strong><small>Need investigator attention</small></article>
-        <article className="investigator-metric"><div><span>REGISTERED EVIDENCE</span><FolderKanban size={16}/></div><strong>{String(cases.reduce((sum,x)=>sum+x.evidence,0)).padStart(2,"0")}</strong><small>Sample counts only</small></article>
+        <article className="investigator-metric"><div><span>REGISTERED EVIDENCE</span><FolderKanban size={16}/></div><strong>{String(cases.reduce((sum,x)=>sum+x.evidence,0)).padStart(2,"0")}</strong><small>{sourceIsApi ? "Server evidence register" : "Sample counts only"}</small></article>
       </section>
 
+      {actionError && <p className="login-error" role="alert">{actionError}</p>}
       <section className="panel cases-register-panel">
         <div className="panel-header"><div><div className="panel-kicker">CASE DIRECTORY <span>02.01</span></div><h2>All investigations</h2></div><span className="module-record-count">{filtered.length} / {cases.length} RECORDS</span></div>
         <div className="cases-register-toolbar">
@@ -153,12 +179,12 @@ export function CasesLog({ onNavigate, reducedMotion }: {
                 <span className={statusClass(item.status)}>{item.status}</span>
                 <ChevronRight size={16}/>
               </button>
-              {!sourceIsApi && <button className="cases-directory-edit" onClick={()=>openEdit(item)} aria-label={`Edit ${item.name}`} title="Edit demo case"><Pencil size={14}/></button>}
+              {sourceIsApi ? (() => { const next = nextApiCaseStatus(item.status); return next ? <button className="cases-directory-edit" disabled={transitioningId !== null} onClick={() => void transitionCase(item)} aria-label={"Move " + item.name + " to " + next.label} title={"Move to " + next.label}>{transitioningId === item.id ? "…" : <ArrowUpRight size={14}/>}</button> : null; })() : <button className="cases-directory-edit" onClick={()=>openEdit(item)} aria-label={`Edit ${item.name}`} title="Edit demo case"><Pencil size={14}/></button>}
             </motion.article>
           ))}
           {!filtered.length && <div className="cases-directory-empty"><FolderKanban size={22}/><strong>No cases found</strong><span>Try another search or remove the status filter.</span><button className="secondary-button" onClick={()=>{setQuery("");setStatus("All");}}>Clear filters</button></div>}
         </div>
-        <div className="cases-register-foot"><span>LOCAL BROWSER DEMO · NOT A SERVER REGISTER</span><span>DISPLAYING {filtered.length} CASES</span></div>
+        <div className="cases-register-foot"><span>{sourceIsApi ? "CONNECTED SERVER REGISTER · API AUTHORITATIVE" : "LOCAL BROWSER DEMO · NOT A SERVER REGISTER"}</span><span>DISPLAYING {filtered.length} CASES</span></div>
       </section>
 
       {creating && <div className="module-modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setCreating(false);}}><form className="module-modal" role="dialog" aria-modal="true" aria-labelledby="new-case-title" onSubmit={submit}>
