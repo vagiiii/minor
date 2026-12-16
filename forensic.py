@@ -12,6 +12,8 @@ import ipaddress
 import struct
 import zipfile
 import sqlite3
+import zlib
+import uuid
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
@@ -312,6 +314,101 @@ def parse_classic_pcap(path, max_bytes):
     return {"artifacts": arts, "limitations": limits, "supported": True}
 
 
+def parse_disk_partition_metadata(path, max_entries=4096, max_table_bytes=4 * 1024 * 1024):
+    """Inspect MBR/GPT partition metadata read-only; never mount or extract filesystem data."""
+    artifacts, limitations = [], []
+    try:
+        size = Path(path).stat().st_size
+        with open(path, "rb") as image:
+            mbr = image.read(512)
+            if len(mbr) < 512 or mbr[510:512] != b"\\x55\\xaa":
+                return {"artifacts": [], "limitations": ["No valid MBR signature; disk layout not identified."],
+                        "supported": False}
+            entries = []
+            for index in range(4):
+                raw = mbr[446 + index * 16:462 + index * 16]
+                boot, start_chs, part_type, end_chs, start_lba, sectors = struct.unpack("<B3sB3sII", raw)
+                if part_type and sectors:
+                    entries.append({"index": index + 1, "type": part_type, "start_lba": start_lba,
+                                    "sector_count": sectors, "byte_offset_512": start_lba * 512,
+                                    "byte_length_512": sectors * 512,
+                                    "bootable": boot == 0x80, "boot_flag_raw": boot})
+            if any(item["boot_flag_raw"] not in (0, 0x80) for item in entries):
+                limitations.append("One or more MBR boot indicators are non-standard.")
+            gpt = any(item["type"] == 0xEE for item in entries)
+            if gpt:
+                image.seek(512)
+                header = image.read(512)
+                if len(header) < 92 or header[:8] != b"EFI PART":
+                    limitations.append("Protective MBR found, but GPT header is absent or truncated.")
+                else:
+                    revision, header_size, header_crc, _reserved = struct.unpack("<IIII", header[8:24])
+                    if header_size < 92 or header_size > 512:
+                        raise ValueError("invalid GPT header size")
+                    checked = bytearray(header[:header_size])
+                    checked[16:20] = b"\\x00" * 4
+                    crc_valid = (zlib.crc32(checked) & 0xFFFFFFFF) == header_crc
+                    current_lba, backup_lba, first_usable, last_usable = struct.unpack("<QQQQ", header[24:56])
+                    disk_guid = str(uuid.UUID(bytes_le=header[56:72]))
+                    entries_lba, entry_count, entry_size, entries_crc = struct.unpack("<QIII", header[72:92])
+                    if not crc_valid:
+                        limitations.append("GPT header CRC verification failed; partition entries were not trusted.")
+                        return {"artifacts": [], "limitations": limitations, "supported": False}
+                    if entry_count > max_entries or entry_size < 128 or entry_size > 1024 or entry_size % 8:
+                        raise ValueError("GPT partition entry table exceeds supported bounds")
+                    table_bytes = entry_count * entry_size
+                    if table_bytes > max_table_bytes or entries_lba * 512 + table_bytes > size:
+                        raise ValueError("GPT partition entry table is outside image bounds")
+                    image.seek(entries_lba * 512)
+                    table = image.read(table_bytes)
+                    if len(table) != table_bytes or (zlib.crc32(table) & 0xFFFFFFFF) != entries_crc:
+                        limitations.append("GPT partition entry table CRC verification failed; entries were not trusted.")
+                        return {"artifacts": [], "limitations": limitations, "supported": False}
+                    artifacts.append(("disk_summary", "GUID Partition Table", None, None,
+                                      {"disk_guid": disk_guid, "revision": revision, "header_crc_valid": True,
+                                       "entry_table_crc_valid": True, "entry_count": entry_count,
+                                       "first_usable_lba": first_usable, "last_usable_lba": last_usable,
+                                       "current_lba": current_lba, "backup_lba": backup_lba,
+                                       "image_size_bytes": size}))
+                    for index in range(entry_count):
+                        raw = table[index * entry_size:(index + 1) * entry_size]
+                        type_guid = uuid.UUID(bytes_le=raw[:16])
+                        if type_guid.int == 0:
+                            continue
+                        unique_guid = str(uuid.UUID(bytes_le=raw[16:32]))
+                        first_lba, last_lba, attributes = struct.unpack("<QQQ", raw[32:56])
+                        if first_lba > last_lba or first_lba < first_usable or last_lba > last_usable:
+                            limitations.append(f"GPT partition {index + 1} has invalid LBA bounds and was skipped.")
+                            continue
+                        name_raw = raw[56:min(entry_size, 128)]
+                        name = name_raw.decode("utf-16le", "replace").split("\\x00", 1)[0][:100]
+                        artifacts.append(("disk_partition", name or f"Partition {index + 1}", None, None,
+                                          {"partition_index": index + 1, "type_guid": str(type_guid),
+                                           "partition_guid": unique_guid, "first_lba": first_lba,
+                                           "last_lba": last_lba, "sector_count": last_lba - first_lba + 1,
+                                           "byte_offset_512": first_lba * 512,
+                                           "byte_length_512": (last_lba - first_lba + 1) * 512,
+                                           "attributes": attributes, "filesystem_not_parsed": True}))
+                else:
+                    limitations.append("Protective MBR found; GPT metadata is available above.")
+            else:
+                artifacts.append(("disk_summary", "Master Boot Record", None, None,
+                                  {"image_size_bytes": size, "partition_scheme": "MBR",
+                                   "partition_count": len(entries)}))
+                for item in entries:
+                    item.pop("boot_flag_raw", None)
+                    artifacts.append(("disk_partition", f"MBR partition {item['index']}", None, None,
+                                      {**item, "filesystem_not_parsed": True}))
+                    if item["type"] in (0x05, 0x0F, 0x85):
+                        limitations.append("Extended MBR partition containers are listed but logical partitions are not traversed.")
+    except (OSError, ValueError, struct.error, OverflowError) as exc:
+        return {"artifacts": [], "limitations": [
+            f"Disk partition metadata parsing failed safely: {type(exc).__name__}."
+        ], "supported": False}
+    limitations.append("Disk adapter reads MBR/GPT partition metadata only. It does not mount filesystems, recover files, inspect slack/unallocated space or parse EWF containers.")
+    return {"artifacts": artifacts, "limitations": limitations, "supported": bool(artifacts)}
+
+
 def parse_sqlite_metadata(path):
     """Read bounded SQLite schema metadata only using an immutable read-only connection."""
     artifacts, limitations = [], []
@@ -500,6 +597,11 @@ def process_file(path, ident, modules, tz, year, max_bytes):
     arts, limits = [], []
     if ident.get("mime") in ("application/json", "application/xml", "text/csv") and "identify" in modules:
         result = parse_structured_document(path, ident["mime"], max_bytes, tz, year, modules)
+        result["artifacts"].insert(0, ("file_identification", ident["label"], None, None,
+                                      {"mime": ident["mime"], "basis": ident["basis"]}))
+        return result
+    if ident.get("mime") == "application/x-disk-image" and "identify" in modules:
+        result = parse_disk_partition_metadata(path, max_bytes=max_bytes)
         result["artifacts"].insert(0, ("file_identification", ident["label"], None, None,
                                       {"mime": ident["mime"], "basis": ident["basis"]}))
         return result
