@@ -190,3 +190,72 @@ test("keeps the investigator on the login page when the Flask API rejects a test
   await expect(page.getByRole("heading", { name: "Welcome back." })).toBeVisible();
   await expect(page.getByRole("button", { name: /Validate token and enter/ })).toBeVisible();
 });
+
+test("runs a supported processing profile and inspects its source-linked artifacts", async ({ page }) => {
+  let hasRun = false;
+  let processingCalls = 0;
+  let artifactCalls = 0;
+  const run = {
+    run_id: "RUN-001",
+    evidence_id: "EVD-001",
+    profile: "indicators",
+    tool_version: "trace-df-test-parser/1.0",
+    config_hash: "b".repeat(64),
+    status: "completed",
+    started_at: "2026-12-16T08:00:00Z",
+    finished_at: "2026-12-16T08:00:01Z",
+    started_by: "e2e-investigator",
+    config: { profile: "indicators", assume_timezone: "UTC" },
+    limitations: [],
+    artifact_count: 1,
+  };
+  const artifact = {
+    id: 1,
+    run_id: "RUN-001",
+    evidence_id: "EVD-001",
+    type: "indicator",
+    value: "198.51.100.25",
+    line_no: 1,
+    ts: null,
+    data: { indicator_type: "ipv4", source_line: 1 },
+  };
+  const authorizationHeaders = await installApiMock(page, async (path, method, route) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
+    if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
+    if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
+    if (path === "/api/processing" && method === "GET") return { body: hasRun ? [run] : [] };
+    if (path === "/api/processing" && method === "POST") {
+      processingCalls += 1;
+      const body = route.request().postDataJSON() as { evidence_id?: string; profile?: string };
+      expect(body).toEqual({ evidence_id: "EVD-001", profile: "indicators" });
+      hasRun = true;
+      return { status: 201, body: run };
+    }
+    if (path === "/api/artifacts" && method === "GET") {
+      artifactCalls += 1;
+      return { body: hasRun ? [artifact] : [] };
+    }
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
+
+  await page.goto("/");
+  await enterConnectedMode(page);
+  await page.getByRole("button", { name: "Cases log" }).click();
+  await page.getByRole("button", { name: /Open API Training Investigation, case CASE-001/ }).click();
+  await page.getByRole("navigation", { name: "Case workspace sections" })
+    .getByRole("button", { name: "Forensic analysis" }).click();
+
+  await expect(page.getByLabel("Evidence to process")).toHaveValue("EVD-001");
+  await page.getByLabel("Processing profile").selectOption("indicators");
+  await page.getByRole("button", { name: "Run forensic processing" }).click();
+
+  await expect(page.getByText("RUN-001")).toBeVisible();
+  await expect(page.getByText("completed", { exact: true })).toBeVisible();
+  await expect(page.getByText("198.51.100.25")).toBeVisible();
+  await expect(page.getByText("indicator", { exact: true })).toBeVisible();
+  expect(processingCalls).toBe(1);
+  expect(artifactCalls).toBeGreaterThan(0);
+  expect(authorizationHeaders.length).toBeGreaterThan(0);
+  expect(authorizationHeaders.every((value) => value === "Bearer " + TEST_TOKEN)).toBe(true);
+});
