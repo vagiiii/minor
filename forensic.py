@@ -4,6 +4,9 @@ Filesystem traversal/recovery, memory analysis, EWF, packet reassembly and paylo
 remain unsupported and are reported as limitations.
 """
 import codecs
+import os
+import shutil
+import subprocess
 import csv
 import io
 import json
@@ -56,6 +59,7 @@ PROFILES = {
     "indicators": ["identify", "indicators"],
     "full": ["identify", "indicators", "log_events"],
     "network": ["identify", "indicators", "network"],
+    "memory": ["identify", "memory"],
 }
 
 ISO_RE = re.compile(r"(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?\s*(Z|[+-]\d{2}:?\d{2})?")
@@ -945,9 +949,77 @@ def parse_structured_document(path, mime, max_bytes, tz, year, modules):
     return {"artifacts": artifacts, "limitations": limitations, "supported": True}
 
 
+MEMORY_PLUGINS = {
+    "windows": ("windows.info", "windows.pslist", "windows.pstree", "windows.netscan"),
+    "linux": ("linux.pslist", "linux.pstree", "linux.bash", "linux.sockstat"),
+}
+
+
+def parse_memory_dump(path, platform="windows", plugins=None, timeout_seconds=600,
+                      max_output_bytes=5 * 1024 * 1024):
+    """Run explicitly allowlisted Volatility 3 plugins without a shell.
+
+    This adapter is optional: install requirements-memory.txt and the 'vol' CLI.
+    Raw memory is never copied into the result; only bounded JSON plugin output is stored.
+    """
+    if platform not in MEMORY_PLUGINS:
+        return {"artifacts": [], "limitations": ["Unsupported memory platform; choose windows or linux."],
+                "supported": False}
+    selected = list(plugins or [MEMORY_PLUGINS[platform][0]])
+    if not selected or len(selected) > 4 or any(plugin not in MEMORY_PLUGINS[platform] for plugin in selected):
+        return {"artifacts": [], "limitations": ["Memory plugin selection is empty, too large, or not allowlisted."],
+                "supported": False}
+    if not os.path.isfile(path):
+        return {"artifacts": [], "limitations": ["Memory image is unavailable."], "supported": False}
+    executable = shutil.which("vol")
+    if not executable:
+        return {"artifacts": [], "limitations": [
+            "Volatility 3 is not installed. Install the optional requirements-memory.txt and ensure 'vol' is on PATH."
+        ], "supported": False}
+    artifacts, limitations = [], []
+    for plugin in selected:
+        with tempfile.TemporaryFile(mode="w+b") as output:
+            command = [executable, "-f", os.path.abspath(path), "--offline", "--renderer=json", plugin]
+            try:
+                completed = subprocess.run(
+                    command, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.DEVNULL,
+                    timeout=timeout_seconds, check=False, shell=False,
+                    env={"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", ""),
+                         "PYTHONIOENCODING": "utf-8"},
+                )
+            except subprocess.TimeoutExpired:
+                limitations.append(f"Volatility plugin {plugin} exceeded the {timeout_seconds}-second time limit.")
+                continue
+            output.seek(0, os.SEEK_END)
+            output_size = output.tell()
+            if output_size > max_output_bytes:
+                limitations.append(f"Volatility plugin {plugin} output exceeded the configured output limit.")
+                continue
+            if completed.returncode != 0:
+                limitations.append(f"Volatility plugin {plugin} failed (exit {completed.returncode}); inspect worker logs.")
+                continue
+            output.seek(0)
+            try:
+                rendered = json.loads(output.read().decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                limitations.append(f"Volatility plugin {plugin} did not return valid JSON; output discarded.")
+                continue
+            artifacts.append(("memory_plugin_result", plugin, None, None, {
+                "platform": platform, "plugin": plugin, "renderer": "json", "result": rendered,
+                "output_bytes": output_size, "requires_human_review": True,
+            }))
+    if not artifacts:
+        limitations.append("No memory plugin produced a validated result.")
+    limitations.append("Memory plugin output is a review aid; verify symbols, OS profile and source offsets independently.")
+    return {"artifacts": artifacts, "limitations": limitations, "supported": bool(artifacts)}
+
+
 def process_file(path, ident, modules, tz, year, max_bytes):
     """Returns {"artifacts": [(type, value, line_no, ts, data)], "limitations": [...], "supported": bool}."""
     arts, limits = [], []
+    if "memory" in modules:
+        return parse_memory_dump(path, ident.get("memory_platform", "windows"),
+                                 ident.get("memory_plugins"))
     if ident.get("mime") in ("application/json", "application/xml", "text/csv") and "identify" in modules:
         result = parse_structured_document(path, ident["mime"], max_bytes, tz, year, modules)
         result["artifacts"].insert(0, ("file_identification", ident["label"], None, None,
