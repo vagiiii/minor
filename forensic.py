@@ -448,6 +448,11 @@ def parse_structured_document(path, mime, max_bytes, tz, year, modules):
                         break
                     if value is not None:
                         strings.append((f"row[{row_number}].{str(key)[:200]}", value[:4000]))
+                    if len(strings) >= 10_000:
+                        limitations.append("CSV structured field count capped at 10,000.")
+                        break
+                if len(strings) >= 10_000:
+                    break
         else:
             raise ValueError("unsupported structured document type")
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, ET.ParseError, csv.Error, ValueError, RecursionError) as exc:
@@ -538,15 +543,16 @@ def process_file(path, ident, modules, tz, year, max_bytes):
                     for kind, rx in INDICATOR_PATTERNS.items():
                         for hit in rx.findall(line):
                             val = hit.rstrip(".,;)") if kind == "url" else hit
+                            indicator_type = kind
                             if kind == "ipv6_candidate":
                                 try:
                                     val = str(ipaddress.IPv6Address(val))
                                 except ValueError:
                                     continue
-                                kind = "ipv6"
-                            if kind in ("email", "md5", "sha1", "sha256"):
+                                indicator_type = "ipv6"
+                            if indicator_type in ("email", "md5", "sha1", "sha256"):
                                 val = val.lower()
-                            rec = found.setdefault((kind, val), [0, line_no])
+                            rec = found.setdefault((indicator_type, val), [0, line_no])
                             rec[0] += 1
                 if "log_events" in modules and line.strip():
                     parsed = parse_timestamp(line, tz, year)
