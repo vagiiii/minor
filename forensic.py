@@ -73,6 +73,9 @@ def looks_text(head):
 
 def identify(head):
     text = looks_text(head)
+    if len(head) >= 512 and head[510:512] == b"\\x55\\xaa":
+        return {"mime": "application/x-disk-image", "label": "MBR/GPT disk image candidate",
+                "is_text": False, "basis": "MBR signature at offset 510; partition layout requires validation"}
     for sig, mime, label in MAGIC:
         if len(sig) < 4 and text:  # short signatures (e.g. "MZ") collide with plain text
             continue
@@ -329,6 +332,9 @@ def parse_disk_partition_metadata(path, max_entries=4096, max_table_bytes=4 * 10
                 raw = mbr[446 + index * 16:462 + index * 16]
                 boot, start_chs, part_type, end_chs, start_lba, sectors = struct.unpack("<B3sB3sII", raw)
                 if part_type and sectors:
+                    if start_lba * 512 + sectors * 512 > size:
+                        limitations.append(f"MBR partition {index + 1} exceeds image bounds and was skipped.")
+                        continue
                     entries.append({"index": index + 1, "type": part_type, "start_lba": start_lba,
                                     "sector_count": sectors, "byte_offset_512": start_lba * 512,
                                     "byte_length_512": sectors * 512,
