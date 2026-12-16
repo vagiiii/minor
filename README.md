@@ -46,7 +46,7 @@ The current `main` branch contains an initial Flask backend at the repository ro
 | Timeline | Events derived from supported completed processing artifacts | Limited to what the current parser extracts |
 | Correlation | Exact indicator type/value matches across evidence items | A match is a lead for review, not proof of a relationship |
 | Graph | Evidence and shared-indicator nodes/edges | No graph database or semantic entity-resolution engine |
-| Analyst-assist workflows | Five persisted, audited, deterministic read-only workflows (inventory, artifact, timeline, correlation, historical review) | Not LLM-driven; cannot approve findings or modify evidence |
+| Analyst-assist workflows | Five persisted, audited, deterministic read-only workflows (inventory, artifact, timeline, correlation, historical review), plus an optional explicitly configured LLM synthesis adapter with strict citation filtering | LLM synthesis is opt-in, sends bounded structured summaries only, discards unreferenced claims and cannot approve findings or modify evidence |
 | Findings and reports | Source-linked finding drafts, submit/review decisions, reviewer attribution, persisted report snapshots and Markdown/JSON/PDF/DOCX exports | Unsigned draft only; no external digital signature or certification |
 | Frontend | React/TypeScript connected workspace with password sign-in, cases, evidence upload/verification, processing, timeline, graph, findings and report workflows | Demo mode remains explicitly separate; not yet merged into `main` |
 
@@ -64,7 +64,7 @@ The current `main` branch contains an initial Flask backend at the repository ro
 
 The backend implementation is **Python/Flask, not Java/Spring Boot**. The frontend uses React and TypeScript. These are independent code areas until API authentication, DTOs and integration are agreed and tested.
 
-Technologies such as Volatility 3, The Sleuth Kit, a graph database, an AI orchestration framework, Docker and external AI services are candidates for future evaluation. They are not represented as installed or integrated in the current backend.
+Volatility 3, The Sleuth Kit, a graph database, and Docker are candidates for future evaluation and are not integrated. An optional OpenAI-compatible chat-completions adapter now exists for LLM synthesis: it is disabled unless `TRACE_DF_LLM_API_KEY` and `TRACE_DF_LLM_MODEL` are configured, requires HTTPS, sends bounded structured summaries rather than original evidence, validates exact source references, and stores output as an unapproved human-review task. No provider key is committed.
 
 ## 4. Current Python API
 
@@ -94,6 +94,7 @@ The Flask application factory is `create_app` in the repository-root Python pack
 | GET | `/api/custody/verify` | Verify the hash-linked custody sequence |
 | GET | `/api/agents/catalogue` | List deterministic read-only analyst-assist workflows |
 | POST | `/api/agents/run` | Execute and persist a case-scoped analyst-assist task |
+| POST | `/api/agents/run-llm` | Optional HTTPS provider-assisted synthesis over bounded structured summaries; exact source refs required |
 | GET | `/api/agents/tasks?case_id=...` | List case-scoped analyst-assist task history |
 | GET | `/api/cases/{case_id}/historical-candidates` | Rank curated historical references using lexical overlap |
 | GET | `/api/cases/{case_id}/historical-graph` | Project investigator-linked historical context separately from active evidence |
@@ -185,7 +186,7 @@ The working branch has GitHub Actions checks for the Python backend pytest suite
 ### Explicitly out of scope for this development build
 
 - Full disk and memory acquisition/parsing, specialist Volatility/The Sleuth Kit adapters, and full PCAP/EWF parsing.
-- Autonomous AI agents or LLM-generated investigative conclusions. No such output is fabricated.
+- Autonomous AI agents. The optional LLM adapter is a constrained synthesis aid, not an autonomous investigator; its suggestions require human review and exact source references.
 - Broad India/world historical case coverage. Historical records require verified sources and curator review; lexical candidate retrieval is not semantic RAG.
 - Production evidence handling, multi-worker custody transaction guarantees, immutable storage, external timestamp/signature anchoring, encryption/key management, monitoring, disaster recovery and deployment security.
 - Signed expert reports or digitally certified exports.
