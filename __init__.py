@@ -2,10 +2,10 @@ import os
 from datetime import datetime, timezone
 
 import click
-from flask import Flask, g, jsonify
+from flask import Flask, g, jsonify, request
 
 from . import analysis, cases, custody, db as dbm, evidence, findings_reports, historical_cases, historical_intelligence, processing
-from .auth import ROLES, create_user, require_role
+from .auth import ROLES, create_user, require_role, hash_password, verify_password, issue_password_login
 
 
 def create_app(config=None):
@@ -32,6 +32,25 @@ def create_app(config=None):
     @app.get("/api/health")
     def health():
         return jsonify({"status": "ok"})
+
+    @app.post("/api/auth/login")
+    def password_login():
+        body = request.get_json(silent=True) or {}
+        username = body.get("username")
+        password = body.get("password")
+        if not isinstance(username, str) or not isinstance(password, str):
+            return jsonify({"error": "Invalid username or password"}), 401
+        username = username.strip()
+        if not username or not password:
+            return jsonify({"error": "Invalid username or password"}), 401
+        db = dbm.get_db()
+        user = db.execute(
+            "SELECT username, role, password_hash FROM users WHERE username=?",
+            (username,),
+        ).fetchone()
+        if user is None or not verify_password(user["password_hash"], password):
+            return jsonify({"error": "Invalid username or password"}), 401
+        return jsonify(issue_password_login(db, user["username"], user["role"]))
 
     @app.get("/api/me")
     @require_role()
@@ -65,6 +84,26 @@ def create_app(config=None):
     def create_user_cmd(username, role, expires_hours):
         """Create a user and print its expiring API token (shown once)."""
         click.echo(create_user(dbm.get_db(), username, role, expires_hours))
+
+    @app.cli.command("set-password")
+    @click.argument("username")
+    def set_password_cmd(username):
+        """Set or replace an investigator account password."""
+        password = click.prompt("New password", hide_input=True, confirmation_prompt=True)
+        try:
+            password_hash = hash_password(password)
+        except ValueError as exc:
+            raise click.ClickException(str(exc))
+        db = dbm.get_db()
+        cursor = db.execute(
+            "UPDATE users SET password_hash=? WHERE username=?",
+            (password_hash, username),
+        )
+        if cursor.rowcount != 1:
+            db.rollback()
+            raise click.ClickException("Investigator account not found.")
+        db.commit()
+        click.echo("Password updated successfully.")
 
     @app.cli.command("revoke-token")
     @click.argument("username")
