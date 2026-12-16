@@ -63,6 +63,12 @@ def run_processing():
         ident = {"mime": ev["mime"], "is_text": metadata["is_text"],
                  "label": metadata["type_label"], "basis": metadata["identified_by"]}
         modules = list(forensic.PROFILES[profile])
+        if profile == "memory":
+            platform = opts.get("memory_platform", "windows")
+            plugins = opts.get("memory_plugins", [forensic.MEMORY_PLUGINS.get(platform, ("windows.info",))[0]])
+            if platform not in forensic.MEMORY_PLUGINS or not isinstance(plugins, list) or not plugins or len(plugins) > 4 or any(item not in forensic.MEMORY_PLUGINS[platform] for item in plugins):
+                return err("invalid memory platform or plugin selection")
+            ident.update({"memory_platform": platform, "memory_plugins": plugins})
         # Archive metadata is a separate safe adapter, never a recursive extraction pipeline.
         if ev["mime"] == "application/zip" and profile == "identify":
             modules = ["identify", "archive_metadata"]
@@ -118,7 +124,20 @@ def enqueue_processing():
                {"reason": integrity["status"], "queued": False})
         db.commit()
         return err("integrity check failed; processing refused", 409, integrity=integrity)
+    memory_platform = options.get("memory_platform", "windows")
+    memory_plugins = options.get("memory_plugins")
+    if profile == "memory":
+        if memory_platform not in forensic.MEMORY_PLUGINS:
+            return err("memory_platform must be windows or linux")
+        if memory_plugins is None:
+            memory_plugins = [forensic.MEMORY_PLUGINS[memory_platform][0]]
+        if (not isinstance(memory_plugins, list) or not memory_plugins
+                or len(memory_plugins) > 4
+                or any(plugin not in forensic.MEMORY_PLUGINS[memory_platform] for plugin in memory_plugins)):
+            return err("memory_plugins must contain up to four allowlisted plugins for the selected platform")
     safe_options = {"assume_timezone": options.get("assume_timezone", "UTC"), "syslog_year": year}
+    if profile == "memory":
+        safe_options.update({"memory_platform": memory_platform, "memory_plugins": memory_plugins})
     job_id = "JOB-" + uuid.uuid4().hex[:16].upper()
     created_at = now_iso()
     db.execute(
