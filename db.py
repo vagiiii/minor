@@ -5,7 +5,8 @@ from flask import current_app, g
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, token_hash TEXT UNIQUE NOT NULL,
-  role TEXT NOT NULL CHECK(role IN ('admin','investigator','reviewer')), created_at TEXT NOT NULL);
+  role TEXT NOT NULL CHECK(role IN ('admin','investigator','reviewer')), created_at TEXT NOT NULL,
+  expires_at TEXT, revoked_at TEXT);
 CREATE TABLE IF NOT EXISTS cases(
   id INTEGER PRIMARY KEY AUTOINCREMENT, case_id TEXT UNIQUE, title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open',
@@ -135,6 +136,11 @@ def init_db(app):
     with app.app_context():
         db = get_db()
         db.executescript(SCHEMA)
+        user_columns = {row["name"] for row in db.execute("PRAGMA table_info(users)")}
+        if "expires_at" not in user_columns:
+            db.execute("ALTER TABLE users ADD COLUMN expires_at TEXT")
+        if "revoked_at" not in user_columns:
+            db.execute("ALTER TABLE users ADD COLUMN revoked_at TEXT")
         # Backfill access for existing cases without broadening access to all users.
         db.execute(
             """INSERT OR IGNORE INTO case_members(case_id, username, assigned_by, assigned_at)
