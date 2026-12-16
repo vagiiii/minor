@@ -64,7 +64,7 @@ def require_role(*roles):
             g.user, g.role = row["username"], row["role"]
             # Resolve resource identifiers consistently across nested and direct API routes.
             db = get_db()
-            case_id = kwargs.get("case_id") or request.args.get("case_id")
+            case_id = kwargs.get("case_id") or request.args.get("case_id") or request.form.get("case_id")
             evidence_id = kwargs.get("evidence_id") or request.args.get("evidence_id")
             run_id = kwargs.get("run_id") or request.args.get("run_id")
             finding_id = kwargs.get("finding_id")
