@@ -278,6 +278,72 @@ def test_processing_outputs_artifacts_timeline_correlation_and_graph(client, adm
     assert graph.get_json()["edges"]
 
 
+def test_processing_jobs_are_persisted_claimed_and_completed(client, admin_token, app):
+    from minor.processing_worker import process_next_job
+
+    case_id = create_case(client, admin_token)
+    uploaded = upload_text(
+        client, admin_token, case_id,
+        b"2025-01-02T03:04:05Z 198.51.100.25 async@example.test\\n",
+    )
+    assert uploaded.status_code == 201
+    evidence_id = uploaded.get_json()["evidence_id"]
+
+    queued = client.post(
+        "/api/processing/enqueue",
+        json={"evidence_id": evidence_id, "profile": "full",
+              "options": {"assume_timezone": "UTC", "syslog_year": 2025}},
+        headers=headers(admin_token),
+    )
+    assert queued.status_code == 202, queued.get_json()
+    job_id = queued.get_json()["job_id"]
+    assert queued.get_json()["status"] == "queued"
+
+    status = client.get(f"/api/processing/jobs/{job_id}", headers=headers(admin_token))
+    assert status.status_code == 200
+    assert status.get_json()["status"] == "queued"
+    assert process_next_job(app) is True
+
+    completed = client.get(f"/api/processing/jobs/{job_id}", headers=headers(admin_token))
+    assert completed.status_code == 200
+    assert completed.get_json()["status"] == "completed"
+    assert completed.get_json()["run_id"].startswith("RUN-")
+
+    artifacts = client.get(
+        f"/api/artifacts?run_id={completed.get_json()['run_id']}",
+        headers=headers(admin_token),
+    )
+    assert artifacts.status_code == 200
+    assert any(item["type"] == "indicator" for item in artifacts.get_json())
+    assert process_next_job(app) is False
+
+
+def test_processing_job_refuses_tampered_evidence(client, admin_token, app):
+    from minor.processing_worker import process_next_job
+
+    case_id = create_case(client, admin_token)
+    uploaded = upload_text(client, admin_token, case_id, b"synthetic original\\n")
+    evidence_id = uploaded.get_json()["evidence_id"]
+    queued = client.post(
+        "/api/processing/enqueue",
+        json={"evidence_id": evidence_id, "profile": "identify"},
+        headers=headers(admin_token),
+    )
+    assert queued.status_code == 202
+    stored = Path(app.config["QUARANTINE_DIR"]) / evidence_id
+    stored.chmod(0o600)
+    stored.write_bytes(b"tampered after enqueue")
+
+    assert process_next_job(app) is True
+    status = client.get(
+        f"/api/processing/jobs/{queued.get_json()['job_id']}",
+        headers=headers(admin_token),
+    )
+    assert status.status_code == 200
+    assert status.get_json()["status"] == "failed"
+    assert "integrity" in status.get_json()["error"].lower()
+
+
 def test_integrity_mismatch_refuses_processing(client, admin_token, app):
     case_id = create_case(client, admin_token)
     uploaded = upload_text(
