@@ -238,6 +238,14 @@ export class TraceDfApi {
     return mapCase(payload);
   }
 
+  async updateCase(caseId: string, input: { title?: string; description?: string }): Promise<CaseRecord> {
+    const payload = await this.request<ApiCaseDto>("/api/cases/" + encodeURIComponent(caseId), {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+    return mapCase(payload);
+  }
+
   async listEvidence(caseId?: string): Promise<EvidenceRecord[]> {
     const query = caseId ? "?case_id=" + encodeURIComponent(caseId) : "";
     const payload = await this.request<unknown>("/api/evidence" + query);
