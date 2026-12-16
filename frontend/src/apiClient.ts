@@ -368,8 +368,27 @@ export class TraceDfApi {
   }
 
 
-  async exportReportMarkdown(reportId: string): Promise<string> {
-    return this.request<string>("/api/reports/" + encodeURIComponent(reportId) + "/export.md");
+  async exportReport(reportId: string, format: "md" | "json" | "pdf" | "docx"): Promise<Blob> {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      const response = await fetch(this.baseUrl + "/api/reports/" + encodeURIComponent(reportId) + "/export." + format, {
+        headers: { Authorization: "Bearer " + this.token },
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({})) as { error?: string };
+        throw new TraceDfApiError(payload.error || "Report export failed (" + response.status + ").", response.status, payload);
+      }
+      return await response.blob();
+    } catch (error) {
+      if (error instanceof TraceDfApiError) throw error;
+      if (error instanceof DOMException && error.name === "AbortError") throw new Error("The report export timed out.");
+      if (error instanceof TypeError) throw new Error("Could not reach the Flask API.");
+      throw error;
+    } finally {
+      window.clearTimeout(timeout);
+    }
   }
 
   async createReport(caseId: string, title: string): Promise<unknown> {
