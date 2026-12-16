@@ -117,7 +117,8 @@ def historical_graph(case_id):
     }]
     edges = []
     rows = db.execute(
-        """SELECT h.*, l.relevance, l.rationale, l.linked_by, l.linked_at, l.review_status
+        """SELECT h.*, l.relevance, l.rationale, l.linked_by, l.linked_at, l.review_status,
+                  l.reviewed_by, l.reviewed_at, l.review_note
            FROM case_historical_links l
            JOIN historical_cases h ON h.id=l.historical_case_id
            WHERE l.case_id=? ORDER BY l.linked_at DESC""",
@@ -139,6 +140,8 @@ def historical_graph(case_id):
             "relevance": item["relevance"], "rationale": item["rationale"],
             "linked_by": item["linked_by"], "linked_at": item["linked_at"],
             "review_status": item["review_status"],
+            "reviewed_by": item["reviewed_by"], "reviewed_at": item["reviewed_at"],
+            "review_note": item["review_note"],
             "warning": "This edge denotes contextual reference, not evidentiary connection.",
         })
     return jsonify({
