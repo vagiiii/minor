@@ -794,3 +794,60 @@ def test_classic_pcap_parser_rejects_unsupported_link_type(tmp_path):
     result = parse_classic_pcap(str(pcap), 1024)
     assert result["supported"] is False
     assert "Ethernet (1)" in result["limitations"][0]
+
+
+def test_classic_pcap_parser_extracts_ipv6_addresses_and_udp_ports(tmp_path):
+    import struct
+    from minor.forensic import parse_classic_pcap
+
+    ethernet = bytes.fromhex("00112233445566778899aabb86dd")
+    ip = bytearray(40)
+    ip[0] = 0x60
+    ip[4:6] = struct.pack("!H", 8)
+    ip[6] = 17
+    ip[7] = 64
+    ip[8:24] = bytes.fromhex("20010db8000000000000000000000001")
+    ip[24:40] = bytes.fromhex("20010db8000000000000000000000002")
+    udp = struct.pack("!HHHH", 5353, 53, 8, 0)
+    packet = ethernet + bytes(ip) + udp
+    pcap = tmp_path / "ipv6.pcap"
+    pcap.write_bytes(
+        bytes.fromhex("d4c3b2a1")
+        + struct.pack("<HHIIII", 2, 4, 0, 0, 65535, 1)
+        + struct.pack("<IIII", 2, 0, len(packet), len(packet))
+        + packet
+    )
+
+    result = parse_classic_pcap(str(pcap), 1024 * 1024)
+    assert result["supported"] is True
+    assert any(a[0] == "network_packet" and a[4]["network_protocol"] == "IPv6" for a in result["artifacts"])
+    assert any(a[0] == "indicator" and a[1] == "2001:db8::1" and a[4]["indicator_type"] == "ipv6" for a in result["artifacts"])
+    endpoint = next(a for a in result["artifacts"] if a[0] == "network_endpoint")
+    assert endpoint[4]["source_port"] == 5353
+    assert endpoint[4]["destination_port"] == 53
+
+
+def test_classic_pcap_parser_skips_ipv6_extension_header_with_limitation(tmp_path):
+    import struct
+    from minor.forensic import parse_classic_pcap
+
+    ethernet = bytes.fromhex("00112233445566778899aabb86dd")
+    ip = bytearray(48)
+    ip[0] = 0x60
+    ip[4:6] = struct.pack("!H", 8)
+    ip[6] = 44
+    ip[8:24] = bytes.fromhex("20010db8000000000000000000000001")
+    ip[24:40] = bytes.fromhex("20010db8000000000000000000000002")
+    packet = ethernet + bytes(ip)
+    pcap = tmp_path / "ipv6-extension.pcap"
+    pcap.write_bytes(
+        bytes.fromhex("d4c3b2a1")
+        + struct.pack("<HHIIII", 2, 4, 0, 0, 65535, 1)
+        + struct.pack("<IIII", 2, 0, len(packet), len(packet))
+        + packet
+    )
+
+    result = parse_classic_pcap(str(pcap), 1024 * 1024)
+    assert result["supported"] is True
+    assert not result["artifacts"]
+    assert any("extension headers" in item for item in result["limitations"])
