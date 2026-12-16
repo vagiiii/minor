@@ -724,9 +724,40 @@ def test_finding_review_and_report_generation_require_sources_and_preserve_audit
     )
     assert missing_review_rationale.status_code == 400
 
+    needs_revision = client.post(
+        f"/api/findings/{finding_id}/review",
+        json={"decision": "needs_revision", "note": "Please add a parser artifact reference and clarify the source limitation."},
+        headers=headers(reviewer_token),
+    )
+    assert needs_revision.status_code == 200
+    assert needs_revision.get_json()["status"] == "needs_revision"
+
+    revised = client.patch(
+        f"/api/findings/{finding_id}",
+        json={
+            "title": "Revised observed synthetic indicator",
+            "statement": "The synthetic test indicator was observed in the uploaded training log and independently rechecked.",
+            "confidence": "moderate",
+            "limitations": ["Synthetic fixture only.", "No attribution is inferred."],
+            "sources": [{
+                "evidence_id": evidence_id,
+                "rationale": "Rechecked directly against the original synthetic training file.",
+            }],
+        },
+        headers=headers(admin_token),
+    )
+    assert revised.status_code == 200, revised.get_json()
+    assert revised.get_json()["status"] == "draft"
+    assert revised.get_json()["title"] == "Revised observed synthetic indicator"
+    assert revised.get_json()["reviews"][-1]["decision"] == "needs_revision"
+
+    resubmitted = client.post(f"/api/findings/{finding_id}/submit", headers=headers(admin_token))
+    assert resubmitted.status_code == 200
+    assert resubmitted.get_json()["status"] == "submitted"
+
     reviewed = client.post(
         f"/api/findings/{finding_id}/review",
-        json={"decision": "accepted", "note": "Source reference checked against the synthetic fixture."},
+        json={"decision": "accepted", "note": "Revised source reference and limitation were checked against the synthetic fixture."},
         headers=headers(reviewer_token),
     )
     assert reviewed.status_code == 200
