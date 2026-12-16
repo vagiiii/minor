@@ -3,7 +3,7 @@ import os
 import click
 from flask import Flask, jsonify
 
-from . import analysis, cases, custody, db as dbm, evidence, historical_cases, processing
+from . import analysis, cases, custody, db as dbm, evidence, historical_cases, historical_intelligence, processing
 from .auth import ROLES, create_user
 
 
@@ -24,7 +24,7 @@ def create_app(config=None):
     dbm.init_db(app)
     app.teardown_appcontext(dbm.close_db)
 
-    for module in (cases, evidence, custody, processing, analysis, historical_cases):
+    for module in (cases, evidence, custody, processing, analysis, historical_cases, historical_intelligence):
         app.register_blueprint(module.bp)
     app.register_blueprint(processing.art_bp)
 
