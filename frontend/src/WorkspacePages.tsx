@@ -487,6 +487,130 @@ function HelpPage() {
   </>;
 }
 
+
+function ConnectedFindingsPage() {
+  const session = useInvestigatorSession();
+  const cases = useCaseRecords().filter((item) => item.source === "api");
+  const evidence = useEvidenceRecords().filter((item) => item.origin === "api");
+  const [caseId, setCaseId] = useState(cases[0]?.id ?? "");
+  const [items, setItems] = useState<Array<Record<string, unknown>>>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [title, setTitle] = useState("");
+  const [statement, setStatement] = useState("");
+  const [evidenceId, setEvidenceId] = useState("");
+  const [rationale, setRationale] = useState("");
+  const [confidence, setConfidence] = useState("undetermined");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const refresh = async () => {
+    if (!session?.api || !caseId) { setItems([]); return; }
+    setLoading(true); setError("");
+    try {
+      const result = await session.api.listFindings(caseId);
+      setItems(result.items as Array<Record<string, unknown>>);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not load findings."); }
+    finally { setLoading(false); }
+  };
+  useEffect(() => { void refresh(); }, [session?.api, caseId]);
+  const caseEvidence = evidence.filter((item) => item.caseId === caseId);
+  useEffect(() => { if (!caseEvidence.some((item) => item.id === evidenceId)) setEvidenceId(caseEvidence[0]?.id ?? ""); }, [caseId, evidenceId, caseEvidence]);
+  const create = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!session?.api || !caseId || !evidenceId) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await session.api.createFinding(caseId, { title, statement, confidence, sources: [{ evidence_id: evidenceId, rationale }] });
+      setTitle(""); setStatement(""); setRationale("");
+      setNotice("Finding draft saved to the Flask API with its evidence source.");
+      await refresh();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not save finding."); }
+    finally { setBusy(false); }
+  };
+  const act = async (id: string, action: "submit" | "accept" | "reject") => {
+    if (!session?.api) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      if (action === "submit") await session.api.submitFinding(id);
+      else await session.api.reviewFinding(id, action === "accept" ? "accepted" : "rejected", "Reviewed in TRACE-DF workspace.");
+      setNotice("Finding workflow updated by the backend.");
+      await refresh();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Finding action failed."); }
+    finally { setBusy(false); }
+  };
+  return <>
+    <ModuleHeader number="07" title="Findings review" description="Create source-linked findings and submit them for an attributed reviewer decision." action={<Tag>Connected API</Tag>} />
+    <Panel>
+      <PanelTitle eyebrow="CASE FINDINGS" title="Persisted findings" />
+      <label className="agent-task-form">Case<select aria-label="Findings case" value={caseId} onChange={(event)=>setCaseId(event.target.value)}>{cases.map((item)=><option key={item.id} value={item.id}>{item.id} · {item.name}</option>)}</select></label>
+      {loading ? <div className="module-empty">Loading findings…</div> : items.map((item) => {
+        const id = String(item.finding_id ?? "");
+        const status = String(item.status ?? "unknown");
+        const sources = Array.isArray(item.sources) ? item.sources as Array<Record<string, unknown>> : [];
+        const reviews = Array.isArray(item.reviews) ? item.reviews as Array<Record<string, unknown>> : [];
+        return <article className="finding-row" key={id}><div><span className="module-kicker">{id} · {status.toUpperCase()}</span><strong>{String(item.title ?? "Untitled finding")}</strong><p>{String(item.statement ?? "")}</p><small>{sources.map((source)=>String(source.evidence_id)).join(", ")}</small>{reviews.map((review,index)=><small key={index}>Review: {String(review.decision)} by {String(review.reviewer)}</small>)}</div><div className="module-modal-actions">{status==="draft"&&<button className="secondary-button" disabled={busy} onClick={()=>void act(id,"submit")}>Submit for review</button>}{status==="submitted"&&<><button className="button-primary" disabled={busy} onClick={()=>void act(id,"accept")}>Accept</button><button className="secondary-button" disabled={busy} onClick={()=>void act(id,"reject")}>Reject</button></>}</div></article>;
+      })}
+      {!loading && !items.length && <div className="module-empty">No persisted findings for this case yet.</div>}
+      <form className="agent-task-form" onSubmit={(event)=>void create(event)}>
+        <PanelTitle eyebrow="NEW FINDING" title="Create evidence-linked draft" />
+        <label>Title<input required maxLength={200} value={title} onChange={(event)=>setTitle(event.target.value)} /></label>
+        <label>Statement<textarea required maxLength={10000} rows={3} value={statement} onChange={(event)=>setStatement(event.target.value)} /></label>
+        <label>Confidence<select value={confidence} onChange={(event)=>setConfidence(event.target.value)}><option value="undetermined">Undetermined</option><option value="low">Low</option><option value="moderate">Moderate</option><option value="high">High</option></select></label>
+        <label>Supporting evidence<select required value={evidenceId} onChange={(event)=>setEvidenceId(event.target.value)}>{caseEvidence.map((item)=><option key={item.id} value={item.id}>{item.id} · {item.name}</option>)}</select></label>
+        <label>Source rationale<textarea required rows={2} value={rationale} onChange={(event)=>setRationale(event.target.value)} /></label>
+        <button className="button-primary" disabled={busy || !caseEvidence.length}>Save finding draft</button>
+      </form>
+      {error&&<p role="alert" className="login-error">{error}</p>}{notice&&<p role="status" className="report-preview-status">{notice}</p>}
+    </Panel>
+  </>;
+}
+
+function ConnectedReportsPage() {
+  const session = useInvestigatorSession();
+  const cases = useCaseRecords().filter((item)=>item.source==="api");
+  const [caseId,setCaseId]=useState(cases[0]?.id??"");
+  const [items,setItems]=useState<Array<Record<string,unknown>>>([]);
+  const [title,setTitle]=useState("TRACE-DF investigation report");
+  const [loading,setLoading]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const refresh=async()=>{
+    if(!session?.api||!caseId){setItems([]);return;}
+    setLoading(true);setError("");
+    try{const result=await session.api.listReports(caseId);setItems(result.items as Array<Record<string,unknown>>);}
+    catch(cause){setError(cause instanceof Error?cause.message:"Could not load reports.");}
+    finally{setLoading(false);}
+  };
+  useEffect(()=>{void refresh();},[session?.api,caseId]);
+  const generate=async()=>{
+    if(!session?.api||!caseId)return;
+    setBusy(true);setError("");setNotice("");
+    try{await session.api.createReport(caseId,title);setNotice("Report snapshot generated from persisted case records.");await refresh();}
+    catch(cause){setError(cause instanceof Error?cause.message:"Report generation failed.");}
+    finally{setBusy(false);}
+  };
+  const exportReport=(item:Record<string,unknown>)=>{
+    const content=JSON.stringify(item.content??item,null,2);
+    const blob=new Blob([content],{type:"application/json;charset=utf-8"});
+    const url=window.URL.createObjectURL(blob);const anchor=document.createElement("a");
+    anchor.href=url;anchor.download=String(item.report_id??"trace-df-report")+".json";
+    document.body.appendChild(anchor);anchor.click();anchor.remove();window.URL.revokeObjectURL(url);
+  };
+  return <>
+    <ModuleHeader number="08" title="Reports and documentation" description="Generate versioned report snapshots from persisted case data." action={<Tag>Connected API</Tag>} />
+    <Panel><PanelTitle eyebrow="REPORT REGISTER" title="Backend-generated reports" />
+      <label>Case<select aria-label="Reports case" value={caseId} onChange={(event)=>setCaseId(event.target.value)}>{cases.map((item)=><option key={item.id} value={item.id}>{item.id} · {item.name}</option>)}</select></label>
+      <label>Report title<input value={title} maxLength={200} onChange={(event)=>setTitle(event.target.value)} /></label>
+      <button className="button-primary" disabled={busy||!caseId||!title.trim()} onClick={()=>void generate()}>{busy?"Generating…":"Generate report snapshot"}</button>
+      {loading?<div className="module-empty">Loading reports…</div>:items.map((item)=><article className="report-row" key={String(item.report_id)}><div><strong>{String(item.title)}</strong><small>{String(item.report_id)} · version {String(item.version)} · {String(item.status)}</small><small>Created by {String(item.created_by)} · {String(item.created_at)}</small></div><button className="secondary-button" onClick={()=>exportReport(item)}>Export JSON</button></article>)}
+      {!loading&&!items.length&&<div className="module-empty">No generated reports for this case yet.</div>}
+      {error&&<p role="alert" className="login-error">{error}</p>}{notice&&<p role="status" className="report-preview-status">{notice}</p>}
+      <div className="module-callout"><ShieldCheck size={16}/><div><strong>Report limitations</strong><span>The backend currently includes case metadata, evidence register and accepted findings. This JSON export is a persisted report snapshot, not a signed expert report or PDF.</span></div></div>
+    </Panel>
+  </>;
+}
+
 export function WorkspacePage({
   page,
   onNavigate,
@@ -509,8 +633,8 @@ export function WorkspacePage({
     "Evidence lab": EvidencePage,
     Timeline: TimelinePage,
     "AI agents": AgentsPage,
-    Findings: FindingsPage,
-    Reports: ReportsPage,
+    Findings: ConnectedFindingsPage,
+    Reports: ConnectedReportsPage,
     "Audit trail": AuditPage,
     Help: HelpPage,
   };
