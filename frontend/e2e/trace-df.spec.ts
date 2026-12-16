@@ -306,7 +306,7 @@ test("creates a server case and advances its persisted lifecycle from the case r
   await page.getByRole("button", { name: "Cases log" }).click();
   await expect(page.getByRole("button", { name: /Open Operation Vertical Slice, case CASE-002/ })).toBeVisible();
   await page.getByRole("button", { name: "Move Operation Vertical Slice to In progress" }).click();
-  await expect(page.getByRole("row").filter({ hasText: "Operation Vertical Slice" }).getByText("Processing", { exact: true })).toBeVisible();
+  await expect(page.locator(".cases-directory-row").filter({ hasText: "Operation Vertical Slice" }).getByText("Processing", { exact: true })).toBeVisible();
   expect(createCalls).toBe(1);
   expect(statusCalls).toBe(1);
   expect(authorizationHeaders.length).toBeGreaterThan(0);
