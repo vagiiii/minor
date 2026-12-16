@@ -108,6 +108,12 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [findingNotice, setFindingNotice] = useState("");
   const [auditQuery, setAuditQuery] = useState("");
   const [selectedAuditId, setSelectedAuditId] = useState<string | null>(null);
+  const [custodyEvents, setCustodyEvents] = useState<Array<Record<string, unknown>>>([]);
+  const [custodyLoading, setCustodyLoading] = useState(false);
+  const [custodyError, setCustodyError] = useState("");
+  const [custodyVerification, setCustodyVerification] = useState<{valid:boolean;events_checked:number;first_invalid_event_id:number|null}|null>(null);
+  const [custodyVerificationLoading, setCustodyVerificationLoading] = useState(false);
+  const [custodyVerificationError, setCustodyVerificationError] = useState("");
   const [eventsRevision, setEventsRevision] = useState(0);
   const { events, loading: eventsLoading, error: eventsError } = useInvestigationActivity(caseId, eventsRevision);
   const [processingProfile, setProcessingProfile] = useState<"identify" | "indicators" | "full">("full");
@@ -126,6 +132,45 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   );
   const apiEvidenceKey = apiEvidenceRecords.map((record) => record.id).join("|");
   const selectedProcessingRun = processingRuns.find((run) => run.run_id === selectedProcessingRunId) ?? null;
+
+  useEffect(() => {
+    if (section !== "custody" || session?.mode !== "api" || !session.api) {
+      setCustodyEvents([]); setCustodyLoading(false); setCustodyError("");
+      setCustodyVerification(null); setCustodyVerificationError(""); setCustodyVerificationLoading(false);
+      return;
+    }
+    const ids = evidenceRecords.filter((record) => record.origin === "api").map((record) => record.id);
+    if (!ids.length) { setCustodyEvents([]); setCustodyLoading(false); setCustodyError(""); return; }
+    let active = true;
+    setCustodyLoading(true); setCustodyError("");
+    Promise.all(ids.map(async (evidenceId) => {
+      const rows = await session.api!.getEvidenceCustody(evidenceId);
+      if (!Array.isArray(rows)) throw new Error("The API returned an invalid custody event list.");
+      return rows.map((row) => {
+        if (!row || typeof row !== "object") throw new Error("The API returned an invalid custody event.");
+        return { ...(row as Record<string, unknown>), evidence_id: evidenceId };
+      });
+    })).then((groups) => {
+      if (active) setCustodyEvents(groups.flat().sort((left,right) =>
+        String(left.ts ?? "").localeCompare(String(right.ts ?? "")) || Number(left.id ?? 0) - Number(right.id ?? 0)));
+    }).catch((cause: unknown) => {
+      if (active) { setCustodyEvents([]); setCustodyError(cause instanceof Error ? cause.message : "Could not load evidence custody history."); }
+    }).finally(() => { if (active) setCustodyLoading(false); });
+    return () => { active = false; };
+  }, [caseId, section, session?.mode, session?.api, evidenceRecords]);
+
+  useEffect(() => {
+    if (section !== "custody" || session?.mode !== "api" || !session.api || session.profile.role !== "admin") {
+      setCustodyVerification(null); setCustodyVerificationError(""); setCustodyVerificationLoading(false); return;
+    }
+    let active = true;
+    setCustodyVerificationLoading(true); setCustodyVerificationError("");
+    session.api.verifyCustodyChain().then((result) => { if (active) setCustodyVerification(result); })
+      .catch((cause: unknown) => {
+        if (active) { setCustodyVerification(null); setCustodyVerificationError(cause instanceof Error ? cause.message : "Could not verify the custody chain."); }
+      }).finally(() => { if (active) setCustodyVerificationLoading(false); });
+    return () => { active = false; };
+  }, [section, session?.mode, session?.api, session?.profile.role]);
 
   useEffect(() => {
     if (section !== "graph" || session?.mode !== "api" || !session.api) {
@@ -720,17 +765,41 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
             </div>
           </>}
         </section>}
-{section === "custody" && <section className="panel case-module-panel"><div className="panel-header"><div><div className="panel-kicker">EVIDENCE PROVENANCE <span>09.01</span></div><h2>Chain of custody</h2></div><ShieldCheck size={18}/></div><EmptyCaseState title="No authoritative custody events" detail="Custody records must be appended by the backend with actor, timestamp, action and evidence reference. No such service exists yet." /></section>}
+{section === "custody" && <section className="panel case-module-panel">
+          <div className="panel-header"><div><div className="panel-kicker">EVIDENCE PROVENANCE <span>09.01</span></div><h2>Chain of custody</h2></div><ShieldCheck size={18}/></div>
+          {session?.mode !== "api" ? <EmptyCaseState title="Demo custody preview only" detail="Synthetic demo records do not create authoritative custody events. Connect to the backend to inspect server-recorded evidence handling."/> :
+            <>
+              {session.profile.role === "admin" && <div className="module-callout"><ShieldCheck size={16}/><div><strong>{custodyVerificationLoading ? "Verifying append-only custody chain…" : custodyVerification ? custodyVerification.valid ? "Custody hash chain verified" : "Custody hash-chain integrity failure" : "Custody chain verification unavailable"}</strong><span>{custodyVerificationError || (custodyVerification ? (custodyVerification.events_checked + " events checked" + (custodyVerification.valid ? "; no broken link detected." : "; first invalid event ID: " + custodyVerification.first_invalid_event_id + ".")) : "The administrator verification endpoint checks the global custody event chain, not only this case.")}</span></div></div>}
+              {custodyLoading ? <div className="module-empty">Loading server-recorded custody history for this case…</div> :
+                custodyError ? <p className="login-error" role="alert">{custodyError}</p> :
+                custodyEvents.length ? <div className="audit-browser-grid"><div className="audit-list">{custodyEvents.map((event,index) => {
+                  const details = event.details && typeof event.details === "object" ? event.details as Record<string,unknown> : {};
+                  const eventId = String(event.id ?? index);
+                  const timestamp = typeof event.ts === "string" ? event.ts : "Timestamp unavailable";
+                  const parsed = new Date(timestamp);
+                  const displayTime = Number.isNaN(parsed.getTime()) ? timestamp : parsed.toLocaleString("en-GB",{timeZone:"UTC",timeZoneName:"short"});
+                  return <article className="audit-row" key={eventId}>
+                    <div className="audit-icon"><ShieldCheck size={16}/></div>
+                    <div className="audit-main"><strong>{String(event.action ?? "Unknown action").replace(/_/g," ")}</strong><span>{String(event.evidence_id ?? "Unknown evidence")} · event #{eventId}</span></div>
+                    <div className="audit-meta"><span>{String(event.actor ?? "Unknown actor")}</span><time>{displayTime}</time></div>
+                    <details className="custody-event-details"><summary>Inspect hashes and event details</summary><dl className="detail-grid-list">
+                      <div><dt>Previous hash</dt><dd>{String(event.prev_hash ?? "Not supplied")}</dd></div><div><dt>Event hash</dt><dd>{String(event.event_hash ?? "Not supplied")}</dd></div><div><dt>Details</dt><dd><code>{JSON.stringify(details)}</code></dd></div>
+                    </dl></details>
+                  </article>;
+                })}</div></div> : <EmptyCaseState title="No custody events for this case" detail="The connected API returned no server-recorded custody events for the evidence currently registered in this case."/>}
+              <div className="module-callout"><LockKeyhole size={16}/><div><strong>Read-only custody history.</strong><span>Events are retrieved from the backend per evidence item. The administrator integrity check covers the complete global chain; an intact hash chain does not independently prove acquisition accuracy or source authenticity.</span></div></div>
+            </>}
+        </section>}
         {section === "audit" && <section className="panel case-module-panel">
           <div className="panel-header"><div><div className="panel-kicker">CASE HISTORY <span>10.01</span></div><h2>Case audit log</h2></div><FileClock size={18}/></div>
           {events.length ? <>
             <label className="module-search case-audit-search"><Search size={14}/><input value={auditQuery} onChange={(event)=>setAuditQuery(event.target.value)} placeholder="Search this case's activity" aria-label="Search case audit events"/></label>
             <div className="audit-browser-grid">
-              <div className="audit-list">{visibleAuditEvents.map((event)=><button type="button" key={event.id} className={"audit-row audit-row-button "+(selectedAuditEvent?.id===event.id?"audit-row-selected":"")} aria-pressed={selectedAuditEvent?.id===event.id} onClick={()=>setSelectedAuditId(event.id)}><div className="audit-icon"><Clock3 size={16}/></div><div className="audit-main"><strong>{event.title}</strong><span>{event.id} · {event.source}</span></div><div className="audit-meta"><span>DEMO ACTOR</span><time>{event.date} · {event.time}</time></div></button>)}{!visibleAuditEvents.length&&<div className="module-empty">No case activity matches this search.</div>}</div>
+              <div className="audit-list">{visibleAuditEvents.map((event)=><button type="button" key={event.id} className={"audit-row audit-row-button "+(selectedAuditEvent?.id===event.id?"audit-row-selected":"")} aria-pressed={selectedAuditEvent?.id===event.id} onClick={()=>setSelectedAuditId(event.id)}><div className="audit-icon"><Clock3 size={16}/></div><div className="audit-main"><strong>{event.title}</strong><span>{event.id} · {event.source}</span></div><div className="audit-meta"><span>{event.actor || (session?.mode === "api" ? "API actor unavailable" : "DEMO ACTOR")}</span><time>{event.date} · {event.time}</time></div></button>)}{!visibleAuditEvents.length&&<div className="module-empty">No case activity matches this search.</div>}</div>
               <aside className="audit-inspector" aria-live="polite">{selectedAuditEvent?<><span className="module-kicker">EVENT DETAIL / {selectedAuditEvent.id}</span><h3>{selectedAuditEvent.title}</h3><dl className="detail-grid-list"><div><dt>Displayed time</dt><dd>{selectedAuditEvent.date} · {selectedAuditEvent.time}</dd></div><div><dt>Source reference</dt><dd>{selectedAuditEvent.source}</dd></div><div><dt>Actor</dt><dd>{selectedAuditEvent.actor || (session?.mode === "api" ? "Not returned by API" : "Demo investigator")}</dd></div><div><dt>Provenance</dt><dd>{session?.mode === "api" ? "Flask case activity" : "Synthetic case event"}</dd></div></dl></>:<div className="module-empty">Choose a case activity record to inspect.</div>}</aside>
             </div>
           </> : <EmptyCaseState title="No case activity recorded" detail="Authoritative audit records will be supplied by the backend. This panel does not create audit events."/>}
-          <div className="module-callout"><LockKeyhole size={16}/><div><strong>This is not an authoritative audit log.</strong><span>Server-side actor identity, trusted timestamps, request context and append-only history are still required.</span></div></div>
+          <div className="module-callout"><LockKeyhole size={16}/><div><strong>{session?.mode === "api" ? "Server-recorded case activity." : "This is not an authoritative audit log."}</strong><span>{session?.mode === "api" ? "Activity is read from the authenticated case activity endpoint. It is separate from the evidence custody hash chain and may not include every security event." : "Server-side actor identity, trusted timestamps, request context and append-only history are still required."}</span></div></div>
         </section>}
 {showEvidenceForm && <div className="module-modal-backdrop" onMouseDown={(event)=>{if(event.target===event.currentTarget&&!uploadBusy)clearUploadForm();}}>
         <form className="module-modal evidence-draft-modal" role="dialog" aria-modal="true" aria-labelledby="evidence-draft-title" onSubmit={submitEvidenceDraft}>
