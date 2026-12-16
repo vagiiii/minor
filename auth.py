@@ -3,6 +3,9 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+
 from flask import g, request
 
 from .db import get_db
@@ -109,6 +112,41 @@ def require_role(*roles):
             return fn(*args, **kwargs)
         return wrapper
     return deco
+
+
+_password_hasher = PasswordHasher()
+
+
+def hash_password(password):
+    if not isinstance(password, str) or len(password) < 12:
+        raise ValueError("Password must contain at least 12 characters.")
+    return _password_hasher.hash(password)
+
+
+def verify_password(password_hash, password):
+    if not isinstance(password_hash, str) or not password_hash or not isinstance(password, str):
+        return False
+    try:
+        return _password_hasher.verify(password_hash, password)
+    except (VerifyMismatchError, VerificationError, InvalidHashError):
+        return False
+
+
+def issue_password_login(db, username, role, expires_in_hours=8):
+    token = secrets.token_urlsafe(32)
+    expires_at = (datetime.now(timezone.utc) + timedelta(hours=expires_in_hours)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    db.execute(
+        "UPDATE users SET token_hash=?, expires_at=?, revoked_at=NULL WHERE username=?",
+        (hash_token(token), expires_at, username),
+    )
+    db.commit()
+    return {
+        "access_token": token,
+        "token_type": "Bearer",
+        "expires_at": expires_at,
+        "username": username,
+        "role": role,
+    }
 
 
 WRITE = ("investigator", "admin")
