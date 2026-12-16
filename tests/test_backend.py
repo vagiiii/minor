@@ -1710,6 +1710,9 @@ def test_upload_storage_failure_rolls_back_record_and_cleans_temporary_file(clie
     from minor import evidence as evidence_module
 
     case_id = create_case(client, admin_token)
+    with app.app_context():
+        from minor.db import get_db
+        baseline_custody = get_db().execute("SELECT COUNT(*) FROM custody_events").fetchone()[0]
 
     def fail_replace(_source, _destination):
         raise OSError("synthetic storage failure")
@@ -1722,12 +1725,15 @@ def test_upload_storage_failure_rolls_back_record_and_cleans_temporary_file(clie
     with app.app_context():
         db = evidence_module.get_db()
         assert db.execute("SELECT COUNT(*) FROM evidence").fetchone()[0] == 0
-        assert db.execute("SELECT COUNT(*) FROM custody_events").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM custody_events").fetchone()[0] == baseline_custody
     assert not list(Path(app.config["QUARANTINE_DIR"]).glob(".incoming-*"))
 
 
 def test_upload_empty_file_leaves_no_temporary_file_or_record(client, admin_token, app):
     case_id = create_case(client, admin_token)
+    with app.app_context():
+        from minor.db import get_db
+        baseline_custody = get_db().execute("SELECT COUNT(*) FROM custody_events").fetchone()[0]
     response = upload_text(client, admin_token, case_id, b"")
 
     assert response.status_code == 400
@@ -1735,5 +1741,5 @@ def test_upload_empty_file_leaves_no_temporary_file_or_record(client, admin_toke
         from minor.db import get_db
         db = get_db()
         assert db.execute("SELECT COUNT(*) FROM evidence").fetchone()[0] == 0
-        assert db.execute("SELECT COUNT(*) FROM custody_events").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM custody_events").fetchone()[0] == baseline_custody
     assert not list(Path(app.config["QUARANTINE_DIR"]).glob(".incoming-*"))
