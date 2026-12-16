@@ -1,4 +1,5 @@
 import json
+import uuid
 
 from flask import Blueprint, current_app, g, jsonify, request
 
@@ -84,6 +85,96 @@ def run_processing():
     out = run_dict(row)
     out["artifact_count"] = len(result["artifacts"])
     return jsonify(out), 201
+
+
+@bp.post("/enqueue")
+@require_role(*WRITE)
+def enqueue_processing():
+    """Persist a processing request and return immediately; a worker executes it."""
+    db = get_db()
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return err("JSON request body is required")
+    evidence_id = body.get("evidence_id")
+    ev = get_evidence(db, evidence_id if isinstance(evidence_id, str) else "")
+    if not ev:
+        return err("evidence not found", 404)
+    profile = body.get("profile", "full")
+    if profile not in forensic.PROFILES:
+        return err(f"unknown profile; choose one of {sorted(forensic.PROFILES)}")
+    options = body.get("options") or {}
+    if not isinstance(options, dict):
+        return err("options must be an object")
+    try:
+        forensic.parse_tz(options.get("assume_timezone", "UTC"))
+        year = int(options.get("syslog_year", ev["added_at"][:4]))
+        if year < 1970 or year > 9999:
+            raise ValueError("syslog_year must be between 1970 and 9999")
+    except (ValueError, TypeError) as exc:
+        return err(str(exc))
+    integrity = check_integrity(db, ev, g.user)
+    if not integrity["match"]:
+        record(db, ev["case_id"], ev["evidence_id"], "processing_refused", g.user,
+               {"reason": integrity["status"], "queued": False})
+        db.commit()
+        return err("integrity check failed; processing refused", 409, integrity=integrity)
+    safe_options = {"assume_timezone": options.get("assume_timezone", "UTC"), "syslog_year": year}
+    job_id = "JOB-" + uuid.uuid4().hex[:16].upper()
+    created_at = now_iso()
+    db.execute(
+        "INSERT INTO processing_jobs(job_id,evidence_id,profile,options_json,status,created_by,created_at) "
+        "VALUES(?,?,?,?,?,?,?)",
+        (job_id, ev["evidence_id"], profile, json.dumps(safe_options, sort_keys=True),
+         "queued", g.user, created_at),
+    )
+    record(db, ev["case_id"], ev["evidence_id"], "processing_job_queued", g.user,
+           {"job_id": job_id, "profile": profile})
+    db.commit()
+    return jsonify({"job_id": job_id, "evidence_id": ev["evidence_id"], "profile": profile,
+                    "status": "queued", "created_at": created_at}), 202
+
+
+@bp.get("/jobs/<job_id>")
+@require_role()
+def read_processing_job(job_id):
+    db = get_db()
+    row = db.execute(
+        "SELECT j.*, e.case_id FROM processing_jobs j JOIN evidence e ON e.evidence_id=j.evidence_id "
+        "WHERE j.job_id=?", (job_id,)
+    ).fetchone()
+    if not row or (g.role != "admin" and not db.execute(
+        "SELECT 1 FROM case_members WHERE case_id=? AND username=?",
+        (row["case_id"], g.user),
+    ).fetchone()):
+        return err("job not found", 404)
+    return jsonify({key: row[key] for key in (
+        "job_id", "evidence_id", "profile", "status", "created_at", "started_at",
+        "finished_at", "attempts", "run_id", "error"
+    )})
+
+
+@bp.get("/jobs")
+@require_role()
+def list_processing_jobs():
+    db = get_db()
+    evidence_id = request.args.get("evidence_id")
+    sql = ("SELECT j.*, e.case_id FROM processing_jobs j JOIN evidence e ON e.evidence_id=j.evidence_id")
+    args = []
+    if evidence_id:
+        sql += " WHERE j.evidence_id=?"
+        args.append(evidence_id)
+    elif g.role != "admin":
+        sql += " JOIN case_members m ON m.case_id=e.case_id WHERE m.username=?"
+        args.append(g.user)
+    sql += " ORDER BY j.created_at DESC LIMIT 200"
+    rows = db.execute(sql, args).fetchall()
+    return jsonify([{key: row[key] for key in (
+        "job_id", "evidence_id", "profile", "status", "created_at", "started_at",
+        "finished_at", "attempts", "run_id", "error"
+    )} for row in rows if g.role == "admin" or db.execute(
+        "SELECT 1 FROM case_members WHERE case_id=? AND username=?",
+        (row["case_id"], g.user),
+    ).fetchone()])
 
 
 @bp.get("")
