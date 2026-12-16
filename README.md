@@ -42,7 +42,7 @@ The current `main` branch contains an initial Flask backend at the repository ro
 | Evidence intake | Multipart upload to a quarantine directory | Development implementation; security hardening still required |
 | Integrity | SHA-256 acquisition digest and re-verification | Detects changes to stored originals; does not establish authenticity/admissibility |
 | Chain of custody | Hash-linked event records and verification | Application log, not blockchain or digitally signed evidence |
-| Processing | Bounded UTF-8 indicator/timestamp extraction; classic PCAP Ethernet IPv4/IPv6 base-header, VLAN, TCP/UDP metadata and DNS-question extraction; ZIP central-directory and SQLite schema metadata | No PCAPNG, packet reassembly, payload decoding, archive extraction, SQLite row queries, disk/memory image parsing or EWF adapter |
+| Processing | Bounded UTF-8 indicator/timestamp extraction; classic PCAP Ethernet IPv4/IPv6 base-header, VLAN, TCP/UDP metadata and DNS-question extraction; ZIP central-directory and SQLite schema metadata | No PCAPNG, packet reassembly, payload decoding, archive extraction, SQLite row queries, filesystem parsing/recovery, memory image parsing or EWF adapter |
 | Timeline | Events derived from supported completed processing artifacts | Limited to what the current parser extracts |
 | Correlation | Exact indicator type/value matches across evidence items | A match is a lead for review, not proof of a relationship |
 | Graph | Evidence and shared-indicator nodes/edges | No graph database or semantic entity-resolution engine |
@@ -119,7 +119,7 @@ The API enforces a transition table. The frontend prototype currently has its ow
 
 The current deterministic processor can identify a number of file signatures and extract pattern-based indicators and timestamps from supported UTF-8 text.
 
-It can identify formats including common images/documents, ZIP containers, PE/ELF executables, SQLite, gzip, PCAP/PCAPNG and EWF. Bounded adapters now inspect ZIP central-directory metadata without extracting members, SQLite schema metadata using an immutable read-only connection, and classic-PCAP Ethernet IPv4/IPv6 base headers, VLAN tags, TCP/UDP metadata and DNS questions. Text extraction includes validated IPv6 and MD5/SHA-1/SHA-256 indicators. Identification does not mean the file is fully parsed.
+It can identify formats including common images/documents, ZIP containers, PE/ELF executables, SQLite, gzip, PCAP/PCAPNG and EWF. Bounded adapters now inspect ZIP central-directory metadata without extracting members, SQLite schema metadata using an immutable read-only connection, MBR/GPT partition-table metadata (GPT header and entry CRCs verified, without mounting filesystems), and classic-PCAP Ethernet IPv4/IPv6 base headers, VLAN tags, TCP/UDP metadata and DNS questions. Text extraction includes validated IPv6 and MD5/SHA-1/SHA-256 indicators. Identification does not mean the file is fully parsed.
 
 The current source explicitly requires specialist adapters for full EWF/PCAPNG handling. Full disk-image parsing, memory analysis with Volatility 3, packet reassembly, TCP stream reconstruction, payload decoding, broad structured-log support and LLM orchestration are not implemented.
 
