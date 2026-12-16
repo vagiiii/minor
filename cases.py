@@ -177,14 +177,31 @@ def change_status(case_id):
     row = get_case(db, case_id)
     if not row:
         return err("case not found", 404)
-    new = (request.get_json(silent=True) or {}).get("status")
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return err("a JSON object with status is required")
+    new = body.get("status")
     if new not in TRANSITIONS.get(row["status"], set()):
         return err(f"cannot move from '{row['status']}' to '{new}'", 400,
                    allowed=sorted(TRANSITIONS[row["status"]]))
+    if new == "closed":
+        if body.get("acknowledged") is not True:
+            return err("explicit investigator acknowledgement is required to close a case", 400)
+        evidence_count = db.execute("SELECT COUNT(*) FROM evidence WHERE case_id=?", (case_id,)).fetchone()[0]
+        finding_rows = db.execute("SELECT status FROM findings WHERE case_id=?", (case_id,)).fetchall()
+        report_count = db.execute(
+            "SELECT COUNT(*) FROM reports WHERE case_id=? AND status='generated'", (case_id,)
+        ).fetchone()[0]
+        if evidence_count < 1:
+            return err("case closure requires at least one registered evidence item", 409)
+        if not finding_rows or any(item["status"] != "accepted" for item in finding_rows):
+            return err("case closure requires at least one finding and every finding must be accepted by a reviewer", 409)
+        if report_count < 1:
+            return err("case closure requires a persisted generated report snapshot", 409)
     now = now_iso()
     db.execute("UPDATE cases SET status=?, updated_at=?, closed_at=CASE WHEN ?='closed' THEN ? ELSE closed_at END"
                " WHERE case_id=?", (new, now, new, now, case_id))
-    record(db, case_id, None, "case_status_changed", g.user, {"from": row["status"], "to": new})
+    record(db, case_id, None, "case_status_changed", g.user, {"from": row["status"], "to": new, "acknowledged": body.get("acknowledged") is True})
     return jsonify(case_dict(db, get_case(db, case_id)))
 
 
