@@ -356,10 +356,6 @@ export class TraceDfApi {
     });
   }
 
-  async reviewFinding(findingId: string, decision: "accepted" | "rejected" | "needs_revision", note = ""): Promise<unknown> {
-    return this.request("/api/findings/" + encodeURIComponent(findingId) + "/review", { method: "POST", body: JSON.stringify({ decision, note }) });
-  }
-
 
   async runAgent(caseId: string, agentId: "evidence_inventory" | "artifact_review" | "timeline_review" | "correlation_review" | "historical_review", objective: string): Promise<unknown> {
     return this.request("/api/agents/run", { method: "POST", body: JSON.stringify({ case_id: caseId, agent_id: agentId, objective }) });
@@ -367,20 +363,6 @@ export class TraceDfApi {
 
   async listAgentTasks(caseId: string): Promise<{ items: unknown[] }> {
     return this.request("/api/agents/tasks?case_id=" + encodeURIComponent(caseId));
-  }
-
-  async listFindings(caseId: string): Promise<{ case_id: string; items: unknown[] }> {
-    return this.request("/api/cases/" + encodeURIComponent(caseId) + "/findings");
-  }
-
-  async createFinding(caseId: string, input: { title: string; statement: string; confidence: string; limitations: string[]; sources: Array<{ evidence_id: string; rationale: string; artifact_id?: number }> }): Promise<unknown> {
-    return this.request("/api/cases/" + encodeURIComponent(caseId) + "/findings", {
-      method: "POST", body: JSON.stringify(input),
-    });
-  }
-
-  async submitFinding(findingId: string): Promise<unknown> {
-    return this.request("/api/findings/" + encodeURIComponent(findingId) + "/submit", { method: "POST" });
   }
 
   async listReports(caseId: string): Promise<{ case_id: string; items: unknown[] }> {
@@ -409,6 +391,10 @@ export class TraceDfApi {
     } finally {
       window.clearTimeout(timeout);
     }
+  }
+
+  async exportReportMarkdown(reportId: string): Promise<string> {
+    return this.request<string>("/api/reports/" + encodeURIComponent(reportId) + "/export.md");
   }
 
   async createReport(caseId: string, title: string): Promise<unknown> {
