@@ -44,5 +44,6 @@ export interface InvestigatorProfile {
   initials: string;
   department: string;
   roleLabel: string;
+  role?: "admin" | "investigator" | "reviewer";
   description: string;
 }
