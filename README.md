@@ -1,224 +1,171 @@
-# NEXORA
-### An Evidence-Centric Digital Forensics & Investigation Intelligence Platform
+# TRACE-DF
+### Evidence-Centric Digital Forensics & Investigation Intelligence Platform
 
 **Beyond Evidence. Towards Intelligence.**
 
-NEXORA is an academic project focused on developing an intelligent digital forensics and investigation platform. It aims to bring together digital evidence management, forensic analysis, evidence correlation, investigation timelines, and AI-assisted insights within a unified environment.
+TRACE-DF is an academic cybersecurity project exploring an evidence-centred, case-based digital-forensics workflow. The project aims to help investigators organise cases, preserve digital evidence, examine supported artifacts, correlate indicators, reconstruct timelines and document investigative activity.
 
-The project explores how technologies such as artificial intelligence, knowledge graphs, digital forensics, and blockchain-based integrity mechanisms can support investigators in organizing and understanding complex digital evidence.
-
-> **Project Status:** Under Development  
-> **Academic Session:** 2026–2027  
-> **Domain:** Cybersecurity | Digital Forensics | Artificial Intelligence
+> **Project status:** Under development. The repository's `main` branch currently contains an initial Python/Flask backend. The React/TypeScript frontend prototype is being developed separately in [PR #1](https://github.com/vagiiii/minor/pull/1). The two are not yet integrated into a tested end-to-end application.
+>
+> **Academic session:** 2026–2027  
+> **Domain:** Cybersecurity · Digital Forensics · Investigation Intelligence
 
 ---
 
-## 1. Project Overview
+## 1. Project objective
 
-Digital investigations often involve large volumes of evidence collected from different sources and formats. Analyzing these independently can make it difficult to identify relationships, reconstruct events, and maintain a clear record of investigative activities.
+Digital investigations can involve evidence from many devices, formats and sources. Investigators need to preserve source material, understand where extracted artifacts came from, examine relationships, review possible correlations and maintain a defensible record of actions.
 
-NEXORA aims to address these challenges through an evidence-centric platform that combines forensic data handling with intelligent investigation support.
+TRACE-DF is intended to support this workflow:
 
-Its proposed approach focuses on:
+1. Create and manage an investigation case.
+2. Register evidence and preserve the original source material.
+3. Calculate and record a trusted integrity digest.
+4. Process supported formats and retain processing provenance.
+5. Review extracted artifacts and time-based events.
+6. Explore cross-evidence indicators and relationships.
+7. Record investigator decisions and findings.
+8. Prepare structured reports and maintain case history.
 
-- Secure digital evidence management.
-- Evidence integrity verification using cryptographic hashing.
-- Forensic metadata extraction and analysis.
-- Timeline reconstruction and event correlation.
-- Knowledge graph-based evidence relationships.
-- AI-assisted investigation insights.
-- Structured investigation and case reports.
+This is the intended product workflow. Not every capability is implemented.
 
-## 2. Problem Identification
+## 2. Current repository state
 
-Digital forensic investigations face several challenges:
+The current `main` branch contains an initial Flask backend at the repository root:
 
-- **Evidence fragmentation:** Digital evidence is distributed across multiple sources and formats.
-- **Manual investigation:** Correlating evidence and identifying patterns can be time-consuming.
-- **Limited contextual analysis:** Individual artifacts may not provide sufficient investigative context.
-- **Evidence integrity:** Maintaining verifiable records of evidence handling is essential.
-- **Relationship discovery:** Identifying connections between people, devices, events, and digital artifacts can be difficult.
+| Area | Current state | Boundary |
+|---|---|---|
+| Python API | Flask application factory and JSON API blueprints | Initial implementation; not production deployed |
+| Database | SQLite schema | No migration framework or production database deployment |
+| Authentication | Bearer-token checks and CLI user creation | No browser login, token expiry, revocation or refresh API |
+| Case management | Create, list, read, status transitions, manifest and activity routes | No general case editing, assignment, pagination or case-level ACLs |
+| Evidence intake | Multipart upload to a quarantine directory | Development implementation; security hardening still required |
+| Integrity | SHA-256 acquisition digest and re-verification | Detects changes to stored originals; does not establish authenticity/admissibility |
+| Chain of custody | Hash-linked event records and verification | Application log, not blockchain or digitally signed evidence |
+| Processing | File identification and deterministic text indicator/timestamp extraction | Narrow support; not full disk, memory or PCAP parsing |
+| Timeline | Events derived from supported completed processing artifacts | Limited to what the current parser extracts |
+| Correlation | Exact indicator type/value matches across evidence items | A match is a lead for review, not proof of a relationship |
+| Graph | Evidence and shared-indicator nodes/edges | No graph database or semantic entity-resolution engine |
+| AI agents | Not implemented | No agent orchestration or model execution |
+| Findings and reports | Not implemented as backend workflows | No finding approval or report-generation/export APIs |
+| Frontend | React/TypeScript prototype in PR #1 | Not yet part of `main` and not connected to Flask |
 
-NEXORA aims to explore an integrated approach to these problems.
+## 3. Technology stack
 
-## 3. Proposed Solution
-
-NEXORA proposes an intelligent digital forensics and investigation environment with the following capabilities:
-
-1. **Evidence Management:** Organizing digital artifacts and maintaining evidence records.
-2. **Integrity Verification:** Generating cryptographic hashes to detect changes in registered evidence.
-3. **Forensic Analysis:** Extracting and organizing relevant metadata and artifacts.
-4. **Knowledge Graphs:** Representing relationships between evidence, entities, and events.
-5. **AI-Assisted Investigation:** Supporting evidence interpretation, pattern identification, and investigation recommendations.
-6. **Case Documentation:** Generating structured reports and maintaining investigation history.
-
-The platform is designed around investigator review and decision-making. AI-generated findings are intended to support investigators rather than replace professional judgment.
-
-## 4. Proposed System Architecture
-
-The proposed architecture consists of the following major components:
-
-```text
-              DIGITAL EVIDENCE SOURCES
-                         |
-                         v
-                EVIDENCE ACQUISITION
-                         |
-                         v
-              INTEGRITY VERIFICATION
-                  (SHA-256 Hashing)
-                         |
-                         v
-              FORENSIC PROCESSING
-                         |
-             +-----------+-----------+
-             |           |           |
-             v           v           v
-          Metadata   Artifact     Evidence
-          Extraction Analysis     Normalization
-             |           |           |
-             +-----------+-----------+
-                         |
-                         v
-                KNOWLEDGE GRAPH
-                         |
-                         v
-              AI-ASSISTED ANALYSIS
-                         |
-             +-----------+-----------+
-             |           |           |
-             v           v           v
-          Timeline   Relationship  Investigation
-          Analysis    Discovery     Insights
-             |           |           |
-             +-----------+-----------+
-                         |
-                         v
-              INVESTIGATOR REVIEW
-                         |
-                         v
-              REPORT GENERATION
-                         |
-                         v
-                CASE MANAGEMENT
-```
-
-*This diagram represents the proposed architecture and does not imply that every component has been implemented.*
-
-## 5. Key Features
-
-The following capabilities are part of the project's development direction:
-
-| Feature | Purpose |
+| Layer | Technology currently present |
 |---|---|
-| Evidence Management | Organize and maintain digital evidence records |
-| Hash Verification | Verify evidence integrity through cryptographic hashes |
-| Metadata Analysis | Extract useful information from digital artifacts |
-| Timeline Reconstruction | Organize events chronologically |
-| Knowledge Graph | Represent relationships between entities and evidence |
-| AI-Assisted Analysis | Support investigative reasoning and pattern identification |
-| Case Management | Maintain investigation records and case status |
-| Report Generation | Produce structured investigation documentation |
-| Audit Trail | Maintain records of evidence-related activities |
+| Frontend prototype | React 19, TypeScript, Vite |
+| Frontend motion | Motion for React |
+| Frontend icons | Lucide React |
+| Backend | Python, Flask and Click |
+| Database | SQLite |
+| Integrity digest | Python `hashlib`, SHA-256 |
+| Backend API | Flask JSON endpoints and multipart evidence upload |
 
-Features will be documented as implemented as development progresses.
+The backend implementation is **Python/Flask, not Java/Spring Boot**. The frontend uses React and TypeScript. These are independent code areas until API authentication, DTOs and integration are agreed and tested.
 
-## 6. Technology and Research Direction
+Technologies such as Volatility 3, The Sleuth Kit, a graph database, an AI orchestration framework, Docker and external AI services are candidates for future evaluation. They are not represented as installed or integrated in the current backend.
 
-NEXORA explores the use of the following technologies and concepts. The final technology stack will depend on implementation and testing.
+## 4. Current Python API
 
-| Area | Technologies / Concepts |
+The Flask application factory is `create_app` in the repository-root Python package. The current API prefix is `/api`.
+
+| Method | Endpoint | Current purpose |
+|---|---|---|
+| GET | `/api/health` | Public health check |
+| POST | `/api/cases` | Create a case |
+| GET | `/api/cases` | List cases |
+| GET | `/api/cases/{case_id}` | Retrieve a case |
+| PATCH | `/api/cases/{case_id}/status` | Apply an allowed case status transition |
+| GET | `/api/cases/{case_id}/manifest` | Evidence manifest and digest |
+| GET | `/api/cases/{case_id}/activity` | Case activity/custody records |
+| POST | `/api/evidence/upload` | Multipart evidence upload using `case_id` and `file` |
+| GET | `/api/evidence` | List evidence, optionally filtered by `case_id` |
+| GET | `/api/evidence/{evidence_id}` | Retrieve evidence metadata |
+| POST | `/api/evidence/{evidence_id}/verify` | Re-hash the stored original and record the result |
+| GET | `/api/evidence/{evidence_id}/custody` | Evidence custody history |
+| POST | `/api/processing` | Run a supported processing profile |
+| GET | `/api/processing` | List processing runs |
+| GET | `/api/processing/{run_id}` | Retrieve a processing run |
+| GET | `/api/artifacts` | List artifacts for an evidence item or processing run |
+| GET | `/api/timeline?case_id=...` | Build a timeline from extracted events |
+| GET | `/api/correlation?case_id=...` | Return exact cross-evidence indicator matches |
+| GET | `/api/graph?case_id=...` | Return evidence/indicator nodes and edges |
+| GET | `/api/custody/verify` | Verify the hash-linked custody sequence |
+
+All routes except `GET /api/health` require a bearer token. User roles currently defined in code are `admin`, `investigator` and `reviewer`. Users and tokens are created through a Flask CLI command; the backend does not yet expose a browser login/session API.
+
+### Case lifecycle
+
+The backend case statuses are:
+
+- `open`
+- `in_progress`
+- `under_review`
+- `closed`
+- `archived`
+
+The API enforces a transition table. The frontend prototype currently has its own local demonstration labels; a deliberate mapping is required before integration.
+
+## 5. Current forensic processing boundaries
+
+The current deterministic processor can identify a number of file signatures and extract pattern-based indicators and timestamps from supported UTF-8 text.
+
+It can identify formats including common images/documents, ZIP containers, PE/ELF executables, SQLite, gzip, PCAP/PCAPNG and EWF. Identification does not mean the file is fully parsed.
+
+The current source explicitly requires specialist adapters for full EWF/PCAP handling. Full disk-image parsing, memory analysis with Volatility 3, full PCAP analysis, broad structured-log support and AI-assisted analysis are not implemented.
+
+Exact indicator matches and extracted timestamps should be treated as investigative leads. They must retain source references and be reviewed by an investigator.
+
+## 6. Evidence integrity and responsible handling
+
+The current backend calculates SHA-256 during evidence acquisition, stores uploaded files in a quarantine directory, and can re-hash the stored original during a later integrity check.
+
+The custody implementation links each event to the previous event hash. This is a hash-linked application log. It is **not blockchain**, a digital-signature system or an externally anchored ledger.
+
+Before real evidence is ever handled, the system requires reviewed access control, private storage, secure configuration, upload failure cleanup, transaction/concurrency design, encryption and backup policy, retention/deletion policy, monitoring and deployment hardening.
+
+**Use synthetic training files only. Do not upload real, confidential or personal forensic evidence to the current development build.**
+
+## 7. Frontend prototype
+
+The React frontend is currently developed on [`feature/trace-df-frontend-foundation`](https://github.com/vagiiii/minor/tree/feature/trace-df-frontend-foundation) and proposed for integration through [PR #1](https://github.com/vagiiii/minor/pull/1).
+
+The prototype includes:
+- Investigator Dashboard and multi-case register.
+- Case-specific workspace routes and ten module sections.
+- Local create/edit/status interactions for demonstration records.
+- Sample graph exploration with node search, type filtering, zoom and an inspector.
+- Metadata-only local evidence drafts.
+- Motion-based page transitions and responsive layouts.
+
+The frontend is not yet connected to the Flask backend. Its browser-local demo records are not the shared case database. The evidence draft UI does not upload or hash file bytes.
+
+## 8. Team ownership
+
+| Team member | Responsibility |
 |---|---|
-| Programming | Python |
-| Frontend | React |
-| Backend | Flask / FastAPI |
-| Digital Forensics | Metadata and artifact analysis |
-| Artificial Intelligence | Machine learning and AI-assisted analysis |
-| Knowledge Representation | Knowledge graphs |
-| Evidence Integrity | SHA-256 hashing |
-| Blockchain | Tamper-evident audit mechanisms |
-| Data Storage | Relational and graph databases |
-| Deployment | Docker |
+| Vagisha Goyal — 0827CY241071 | React/TypeScript frontend, UI/UX, animation, accessibility and frontend integration |
+| Vaidika Rai — 0827CY241072 | Python/Flask backend, data model, API, evidence handling, processing and backend tests |
+| Shared | Requirements, API contract, security review, integration testing and final acceptance |
 
-**Note:** Technologies listed here are proposed or under consideration unless confirmed in the implementation.
-
-## 7. Evidence Integrity and Responsible AI
-
-NEXORA emphasizes the importance of trustworthy digital investigations.
-
-- Cryptographic hashes can help detect changes to evidence after acquisition.
-- Evidence handling activities should be recorded through an auditable chain of custody.
-- Blockchain, if implemented, is intended to support tamper-evident audit records rather than store sensitive evidence directly.
-- AI-generated insights should remain explainable and traceable to their supporting evidence.
-- Investigators must validate findings before using them in formal reports.
-
-NEXORA does not claim that hashing or blockchain alone establishes the authenticity or legal admissibility of evidence.
-
-## 8. Project Workflow
-
-The proposed investigation workflow is:
-
-1. Create an investigation case.
-2. Register and acquire digital evidence.
-3. Generate integrity hashes.
-4. Extract and normalize forensic information.
-5. Analyze artifacts and identify relevant entities.
-6. Build relationships between evidence and events.
-7. Perform timeline and contextual analysis.
-8. Review AI-assisted findings.
-9. Generate an investigation report.
-10. Maintain case history and closure records.
-
-## 9. Future Scope
-
-Potential future enhancements include:
-
-- Advanced AI-assisted forensic analysis.
-- Historical case comparison and contextual retrieval.
-- Improved entity and relationship discovery.
-- Evidence-to-claim traceability.
-- Enhanced timeline reconstruction.
-- Tamper-evident audit logging.
-- Investigation progress and closure reports.
-- Integration of relevant digital forensics standards and legal reference materials.
-
-## 10. Research and References
-
-The project draws on established digital forensics practices and research directions, including:
-
-1. NIST, *Guide to Integrating Forensic Techniques into Incident Response*, Special Publication 800-86.
-2. RFC 3227, *Guidelines for Evidence Collection and Archiving*.
-3. MITRE, *ATT&CK Framework*.
-4. CASE — Cyber-investigation Analysis Standard Expression.
-5. UCO — Unified Cyber Ontology.
-6. Casey, E., *Digital Evidence and Computer Crime*.
-
-These references provide background for the project's research and design direction.
-
-## 11. Project Team
-
+**Project guide:** Prof. Sweta Gupta  
 **Institution:** Acropolis Institute of Technology and Research  
-**Department:** Computer Science and Information Technology (CSIT)  
-**Branch:** Cybersecurity  
-**Academic Session:** 2026–2027
+**Department:** CSIT · Cybersecurity  
+**Academic session:** 2026–2027
 
-**Team Members**
-- Vagisha Goyal
-- Vaidika Rai
+## 9. Research foundations
 
-**Project Coordinators**
-- Dr. Vandana Kate
-- Dr. Anamika Goswami
+The design is informed by established digital-forensics guidance and standards, including:
 
----
+- NIST SP 800-86, *Guide to Integrating Forensic Techniques into Incident Response*.
+- RFC 3227, *Guidelines for Evidence Collection and Archiving*.
+- CASE — Cyber-investigation Analysis Standard Expression.
+- UCO — Unified Cyber Ontology.
+- Relevant forensic tool documentation, including The Sleuth Kit and Volatility 3.
 
-## 12. Repository
-
-This repository contains the development work, documentation, and resources associated with NEXORA.
-
-**Project:** NEXORA  
-**Repository:** https://github.com/vagiiii/minor.git
+These are research and design references. Listing a standard or tool does not imply that a corresponding integration exists in the current code.
 
 ---
 
-* NEXORA is an academic project under development. Its proposed architecture and capabilities may evolve as implementation, testing, and research progress.*
+*TRACE-DF is an academic project under development. The repository contains an initial Python/Flask backend and a separately developed frontend prototype; it is not a production-ready forensic platform.*
