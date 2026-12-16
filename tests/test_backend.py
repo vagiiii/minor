@@ -918,3 +918,93 @@ def test_authenticated_logout_revokes_only_current_bearer_token(client, app):
 
     repeated = client.post("/api/auth/logout", headers=headers(token_a))
     assert repeated.status_code == 401
+
+
+def test_classic_pcap_extracts_vlan_tagged_dns_questions_with_provenance(tmp_path):
+    import struct
+    from minor.forensic import parse_classic_pcap
+
+    ethernet = bytes.fromhex("00112233445566778899aabb8100")
+    vlan = struct.pack("!HH", 0xA064, 0x0800)  # VLAN 100, priority 5
+    ip = bytearray(20)
+    ip[0] = 0x45
+    ip[2:4] = struct.pack("!H", 20 + 8 + 12 + 4 + 13)
+    ip[8] = 64
+    ip[9] = 17
+    ip[12:16] = bytes([192, 0, 2, 53])
+    ip[16:20] = bytes([198, 51, 100, 8])
+    dns = struct.pack("!HHHHHH", 0x1234, 0x0100, 1, 0, 0, 0)
+    dns += b"\x07example\x03com\x00" + struct.pack("!HH", 1, 1)
+    udp = struct.pack("!HHHH", 53000, 53, 8 + len(dns), 0) + dns
+    packet = ethernet + vlan + bytes(ip) + udp
+    pcap = tmp_path / "vlan-dns.pcap"
+    pcap.write_bytes(
+        bytes.fromhex("d4c3b2a1")
+        + struct.pack("<HHIIII", 2, 4, 0, 0, 65535, 1)
+        + struct.pack("<IIII", 3, 250000, len(packet), len(packet))
+        + packet
+    )
+
+    result = parse_classic_pcap(str(pcap), 1024 * 1024)
+    assert result["supported"] is True
+    dns_query = next(item for item in result["artifacts"] if item[0] == "dns_query")
+    assert dns_query[1] == "example.com"
+    assert dns_query[2] == 1
+    assert dns_query[3] == "1970-01-01T00:00:03.250000Z"
+    assert dns_query[4]["query_type"] == 1
+    assert dns_query[4]["dns_transaction_id"] == 0x1234
+    assert dns_query[4]["vlan_tags"][0]["vlan_id"] == 100
+    assert dns_query[4]["vlan_tags"][0]["priority"] == 5
+    assert any(item[0] == "indicator" and item[1] == "example.com"
+               and item[4]["indicator_type"] == "domain" for item in result["artifacts"])
+
+
+def test_dns_question_parser_bounds_compression_and_question_count():
+    import struct
+    from minor.forensic import parse_dns_questions
+
+    valid = struct.pack("!HHHHHH", 7, 0x0100, 1, 0, 0, 0)
+    valid += b"\x03www\x07example\x03com\x00" + struct.pack("!HH", 28, 1)
+    assert parse_dns_questions(valid) == [{
+        "name": "www.example.com", "query_type": 28, "query_class": 1,
+    }]
+
+    compressed = struct.pack("!HHHHHH", 8, 0x0100, 1, 0, 0, 0)
+    compressed += b"\x03www\x07example\x03com\x00"
+    compressed += b"\xc0\x0c" + struct.pack("!HH", 1, 1)
+    assert parse_dns_questions(compressed)[0]["name"] == "www.example.com"
+
+    too_many = struct.pack("!HHHHHH", 9, 0x0100, 65, 0, 0, 0)
+    with pytest.raises(ValueError):
+        parse_dns_questions(too_many)
+
+    recursive_pointer = struct.pack("!HHHHHH", 10, 0x0100, 1, 0, 0, 0) + b"\xc0\x0c" + b"\x00" * 4
+    with pytest.raises(ValueError):
+        parse_dns_questions(recursive_pointer)
+
+
+def test_classic_pcap_does_not_decode_ipv4_fragments(tmp_path):
+    import struct
+    from minor.forensic import parse_classic_pcap
+
+    ethernet = bytes.fromhex("00112233445566778899aabb0800")
+    ip = bytearray(20)
+    ip[0] = 0x45
+    ip[2:4] = struct.pack("!H", 28)
+    ip[6:8] = struct.pack("!H", 0x2000)  # More fragments flag
+    ip[8] = 64
+    ip[9] = 17
+    ip[12:16] = bytes([192, 0, 2, 1])
+    ip[16:20] = bytes([198, 51, 100, 2])
+    packet = ethernet + bytes(ip) + struct.pack("!HHHH", 1000, 53, 8, 0)
+    pcap = tmp_path / "fragmented.pcap"
+    pcap.write_bytes(
+        bytes.fromhex("d4c3b2a1")
+        + struct.pack("<HHIIII", 2, 4, 0, 0, 65535, 1)
+        + struct.pack("<IIII", 1, 0, len(packet), len(packet))
+        + packet
+    )
+    result = parse_classic_pcap(str(pcap), 1024 * 1024)
+    assert result["supported"] is True
+    assert not any(item[0] == "network_packet" for item in result["artifacts"])
+    assert any("fragments" in item.lower() for item in result["limitations"])
