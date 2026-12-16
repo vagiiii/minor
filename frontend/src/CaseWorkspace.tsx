@@ -114,6 +114,10 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [custodyVerification, setCustodyVerification] = useState<{valid:boolean;events_checked:number;first_invalid_event_id:number|null}|null>(null);
   const [custodyVerificationLoading, setCustodyVerificationLoading] = useState(false);
   const [custodyVerificationError, setCustodyVerificationError] = useState("");
+  const [closureAcknowledged, setClosureAcknowledged] = useState(false);
+  const [closureBusy, setClosureBusy] = useState(false);
+  const [closureError, setClosureError] = useState("");
+  const [closureNotice, setClosureNotice] = useState("");
   const [eventsRevision, setEventsRevision] = useState(0);
   const { events, loading: eventsLoading, error: eventsError } = useInvestigationActivity(caseId, eventsRevision);
   const [processingProfile, setProcessingProfile] = useState<"identify" | "indicators" | "full">("full");
@@ -294,7 +298,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   }, [section, session?.mode, session?.api, selectedProcessingRunId]);
 
   useEffect(() => {
-    if (section !== "findings" || session?.mode !== "api" || !session.api) return;
+    if ((section !== "findings" && section !== "overview") || session?.mode !== "api" || !session.api) return;
     let active = true;
     setFindingError("");
     session.api.listFindings(caseId)
@@ -302,6 +306,28 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
       .catch((cause: unknown) => { if (active) setFindingError(cause instanceof Error ? cause.message : "Could not load findings."); });
     return () => { active = false; };
   }, [caseId, section, session?.mode, session?.api]);
+
+  const closureChecks = [
+    { label: "At least one evidence item is registered", complete: apiEvidenceRecords.length > 0, detail: apiEvidenceRecords.length + " server-backed evidence item(s)" },
+    { label: "Every finding has an accepted reviewer decision", complete: findingRecords.length > 0 && findingRecords.every((finding) => finding.status === "accepted"), detail: findingRecords.length + " finding(s); " + findingRecords.filter((finding) => finding.status === "accepted").length + " accepted" },
+    { label: "A server-generated report snapshot exists", complete: serverReports.length > 0, detail: serverReports.length + " saved report(s)" },
+  ];
+  const closureReady = session?.mode === "api" && closureChecks.every((check) => check.complete);
+  const transitionCaseStatus = async (nextStatus: "under_review" | "closed") => {
+    if (!session?.api || session.mode !== "api" || closureBusy || !closureReady || !closureAcknowledged) return;
+    setClosureBusy(true); setClosureError(""); setClosureNotice("");
+    try {
+      await session.api.changeCaseStatus(caseId, nextStatus);
+      await refreshSessionData();
+      setClosureAcknowledged(false);
+      setClosureNotice(nextStatus === "closed"
+        ? "The backend accepted the case-closure transition. Confirm the refreshed status before treating the investigation as closed."
+        : "The backend accepted the move to independent review. The reviewer must complete the review before closure.");
+      setEventsRevision((value) => value + 1);
+    } catch (cause) {
+      setClosureError(cause instanceof Error ? cause.message : "The backend rejected the case status transition.");
+    } finally { setClosureBusy(false); }
+  };
 
   const createServerFinding = async () => {
     if (!session?.api || session.mode !== "api" || findingBusy) return;
@@ -347,7 +373,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   };
 
   useEffect(() => {
-    if (section !== "reports" || session?.mode !== "api" || !session.api) return;
+    if ((section !== "reports" && section !== "overview") || session?.mode !== "api" || !session.api) return;
     let active = true;
     setReportError("");
     session.api.listReports(caseId)
@@ -596,6 +622,25 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
             <CaseStat label="RECENT EVENTS" value={String(events.length).padStart(2, "0")} note="Synthetic event fixtures" icon={Clock3} />
             <CaseStat label="AGENT TASKS" value="00" note="No agent has executed" icon={Workflow} />
           </div>
+          {session?.mode === "api" && <section className="panel case-overview-panel case-closure-panel">
+            <div className="panel-header"><div><div className="panel-kicker">CASE CONTROL <span>01.03</span></div><h2>Closure readiness</h2></div><ShieldCheck size={17}/></div>
+            <p className="module-panel-description">Closure is a backend-controlled status transition. The checklist below is calculated from persisted case records; it does not certify that evidence interpretation is correct.</p>
+            <div className="module-record-list">{closureChecks.map((check) => <div className="module-callout" key={check.label}>
+              {check.complete ? <CheckCircle2 size={16}/> : <AlertTriangle size={16}/>}
+              <div><strong>{check.label}</strong><span>{check.detail}</span></div>
+              <span className="module-record-count">{check.complete ? "READY" : "PENDING"}</span>
+            </div>)}</div>
+            <label className="case-closure-ack"><input type="checkbox" checked={closureAcknowledged} onChange={(event)=>setClosureAcknowledged(event.target.checked)} disabled={!closureReady || closureBusy}/> I have reviewed the source evidence, accepted findings and report snapshot, and confirm this workflow transition.</label>
+            {closureError && <p className="login-error" role="alert">{closureError}</p>}
+            {closureNotice && <p className="module-success" role="status">{closureNotice}</p>}
+            <div className="module-modal-actions">
+              {item.status === "In Progress" && <button type="button" className="secondary-button" disabled={!closureReady || !closureAcknowledged || closureBusy} onClick={()=>void transitionCaseStatus("under_review")}>{closureBusy ? "Updating…" : "Submit case for review"}</button>}
+              {item.status === "Under Review" && <button type="button" className="button-primary" disabled={!closureReady || !closureAcknowledged || closureBusy} onClick={()=>void transitionCaseStatus("closed")}>{closureBusy ? "Updating…" : "Close case"}</button>}
+              {item.status === "Closed" && <span className="module-record-count">CASE CLOSED BY SERVER</span>}
+              {!["In Progress","Under Review","Closed"].includes(item.status) && <span className="module-record-count">Current status: {item.status}</span>}
+            </div>
+            {!closureReady && <p className="module-footnote">Complete every pending requirement above before requesting the next status transition.</p>}
+          </section>}
           <div className="investigator-dashboard-grid">
             <section className="panel case-overview-panel"><div className="panel-header"><div><div className="panel-kicker">CASE CONTROL <span>01.01</span></div><h2>Investigation summary</h2></div><span className="module-kicker">{item.id}</span></div><dl className="detail-grid-list"><div><dt>Case title</dt><dd>{item.name}</dd></div><div><dt>Category</dt><dd>{item.category}</dd></div><div><dt>Assigned investigator</dt><dd>{item.owner}</dd></div><div><dt>Last demo update</dt><dd>{item.updatedAt}</dd></div></dl><div className="module-callout"><LockKeyhole size={16} /><div><strong>{item.source === "api" ? "Case record returned by the Flask API." : "Case record is browser-session demo data."}</strong><span>{session?.mode === "api" ? "This API currently exposes case read and create operations, but not general edit, assignment or case-level permission endpoints." : "Role permissions, server persistence and authoritative case history require the authenticated backend."}</span></div></div></section>
             <section className="panel case-overview-panel"><div className="panel-header"><div><div className="panel-kicker">CASE MODULES <span>01.02</span></div><h2>Continue investigation</h2></div><ArrowUpRight size={16} /></div><div className="case-module-quicklinks">{sections.filter((entry) => entry.id !== "overview").slice(0, 6).map((entry) => { const Icon = entry.icon; return <button key={entry.id} onClick={() => navigateSection(entry.id)}><Icon size={16} /><span>{entry.label}</span><ChevronRight size={14} /></button>; })}</div></section>
