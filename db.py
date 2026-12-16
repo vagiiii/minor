@@ -61,6 +61,50 @@ CREATE TABLE IF NOT EXISTS case_historical_links(
   UNIQUE(case_id, historical_case_id)
 );
 CREATE INDEX IF NOT EXISTS ix_case_historical_links_case ON case_historical_links(case_id);
+
+CREATE TABLE IF NOT EXISTS findings(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  finding_id TEXT UNIQUE NOT NULL,
+  case_id TEXT NOT NULL REFERENCES cases(case_id),
+  title TEXT NOT NULL,
+  statement TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','submitted','accepted','rejected','needs_revision')),
+  confidence TEXT NOT NULL DEFAULT 'undetermined' CHECK(confidence IN ('low','moderate','high','undetermined')),
+  limitations_json TEXT NOT NULL DEFAULT '[]',
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS finding_sources(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  finding_id TEXT NOT NULL REFERENCES findings(finding_id),
+  evidence_id TEXT NOT NULL REFERENCES evidence(evidence_id),
+  artifact_id INTEGER REFERENCES artifacts(id),
+  rationale TEXT NOT NULL,
+  UNIQUE(finding_id, evidence_id, artifact_id)
+);
+CREATE TABLE IF NOT EXISTS finding_reviews(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  finding_id TEXT NOT NULL REFERENCES findings(finding_id),
+  decision TEXT NOT NULL CHECK(decision IN ('accepted','rejected','needs_revision')),
+  reviewer TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reports(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  report_id TEXT UNIQUE NOT NULL,
+  case_id TEXT NOT NULL REFERENCES cases(case_id),
+  title TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','generated')),
+  content_json TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_findings_case ON findings(case_id);
+CREATE INDEX IF NOT EXISTS ix_reports_case ON reports(case_id);
+
 """
 
 
