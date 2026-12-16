@@ -437,3 +437,25 @@ def test_verified_identity_endpoint_returns_database_identity_and_role(client, a
     assert reviewer.status_code == 200
     assert reviewer.get_json() == {"username": "test-reviewer", "role": "reviewer"}
     assert client.get("/api/me").status_code == 401
+
+
+def test_tokens_expire_and_revoke(client, app, admin_token):
+    assert client.get("/api/me", headers=headers(admin_token)).status_code == 200
+    with app.app_context():
+        from minor.db import get_db
+        db = get_db()
+        db.execute(
+            "UPDATE users SET expires_at='2000-01-01T00:00:00.000Z' WHERE username='test-admin'"
+        )
+        db.commit()
+    expired = client.get("/api/me", headers=headers(admin_token))
+    assert expired.status_code == 401
+    assert expired.get_json()["error"] == "token expired"
+
+    fresh_token = create_user_token(app, "revocation-target", "investigator")
+    assert client.get("/api/me", headers=headers(fresh_token)).status_code == 200
+    result = client.application.test_cli_runner().invoke(args=["revoke-token", "revocation-target"])
+    assert result.exit_code == 0, result.output
+    revoked = client.get("/api/me", headers=headers(fresh_token))
+    assert revoked.status_code == 401
+    assert revoked.get_json()["error"] == "token revoked"
