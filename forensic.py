@@ -601,15 +601,65 @@ def parse_disk_partition_metadata(path, max_bytes=4 * 1024 * 1024, max_entries=4
                                            "byte_length_512": (last_lba - first_lba + 1) * 512,
                                            "attributes": attributes, "filesystem_not_parsed": True}))
             else:
+                # Traverse DOS extended partitions using a bounded, read-only EBR chain.
+                # Logical partition starts are relative to their EBR; link starts are
+                # relative to the original extended-partition base.
+                logical_entries = []
+                for container in [item for item in entries if item["type"] in (0x05, 0x0F, 0x85)]:
+                    base_lba = container["start_lba"]
+                    end_lba = base_lba + container["sector_count"]
+                    current_lba = base_lba
+                    visited = set()
+                    for _ in range(min(max_entries, 4096)):
+                        if current_lba in visited or current_lba < base_lba or current_lba >= end_lba:
+                            limitations.append("MBR EBR chain contains a loop or out-of-bounds pointer; traversal stopped.")
+                            break
+                        visited.add(current_lba)
+                        image.seek(current_lba * 512)
+                        ebr = image.read(512)
+                        if len(ebr) != 512 or ebr[510:512] != b"\\x55\\xaa":
+                            limitations.append("MBR EBR is truncated or has an invalid signature; traversal stopped.")
+                            break
+                        first = struct.unpack("<B3sB3sII", ebr[446:462])
+                        link = struct.unpack("<B3sB3sII", ebr[462:478])
+                        boot, _start_chs, part_type, _end_chs, relative_start, sectors = first
+                        if part_type and sectors:
+                            logical_start = current_lba + relative_start
+                            logical_end = logical_start + sectors
+                            if (logical_start < base_lba or logical_end > end_lba
+                                    or logical_end * 512 > size):
+                                limitations.append("MBR logical partition exceeds its extended container or image bounds; skipped.")
+                            else:
+                                logical_entries.append({
+                                    "index": len(logical_entries) + 1, "type": part_type,
+                                    "start_lba": logical_start, "sector_count": sectors,
+                                    "byte_offset_512": logical_start * 512,
+                                    "byte_length_512": sectors * 512,
+                                    "bootable": boot == 0x80, "logical_partition": True,
+                                    "extended_container_index": container["index"],
+                                })
+                        _link_boot, _link_start_chs, link_type, _link_end_chs, link_start, link_sectors = link
+                        if link_type not in (0x05, 0x0F, 0x85) or not link_sectors:
+                            break
+                        next_lba = base_lba + link_start
+                        if next_lba < base_lba or next_lba >= end_lba:
+                            limitations.append("MBR EBR link points outside its extended container; traversal stopped.")
+                            break
+                        current_lba = next_lba
+                    else:
+                        limitations.append("MBR EBR traversal reached its configured safety limit.")
                 artifacts.append(("disk_summary", "Master Boot Record", None, None,
                                   {"image_size_bytes": size, "partition_scheme": "MBR",
-                                   "partition_count": len(entries)}))
+                                   "partition_count": len(entries) + len(logical_entries),
+                                   "primary_partition_count": len(entries),
+                                   "logical_partition_count": len(logical_entries)}))
                 for item in entries:
                     item.pop("boot_flag_raw", None)
                     artifacts.append(("disk_partition", f"MBR partition {item['index']}", None, None,
                                       {**item, "filesystem_not_parsed": True}))
-                    if item["type"] in (0x05, 0x0F, 0x85):
-                        limitations.append("Extended MBR partition containers are listed but logical partitions are not traversed.")
+                for item in logical_entries:
+                    artifacts.append(("disk_partition", f"MBR logical partition {item['index']}", None, None,
+                                      {**item, "filesystem_not_parsed": True}))
     except (OSError, ValueError, struct.error, OverflowError) as exc:
         return {"artifacts": [], "limitations": [
             f"Disk partition metadata parsing failed safely: {type(exc).__name__}."
