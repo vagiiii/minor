@@ -339,6 +339,7 @@ def parse_pcapng(path, max_bytes):
     """Convert bounded PCAPNG Enhanced Packet Blocks to classic-PCAP records for shared decoding."""
     limitations, interfaces = [], []
     total_read = packet_count = 0
+    untimed_packet_numbers = set()
     with tempfile.NamedTemporaryFile(prefix="tracedf-pcapng-", suffix=".pcap") as converted:
         with open(path, "rb") as source:
             first = source.read(12)
@@ -443,7 +444,8 @@ def parse_pcapng(path, max_bytes):
                         continue
                     packet = payload[4:4 + captured]
                     # SPBs have no timestamp; zero is a conversion placeholder, not acquisition time.
-                    limitations.append("PCAPNG Simple Packet Block has no timestamp; converted timestamp is a placeholder at Unix epoch.")
+                    limitations.append("PCAPNG Simple Packet Block has no timestamp; timestamp metadata is unavailable.")
+                    untimed_packet_numbers.add(packet_count + 1)
                     converted.write(struct.pack("<IIII", 0, 0, captured, original))
                     converted.write(packet)
                     packet_count += 1
@@ -484,8 +486,13 @@ def parse_pcapng(path, max_bytes):
             return {"artifacts": [], "limitations": limitations + ["No supported Ethernet Enhanced Packet Blocks were found."], "supported": False}
         converted.flush()
         parsed = parse_classic_pcap(converted.name, max_bytes)
+        if untimed_packet_numbers:
+            parsed["artifacts"] = [
+                (*item[:3], None, *item[4:]) if len(item) >= 4 and item[2] in untimed_packet_numbers else item
+                for item in parsed["artifacts"]
+            ]
         parsed["limitations"] = limitations + parsed["limitations"]
-        parsed["limitations"].append("PCAPNG section/interface metadata and Ethernet Simple/Enhanced Packet Blocks are decoded through the bounded classic-PCAP adapter. Simple Packet Block timestamps are unavailable and represented as zero; obsolete Packet Blocks, non-Ethernet links, reassembly and payload decoding are unsupported.")
+        parsed["limitations"].append("PCAPNG section/interface metadata and Ethernet Simple/Enhanced Packet Blocks are decoded through the bounded classic-PCAP adapter. Simple Packet Block timestamps are unavailable and never treated as Unix epoch; obsolete Packet Blocks, non-Ethernet links, reassembly and payload decoding are unsupported.")
         return parsed
 
 
