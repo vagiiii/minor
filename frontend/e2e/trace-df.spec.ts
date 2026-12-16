@@ -498,3 +498,32 @@ test("paginates the connected case register on the server and applies search fil
   await expect(page.getByText("DISPLAYING 1–1 OF 1")).toBeVisible();
   await expect(page.getByRole("button", { name: "Open Synthetic paginated case 001, case CASE-001" })).toBeVisible();
 });
+
+
+test("requires explicit confirmation before closing a connected investigation", async ({ page }) => {
+  let currentCase = { ...TEST_CASE, status: "under_review" };
+  let statusCalls = 0;
+  await installApiMock(page, async (path, method, route) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: [currentCase] };
+    if (path === "/api/evidence" && method === "GET") return { body: [] };
+    if (path === "/api/cases/CASE-001/status" && method === "PATCH") {
+      statusCalls += 1;
+      expect(route.request().postDataJSON()).toEqual({ status: "closed" });
+      currentCase = { ...currentCase, status: "closed" };
+      return { body: currentCase };
+    }
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
+
+  await page.goto("/");
+  await enterConnectedMode(page);
+  await page.getByRole("button", { name: "Cases log" }).click();
+  await expect(page.getByRole("button", { name: "Move API Training Investigation to Closed" })).toBeVisible();
+  await page.getByRole("button", { name: "Move API Training Investigation to Closed" }).click();
+  await expect(page.getByRole("alertdialog", { name: "Confirm closure of API Training Investigation" })).toBeVisible();
+  expect(statusCalls).toBe(0);
+  await page.getByRole("button", { name: "Confirm closure" }).click();
+  await expect(page.locator(".cases-directory-row").filter({ hasText: "API Training Investigation" }).getByText("Closed", { exact: true })).toBeVisible();
+  expect(statusCalls).toBe(1);
+});
