@@ -54,6 +54,6 @@ def event_dict(r):
 
 
 @bp.get("/verify")
-@require_role()
+@require_role("admin")
 def verify():
     return jsonify(verify_chain(get_db()))
