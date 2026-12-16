@@ -316,7 +316,7 @@ def parse_classic_pcap(path, max_bytes):
                               "tcp_flags": transport[13], "sequence": struct.unpack("!I", transport[4:8])[0],
                               "acknowledgement": struct.unpack("!I", transport[8:12])[0]}))
         if packet_no >= MAX_PCAP_PACKETS: limits.append(f"PCAP packet count capped at {MAX_PCAP_PACKETS}.")
-    limits.append("Classic PCAP Ethernet (including VLAN-tagged) IPv4/IPv6 base headers, TCP/UDP metadata and bounded DNS questions are extracted. IPv4/IPv6 fragments, IPv6 extension headers, TCP stream reassembly, payload decoding and PCAPNG are not parsed.")
+    limits.append("Classic PCAP Ethernet (including VLAN-tagged) IPv4/IPv6 base headers, TCP/UDP metadata and bounded DNS questions are extracted. IPv4/IPv6 fragments, IPv6 extension headers, TCP stream reassembly and payload decoding are not parsed.")
     return {"artifacts": arts, "limitations": limits, "supported": True}
 
 
