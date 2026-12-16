@@ -420,39 +420,86 @@ function ConnectedGraphPage() {
   const cases=useCaseRecords().filter((item)=>item.source==="api");
   const [caseId,setCaseId]=useState(cases[0]?.id??"");
   const [graph,setGraph]=useState<{nodes:Array<Record<string,unknown>>;edges:Array<Record<string,unknown>>;note?:string}|null>(null);
+  const [historical,setHistorical]=useState<Array<Record<string,unknown>>>([]);
+  const [historicalGraph,setHistoricalGraph]=useState<{nodes?:Array<Record<string,unknown>>;edges?:Array<Record<string,unknown>>;note?:string}|null>(null);
   const [loading,setLoading]=useState(false);
+  const [historyLoading,setHistoryLoading]=useState(false);
   const [error,setError]=useState("");
+  const [historyError,setHistoryError]=useState("");
   const [query,setQuery]=useState("");
   const [selected,setSelected]=useState("");
+  const [rationales,setRationales]=useState<Record<number,string>>({});
+  const [busyId,setBusyId]=useState<number|null>(null);
+  const [notice,setNotice]=useState("");
   useEffect(()=>{
-    if(!session?.api||!caseId){setGraph(null);return;}
-    let active=true;setLoading(true);setError("");
-    session.api.getGraph(caseId).then((raw)=>{
+    if(!session?.api||!caseId){setGraph(null);setHistorical([]);setHistoricalGraph(null);return;}
+    let active=true;setLoading(true);setError("");setHistoryLoading(true);setHistoryError("");
+    Promise.all([session.api.getGraph(caseId),session.api.getHistoricalCandidates(caseId),session.api.getHistoricalGraph(caseId)]).then(([raw,candidates,history])=>{
       if(!active)return;
       const value=raw as {nodes?:Array<Record<string,unknown>>;edges?:Array<Record<string,unknown>>;note?:string};
+      const candidateValue=candidates as {items?:Array<Record<string,unknown>>};
+      const historyValue=history as {nodes?:Array<Record<string,unknown>>;edges?:Array<Record<string,unknown>>;note?:string};
       setGraph({nodes:Array.isArray(value.nodes)?value.nodes:[],edges:Array.isArray(value.edges)?value.edges:[],note:value.note});
+      setHistorical(Array.isArray(candidateValue.items)?candidateValue.items:[]);
+      setHistoricalGraph(historyValue);
       setSelected("");
-    }).catch((cause)=>{if(active){setGraph(null);setError(cause instanceof Error?cause.message:"Could not load graph.");}})
-      .finally(()=>{if(active)setLoading(false);});
+    }).catch((cause)=>{
+      if(!active)return;
+      const message=cause instanceof Error?cause.message:"Could not load intelligence relationships.";
+      setError(message);setHistoryError(message);
+    }).finally(()=>{if(active){setLoading(false);setHistoryLoading(false);}});
     return()=>{active=false;};
   },[session?.api,caseId]);
   const nodes=(graph?.nodes??[]).filter((node)=>(String(node.label??"")+" "+String(node.id??"")).toLowerCase().includes(query.toLowerCase()));
   const active=nodes.find((node)=>String(node.id)===selected)??nodes[0]??null;
   const edges=(graph?.edges??[]).filter((edge)=>!active||String(edge.source)===String(active.id)||String(edge.target)===String(active.id));
+  const linkReference=async (item:Record<string,unknown>)=>{
+    const id=Number(item.id);
+    const rationale=(rationales[id]??"").trim();
+    if(!session?.api||!Number.isSafeInteger(id)||!rationale)return;
+    setBusyId(id);setNotice("");setHistoryError("");
+    try{
+      await session.api.linkHistoricalCase(caseId,id,rationale);
+      const [candidates,history]=await Promise.all([session.api.getHistoricalCandidates(caseId),session.api.getHistoricalGraph(caseId)]);
+      setHistorical((candidates as {items?:Array<Record<string,unknown>>}).items??[]);
+      setHistoricalGraph(history as {nodes?:Array<Record<string,unknown>>;edges?:Array<Record<string,unknown>>;note?:string});
+      setRationales((current)=>({...current,[id]:""}));
+      setNotice("Historical reference linked for investigator review. It remains contextual, not active-case evidence.");
+    }catch(cause){setHistoryError(cause instanceof Error?cause.message:"Could not link historical reference.");}
+    finally{setBusyId(null);}
+  };
   return <>
-    <ModuleHeader number="04" title="Intelligence graph" description="Explore backend-derived evidence and shared-indicator relationships." action={<Tag>Connected API</Tag>}/>
-    <Panel><PanelTitle eyebrow="PERSISTED RELATIONSHIPS" title="Case intelligence graph"/>
+    <ModuleHeader number="04" title="Intelligence graph" description="Inspect evidence-derived relationships and separately reviewed historical context." action={<Tag>Connected API</Tag>}/>
+    <Panel><PanelTitle eyebrow="ACTIVE-CASE RELATIONSHIPS" title="Evidence intelligence graph"/>
       <label>Case<select aria-label="Graph case" value={caseId} onChange={(event)=>setCaseId(event.target.value)}>{cases.map((item)=><option key={item.id} value={item.id}>{item.id} · {item.name}</option>)}</select></label>
       <SearchInput value={query} onChange={setQuery} placeholder="Search graph nodes"/>
       {loading?<div className="module-empty">Loading graph…</div>:error?<p role="alert">{error}</p>:<div className="module-two-column">
         <div className="finding-list">{nodes.map((node)=><button type="button" className="finding-row" key={String(node.id)} aria-pressed={String(active?.id)===String(node.id)} onClick={()=>setSelected(String(node.id))}><div><span className="module-kicker">{String(node.type??"node")}</span><strong>{String(node.label??node.id)}</strong><small>{String(node.id)}</small></div></button>)}{!nodes.length&&<div className="module-empty">No graph nodes are available for this case yet. Process evidence in the case workspace first.</div>}</div>
         <aside className="finding-detail">{active?<><span className="module-kicker">SELECTED NODE</span><h3>{String(active.label??active.id)}</h3><dl className="detail-grid-list"><div><dt>Node ID</dt><dd>{String(active.id)}</dd></div><div><dt>Type</dt><dd>{String(active.type)}</dd></div><div><dt>Indicator type</dt><dd>{String(active.indicator_type??"Not applicable")}</dd></div></dl><h3>Related edges</h3>{edges.map((edge,index)=><p key={index}>{String(edge.source)} — {String(edge.relation)} → {String(edge.target)} <small>{String(edge.run_id??"")}</small></p>)}{!edges.length&&<p>No related edges for this node.</p>}</>:<div className="module-empty">Select a node to inspect relationships.</div>}</aside>
       </div>}
-      {graph?.note&&<div className="module-callout"><Network size={16}/><div><strong>Graph construction note</strong><span>{graph.note} Edges represent exact indicator matches, not proof of attribution.</span></div></div>}
+      {graph?.note&&<div className="module-callout"><Network size={16}/><div><strong>Graph provenance</strong><span>{graph.note} Exact indicator matches are not proof of attribution.</span></div></div>}
+    </Panel>
+    <Panel><PanelTitle eyebrow="HISTORICAL INTELLIGENCE · SEPARATE DATA DOMAIN" title="Historical case references" right={<Tag>Context only</Tag>}/>
+      <div className="module-callout"><ShieldCheck size={16}/><div><strong>Evidence separation is enforced.</strong><span>Historical records are not active-case evidence. Candidate matches use transparent keyword overlap; an investigator must supply a rationale before a contextual link is recorded.</span></div></div>
+      {historyError&&<p role="alert">{historyError}</p>}{notice&&<p className="module-success-note" role="status">{notice}</p>}
+      {historyLoading?<div className="module-empty">Retrieving historical candidates…</div>:historical.length?historical.map((item)=>{
+        const id=Number(item.id);
+        const sources=Array.isArray(item.source_refs)?item.source_refs as Array<Record<string,unknown>>:[];
+        return <article className="historical-reference-card" key={id}>
+          <div className="historical-reference-heading"><div><span className="module-kicker">{String(item.jurisdiction??"Jurisdiction unavailable")} · {String(item.case_year??"Year unavailable")}</span><h3>{String(item.title??"Untitled reference")}</h3></div><Tag>{String(item.retrieval_score??"") ? "Keyword match "+String(item.retrieval_score) : "Reference"}</Tag></div>
+          <p>{String(item.summary??"")}</p><small>{String(item.procedural_status??"Status unavailable")} · {String(item.category??"")}</small>
+          {Array.isArray(item.match_terms)&&<p className="historical-match-terms">Matched terms: {(item.match_terms as string[]).join(", ")||"None"}</p>}
+          <div className="historical-source-list">{sources.map((source,index)=><a key={index} href={String(source.url)} target="_blank" rel="noreferrer">{String(source.label??"Source")}</a>)}</div>
+          <label>Investigator rationale<textarea rows={2} value={rationales[id]??""} onChange={(event)=>setRationales((current)=>({...current,[id]:event.target.value}))} placeholder="Explain why this historical reference is relevant to this active case."/></label>
+          <button type="button" className="secondary-button" disabled={!rationales[id]?.trim()||busyId===id} onClick={()=>void linkReference(item)}>{busyId===id?"Recording link…":"Link as historical context"}</button>
+        </article>;
+      }):<div className="module-empty">No historical candidates found. Add only source-verified historical references to the repository dataset; this system does not invent case records.</div>}
+      <div className="module-kicker">APPROVED HISTORICAL LINKS · {historicalGraph?.edges?.length??0}</div>
+      {(historicalGraph?.edges??[]).map((edge,index)=><div className="historical-link-row" key={index}><strong>{String(edge.target)}</strong><span>{String(edge.relevance)} · {String(edge.review_status)} · linked by {String(edge.linked_by)}</span><p>{String(edge.rationale)}</p></div>)}
+      <p className="historical-scope-note">{historicalGraph?.note??"Historical graph unavailable."} Retrieval coverage is limited to records actually ingested into this repository; no nationwide or worldwide completeness is implied.</p>
     </Panel>
   </>;
 }
-
 function ConnectedTimelinePage() {
   const session=useInvestigatorSession();
   const cases=useCaseRecords().filter((item)=>item.source==="api");
