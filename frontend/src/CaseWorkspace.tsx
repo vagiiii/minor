@@ -280,18 +280,32 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     setProcessingError("");
     setProcessingNotice("");
     try {
-      const run = await session.api.runProcessing(processingEvidenceId, processingProfile);
-      setProcessingRuns((current) => [run, ...current.filter((item) => item.run_id !== run.run_id)]
-        .sort((left, right) => Date.parse(right.started_at) - Date.parse(left.started_at)));
-      setSelectedProcessingRunId(run.run_id);
-      setProcessingNotice(
-        run.status === "completed"
-          ? "Processing completed. Review every extracted artifact against its source before using it in a finding."
-          : run.status === "unsupported_content"
-            ? "The file was identified but its content was not supported by the configured parser. No forensic interpretation was produced."
-            : "Processing returned status: " + run.status + ". Inspect the run and limitations below.",
-      );
-      setEventsRevision((value) => value + 1);
+      const job = await session.api.enqueueProcessing(processingEvidenceId, processingProfile);
+      setProcessingNotice("Processing job " + job.job_id + " queued. Waiting for the worker…");
+      let completed = false;
+      for (let attempt = 0; attempt < 120; attempt += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1000));
+        const status = await session.api.getProcessingJob(job.job_id);
+        if (status.status === "completed" && status.run_id) {
+          const latestRuns = await session.api.listProcessingRuns(processingEvidenceId);
+          setProcessingRuns(latestRuns.sort((left, right) =>
+            Date.parse(right.started_at) - Date.parse(left.started_at)));
+          setSelectedProcessingRunId(status.run_id);
+          setProcessingNotice("Background processing completed. Review every extracted artifact against its source before using it in a finding.");
+          setEventsRevision((value) => value + 1);
+          completed = true;
+          break;
+        }
+        if (status.status === "failed") {
+          throw new Error(status.error || "The background processing job failed.");
+        }
+        setProcessingNotice("Processing job " + job.job_id + " is " + status.status + "…");
+      }
+      if (!completed) {
+        setProcessingNotice("The job is still running. Its status is saved on the server and can be checked again in processing history.");
+        const latestRuns = await session.api.listProcessingRuns(processingEvidenceId);
+        setProcessingRuns(latestRuns);
+      }
     } catch (cause) {
       setProcessingError(cause instanceof Error ? cause.message : "The processing request failed.");
       try {
