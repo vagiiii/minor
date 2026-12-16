@@ -7,7 +7,7 @@ import json
 
 from flask import Blueprint, g, jsonify, request
 
-from .auth import WRITE, require_role
+from .auth import WRITE, require_role, require_case_access
 from .cases import get_case
 from .db import get_db
 from .util import err, now_iso
@@ -127,6 +127,7 @@ def list_case_historical_links(case_id):
 
 @bp.post("/cases/<case_id>/historical-links/<int:reference_id>/review")
 @require_role("reviewer", "admin")
+@require_case_access("case_id")
 def review_historical_link(case_id, reference_id):
     db = get_db()
     if not get_case(db, case_id):
@@ -140,9 +141,9 @@ def review_historical_link(case_id, reference_id):
         return err("note must be a string of at most 4000 characters")
     cursor = db.execute(
         """UPDATE case_historical_links
-           SET review_status=?
+           SET review_status=?, reviewed_by=?, reviewed_at=?, review_note=?
            WHERE case_id=? AND historical_case_id=?""",
-        (decision, case_id, reference_id),
+        (decision, g.user, now_iso(), note.strip(), case_id, reference_id),
     )
     if cursor.rowcount != 1:
         return err("historical link not found", 404)
@@ -157,6 +158,6 @@ def review_historical_link(case_id, reference_id):
         "case_id": case_id, "historical_case_id": reference_id,
         "review_status": row["review_status"], "relevance": row["relevance"],
         "rationale": row["rationale"], "linked_by": row["linked_by"],
-        "linked_at": row["linked_at"], "reviewed_by": g.user,
-        "review_note": note,
+        "linked_at": row["linked_at"], "reviewed_by": row["reviewed_by"],
+        "reviewed_at": row["reviewed_at"], "review_note": row["review_note"],
     })
