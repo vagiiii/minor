@@ -602,3 +602,43 @@ test("renders parsed timeline events with evidence digest, run and timestamp ass
   await expect(page.getByText(/Parser-derived UTC chronology/)).toBeVisible();
   expect(timelineCalls).toBe(1);
 });
+
+
+test("renders per-evidence custody events and administrator hash-chain verification", async ({ page }) => {
+  let custodyCalls = 0;
+  let verifyCalls = 0;
+  await installApiMock(page, async (path, method) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
+    if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
+    if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
+    if (path === "/api/evidence/EVD-001/custody" && method === "GET") {
+      custodyCalls += 1;
+      return { body: [{
+        id: 12, case_id: "CASE-001", evidence_id: "EVD-001",
+        action: "acquired", actor: "e2e-investigator",
+        details: { original_name: "synthetic-test-evidence.txt", sha256: TEST_EVIDENCE.sha256 },
+        ts: "2026-12-15T08:05:00Z",
+        prev_hash: "0".repeat(64), event_hash: "b".repeat(64),
+      }] };
+    }
+    if (path === "/api/custody/verify" && method === "GET") {
+      verifyCalls += 1;
+      return { body: { valid: true, events_checked: 12, first_invalid_event_id: null } };
+    }
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
+  await page.goto("/");
+  await enterConnectedMode(page);
+  await page.getByRole("button", { name: "Cases log" }).click();
+  await page.getByRole("button", { name: /Open API Training Investigation, case CASE-001/ }).click();
+  await page.getByRole("navigation", { name: "Case workspace sections" }).getByRole("button", { name: "Chain of custody" }).click();
+  await expect(page.getByText("Custody hash chain verified")).toBeVisible();
+  await expect(page.getByText("12 events checked; no broken link detected.")).toBeVisible();
+  await expect(page.getByText("acquired", { exact: false }).first()).toBeVisible();
+  await expect(page.getByText("e2e-investigator", { exact: true })).toBeVisible();
+  await expect(page.getByText("b".repeat(64))).toBeVisible();
+  await expect(page.getByText(/Read-only custody history/)).toBeVisible();
+  expect(custodyCalls).toBe(1);
+  expect(verifyCalls).toBe(1);
+});
