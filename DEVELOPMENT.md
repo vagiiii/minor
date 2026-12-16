@@ -101,7 +101,33 @@ npm run test:e2e
 
 GitHub Actions runs the backend tests, frontend type-check/build, Playwright browser tests and documentation checks on pushes to this branch and pull requests. Review the latest run before considering a change validated.
 
-## 6. Development data and evidence handling
+## 6. Persistent processing worker
+
+Processing can be submitted asynchronously without holding an HTTP request open.
+
+Start the API in one terminal, then start the worker in a second terminal from the repository parent:
+
+```bash
+flask --app minor:create_app worker --poll-seconds 2
+```
+
+Submit a job with an authenticated investigator/admin token:
+
+```http
+POST /api/processing/enqueue
+Content-Type: application/json
+Authorization: Bearer <token>
+
+{"evidence_id":"<evidence-id>","profile":"full"}
+```
+
+The API returns HTTP 202 and a `job_id`. Poll `GET /api/processing/jobs/<job_id>` for `queued`, `running`, `completed` or `failed`. A completed job includes its `run_id`; retrieve its artifacts using `GET /api/artifacts?run_id=<run-id>`.
+
+The worker re-hashes the acquired evidence before parsing, writes the usual processing run/artifacts and custody events, and requeues interrupted `running` jobs when it starts. The API and worker must share the same persistent `TRACEDF_DATA` volume. The Compose deployment defines separate API and worker services sharing that volume. Run one worker instance with this SQLite queue; it is not a distributed multi-worker scheduler.
+
+The original synchronous `POST /api/processing` endpoint remains available for compatibility and automated tests.
+
+## 7. Development data and evidence handling
 
 - Local database and uploaded files are written beneath `TRACEDF_DATA` (default: `data/`).
 - Keep `data/`, secrets, access tokens and original evidence out of Git.
