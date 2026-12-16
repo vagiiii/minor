@@ -691,7 +691,7 @@ function ConnectedReportsPage({ initialCaseId }: { initialCaseId?: string } = {}
       {loading?<div className="module-empty">Loading reports…</div>:items.map((item)=><article className="report-row" key={String(item.report_id)}><div><strong>{String(item.title)}</strong><small>{String(item.report_id)} · version {String(item.version)} · {String(item.status)}</small><small>Created by {String(item.created_by)} · {String(item.created_at)}</small></div><button className="secondary-button" onClick={()=>void exportReport(item)}>Export Markdown</button></article>)}
       {!loading&&!items.length&&<div className="module-empty">No generated reports for this case yet.</div>}
       {error&&<p role="alert" className="login-error">{error}</p>}{notice&&<p role="status" className="report-preview-status">{notice}</p>}
-      <div className="module-callout"><ShieldCheck size={16}/><div><strong>Report limitations</strong><span>The backend currently includes case metadata, evidence register and accepted findings. This JSON export is a persisted report snapshot, not a signed expert report or PDF.</span></div></div>
+      <div className="module-callout"><ShieldCheck size={16}/><div><strong>Report limitations</strong><span>The backend report snapshot includes case metadata, evidence register and accepted findings. Markdown export is unsigned and is not a signed expert report or PDF.</span></div></div>
     </Panel>
   </>;
 }
