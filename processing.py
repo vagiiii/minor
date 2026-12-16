@@ -117,7 +117,19 @@ def list_artifacts():
     evidence_id, run_id = request.args.get("evidence_id"), request.args.get("run_id")
     if not (evidence_id or run_id):
         return err("evidence_id or run_id is required")
-    if not run_id:
+    if run_id:
+        run = db.execute(
+            "SELECT evidence_id FROM processing_runs WHERE run_id=?", (run_id,)
+        ).fetchone()
+        if not run:
+            return err("run not found", 404)
+        # When callers supply both selectors, they must identify the same evidence.
+        # This prevents an accessible evidence_id from being used to probe another
+        # case's run_id through the query-string authorization resolver.
+        if evidence_id and run["evidence_id"] != evidence_id:
+            return err("resource not found", 404)
+        evidence_id = run["evidence_id"]
+    else:
         r = db.execute("SELECT run_id FROM processing_runs WHERE evidence_id=? AND status='completed'"
                        " ORDER BY id DESC LIMIT 1", (evidence_id,)).fetchone()
         if not r:
