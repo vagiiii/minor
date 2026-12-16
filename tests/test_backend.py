@@ -118,6 +118,75 @@ def test_case_lifecycle_and_role_restrictions(client, admin_token, reviewer_toke
     assert invalid_transition.status_code == 400
 
 
+def test_case_metadata_update_is_validated_persisted_and_audited(client, admin_token, reviewer_token):
+    case_id = create_case(client, admin_token, "Original synthetic case")
+
+    updated = client.patch(
+        f"/api/cases/{case_id}",
+        json={"title": "Revised synthetic case", "description": "Updated test description"},
+        headers=headers(admin_token),
+    )
+    assert updated.status_code == 200
+    payload = updated.get_json()
+    assert payload["title"] == "Revised synthetic case"
+    assert payload["description"] == "Updated test description"
+    assert payload["status"] == "open"
+
+    read_back = client.get(f"/api/cases/{case_id}", headers=headers(admin_token))
+    assert read_back.status_code == 200
+    assert read_back.get_json()["title"] == "Revised synthetic case"
+
+    activity = client.get(f"/api/cases/{case_id}/activity", headers=headers(admin_token))
+    assert activity.status_code == 200
+    assert any(event["action"] == "case_metadata_updated" for event in activity.get_json())
+
+    forbidden = client.patch(
+        f"/api/cases/{case_id}",
+        json={"title": "Reviewer cannot edit"},
+        headers=headers(reviewer_token),
+    )
+    assert forbidden.status_code == 403
+
+    invalid = client.patch(
+        f"/api/cases/{case_id}",
+        json={"status": "closed"},
+        headers=headers(admin_token),
+    )
+    assert invalid.status_code == 400
+
+    empty_title = client.patch(
+        f"/api/cases/{case_id}",
+        json={"title": "   "},
+        headers=headers(admin_token),
+    )
+    assert empty_title.status_code == 400
+
+    closed = client.patch(
+        f"/api/cases/{case_id}/status",
+        json={"status": "in_progress"},
+        headers=headers(admin_token),
+    )
+    assert closed.status_code == 200
+    under_review = client.patch(
+        f"/api/cases/{case_id}/status",
+        json={"status": "under_review"},
+        headers=headers(admin_token),
+    )
+    assert under_review.status_code == 200
+    closed = client.patch(
+        f"/api/cases/{case_id}/status",
+        json={"status": "closed"},
+        headers=headers(admin_token),
+    )
+    assert closed.status_code == 200
+    immutable = client.patch(
+        f"/api/cases/{case_id}",
+        json={"description": "Must remain read-only"},
+        headers=headers(admin_token),
+    )
+    assert immutable.status_code == 409
+
+
 def test_upload_hash_verification_and_custody_chain(client, admin_token):
     case_id = create_case(client, admin_token)
     content = b"2025-01-02T03:04:05Z 198.51.100.25 analyst@example.test https://example.test/path\n"
