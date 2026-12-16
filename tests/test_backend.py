@@ -1499,7 +1499,6 @@ def test_pcapng_simple_packet_block_is_decoded_without_inventing_timestamp(tmp_p
     packet = next(item for item in result["artifacts"] if item[0] == "network_packet")
     assert packet[1] == "192.0.2.44 -> 198.51.100.45"
     assert packet[3] is None
-    assert packet[3] is None
     assert any("timestamp" in item.lower() and "unavailable" in item.lower() for item in result["limitations"])
 
 
@@ -1552,3 +1551,35 @@ def test_pcapng_malformed_interface_option_is_reported_not_raised(tmp_path):
     result = parse_pcapng(str(path), 1024 * 1024)
     assert result["supported"] is False
     assert any("interface options" in item.lower() for item in result["limitations"])
+
+
+def test_classic_pcap_contains_platform_timestamp_range_errors(tmp_path, monkeypatch):
+    import struct
+    import minor.forensic as forensic
+
+    source = bytes.fromhex("00112233445566778899aabb0800")
+    ip = bytearray(20)
+    ip[0] = 0x45
+    struct.pack_into("!H", ip, 2, 20)
+    ip[8], ip[9] = 64, 1
+    ip[12:16] = bytes([192, 0, 2, 1])
+    ip[16:20] = bytes([198, 51, 100, 2])
+    packet = source + bytes(ip)
+    path = tmp_path / "out-of-range-timestamp.pcap"
+    path.write_bytes(
+        bytes.fromhex("d4c3b2a1")
+        + struct.pack("<HHIIII", 2, 4, 0, 0, 65535, 1)
+        + struct.pack("<IIII", 1, 0, len(packet), len(packet))
+        + packet
+    )
+
+    class UnrepresentableDateTime:
+        @staticmethod
+        def fromtimestamp(*_args, **_kwargs):
+            raise OverflowError("synthetic platform datetime overflow")
+
+    monkeypatch.setattr(forensic, "datetime", UnrepresentableDateTime)
+    result = forensic.parse_classic_pcap(str(path), 1024 * 1024)
+    assert result["supported"] is True
+    assert result["artifacts"] == []
+    assert any("datetime range" in item.lower() for item in result["limitations"])
