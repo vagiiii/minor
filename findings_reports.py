@@ -300,6 +300,25 @@ def export_report_markdown(report_id):
     return response
 
 
+@bp.get("/reports/<report_id>/export.json")
+@require_role()
+def export_report_json(report_id):
+    from flask import Response
+
+    db = get_db()
+    row = db.execute("SELECT * FROM reports WHERE report_id=?", (report_id,)).fetchone()
+    if not row:
+        return err("report not found", 404)
+    item = dict(row)
+    item["content"] = json.loads(item.pop("content_json"))
+    body = json.dumps(item, ensure_ascii=False, sort_keys=True, indent=2)
+    response = Response(body, content_type="application/json; charset=utf-8")
+    response.headers["Content-Disposition"] = f'attachment; filename="{report_id}.json"'
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @bp.get("/reports/<report_id>")
 @require_role()
 def read_report(report_id):
