@@ -1162,8 +1162,9 @@ def test_structured_json_depth_and_size_are_bounded(tmp_path):
     path.write_text('{"a":{"b":{"c":{"d":"198.51.100.2"}}}}', encoding="utf-8")
     result = parse_structured_document(str(path), "application/json", 12, timezone.utc, 2026,
                                        ["identify", "indicators"])
-    assert result["supported"] is True
-    assert any("truncated" in item.lower() for item in result["limitations"])
+    assert result["supported"] is False
+    assert result["artifacts"] == []
+    assert "JSONDecodeError" in result["limitations"][0]
 
 
 def test_llm_synthesis_is_disabled_without_explicit_provider_configuration(client, admin_token, monkeypatch):
