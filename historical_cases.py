@@ -7,7 +7,7 @@ import json
 
 from flask import Blueprint, g, jsonify, request
 
-from .auth import WRITE, require_role, require_case_access
+from .auth import WRITE, require_role
 from .cases import get_case
 from .db import get_db
 from .util import err, now_iso
@@ -127,7 +127,6 @@ def list_case_historical_links(case_id):
 
 @bp.post("/cases/<case_id>/historical-links/<int:reference_id>/review")
 @require_role("reviewer", "admin")
-@require_case_access("case_id")
 def review_historical_link(case_id, reference_id):
     db = get_db()
     if not get_case(db, case_id):
