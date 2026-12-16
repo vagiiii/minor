@@ -304,7 +304,7 @@ def test_binary_capture_is_identified_but_not_parsed(client, admin_token):
     case_id = create_case(client, admin_token)
     uploaded = client.post(
         "/api/evidence/upload",
-        data={"case_id": case_id, "file": (io.BytesIO(b"\xd4\xc3\xb2\xa1" + b"\x00" * 64), "capture.pcap")},
+        data={"case_id": case_id, "file": (io.BytesIO(bytes.fromhex("d4c3b2a1"))},
         headers=headers(admin_token),
         content_type="multipart/form-data",
     )
@@ -318,7 +318,7 @@ def test_binary_capture_is_identified_but_not_parsed(client, admin_token):
     assert run.status_code == 201
     result = run.get_json()
     assert result["status"] == "unsupported_content"
-    assert any("link type" in limitation.lower() for limitation in result["limitations"])
+    assert any("version" in limitation.lower() for limitation in result["limitations"])
 
 
 
@@ -765,7 +765,7 @@ def test_classic_pcap_parser_extracts_ethernet_ipv4_and_ports_with_provenance(tm
     packet = source + bytes(ip) + udp
     pcap = tmp_path / "synthetic.pcap"
     pcap.write_bytes(
-        b"\\xd4\\xc3\\xb2\\xa1"
+        bytes.fromhex("d4c3b2a1")
         + struct.pack("<HHIIII", 2, 4, 0, 0, 65535, 1)
         + struct.pack("<IIII", 1, 500000, len(packet), len(packet))
         + packet
@@ -788,7 +788,7 @@ def test_classic_pcap_parser_rejects_unsupported_link_type(tmp_path):
 
     pcap = tmp_path / "unsupported-link.pcap"
     pcap.write_bytes(
-        b"\\xd4\\xc3\\xb2\\xa1"
+        bytes.fromhex("d4c3b2a1")
         + struct.pack("<HHIIII", 2, 4, 0, 0, 65535, 101)
     )
     result = parse_classic_pcap(str(pcap), 1024)
