@@ -1546,16 +1546,9 @@ def test_pcapng_malformed_interface_option_is_reported_not_raised(tmp_path):
 
     path = tmp_path / "bad-option.pcapng"
     base = _synthetic_pcapng()
-    # IDB option code 9 claims eight bytes but only four option bytes remain.
-    endian = "<"
     section_len = struct.unpack_from("<I", base, 4)[0]
-    interface_offset = section_len
-    interface_len = struct.unpack_from("<I", base, interface_offset + 4)[0]
-    malformed = bytearray(base[:interface_offset + interface_len])
-    malformed[interface_offset + 16:interface_offset + 20] = struct.pack("<HH", 9, 8)
-    malformed[interface_offset + interface_len - 4:interface_offset + interface_len] = struct.pack("<I", interface_len)
-    malformed += base[interface_offset + interface_len:]
-    path.write_bytes(malformed)
+    malformed_interface = struct.pack("<IIHHIHHI", 1, 24, 1, 0, 65535, 9, 8, 24)
+    path.write_bytes(base[:section_len] + malformed_interface)
     result = parse_pcapng(str(path), 1024 * 1024)
     assert result["supported"] is False
     assert any("interface options" in item.lower() for item in result["limitations"])
