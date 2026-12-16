@@ -1,10 +1,10 @@
 import os
 
 import click
-from flask import Flask, jsonify
+from flask import Flask, g, jsonify
 
 from . import analysis, cases, custody, db as dbm, evidence, findings_reports, historical_cases, historical_intelligence, processing
-from .auth import ROLES, create_user
+from .auth import ROLES, create_user, require_role
 
 
 def create_app(config=None):
@@ -31,6 +31,11 @@ def create_app(config=None):
     @app.get("/api/health")
     def health():
         return jsonify({"status": "ok"})
+
+    @app.get("/api/me")
+    @require_role()
+    def current_identity():
+        return jsonify({"username": g.user, "role": g.role})
 
     @app.errorhandler(404)
     def not_found(_e):
