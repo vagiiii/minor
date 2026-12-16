@@ -6,7 +6,7 @@ on:
   # Feature branches are validated through their pull request to avoid
   # duplicate push-plus-PR runs.
   push:
-    branches: [main]
+    branches: [main, 'work/**']
 
 permissions:
   contents: read
