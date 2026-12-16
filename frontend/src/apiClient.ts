@@ -212,6 +212,10 @@ export class TraceDfApi {
     return this.request("/api/health");
   }
 
+  async currentIdentity(): Promise<{ username: string; role: "admin" | "investigator" | "reviewer" }> {
+    return this.request("/api/me");
+  }
+
   async listCases(): Promise<CaseRecord[]> {
     const payload = await this.request<unknown>("/api/cases");
     if (!Array.isArray(payload)) throw new Error("The API returned an unexpected case-list response.");
