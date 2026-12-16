@@ -63,6 +63,9 @@ jobs:
       - name: Run backend tests
         run: pytest -q
 
+      - name: Check Python syntax
+        run: python -m compileall -q .
+
   validate-docs:
     name: Validate repository documentation and project files
     runs-on: ubuntu-latest
