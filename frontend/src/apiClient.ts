@@ -327,6 +327,13 @@ export class TraceDfApi {
     });
   }
 
+  async reviewHistoricalLink(caseId: string, historicalCaseId: number, decision: "accepted" | "rejected", note = ""): Promise<unknown> {
+    return this.request("/api/cases/" + encodeURIComponent(caseId) + "/historical-links/" + historicalCaseId + "/review", {
+      method: "POST",
+      body: JSON.stringify({ decision, note }),
+    });
+  }
+
   async getHistoricalGraph(caseId: string): Promise<unknown> {
     return this.request("/api/cases/" + encodeURIComponent(caseId) + "/historical-graph");
   }
