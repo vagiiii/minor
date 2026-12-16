@@ -187,6 +187,14 @@ function AgentsPage() {
   const [caseId, setCaseId] = useState("");
   const [objective, setObjective] = useState("Review the selected case context and list the questions an investigator should verify.");
   const [preview, setPreview] = useState<{ agentId: string; caseId: string; objective: string } | null>(null);
+  const session = useInvestigatorSession();
+  const [execution, setExecution] = useState<unknown>(null);
+  const [executionError, setExecutionError] = useState("");
+  const [executing, setExecuting] = useState(false);
+  const executionAgentIds: Record<string, "evidence_inventory" | "artifact_review" | "timeline_review" | "correlation_review" | "historical_review"> = {
+    "AGT-01": "artifact_review", "AGT-02": "correlation_review",
+    "AGT-03": "timeline_review", "AGT-04": "evidence_inventory",
+  };
   useEffect(() => {
     if (!caseId && cases.length) setCaseId(cases[0].id);
     else if (caseId && !cases.some((item) => item.id === caseId)) setCaseId(cases[0]?.id ?? "");
@@ -198,14 +206,30 @@ function AgentsPage() {
     const cleanObjective = objective.trim();
     if (!cleanObjective || !selectedCase) return;
     setPreview({ agentId: selectedAgent.id, caseId: selectedCase.id, objective: cleanObjective });
+    setExecution(null);
+    setExecutionError("");
+  };
+  const executeAgent = async () => {
+    if (!session?.api || !selectedCase || !preview) return;
+    setExecuting(true);
+    setExecutionError("");
+    setExecution(null);
+    try {
+      const result = await session.api.runAgent(selectedCase.id, executionAgentIds[preview.agentId], preview.objective);
+      setExecution(result);
+    } catch (error) {
+      setExecutionError(error instanceof Error ? error.message : "Agent task failed.");
+    } finally {
+      setExecuting(false);
+    }
   };
   const previewCase = cases.find((item) => item.id === preview?.caseId);
   return <>
     <ModuleHeader number="05" title="AI operations" description="Configure evidence-linked task specifications and inspect agent responsibilities." />
-    <DemoNote>This is a task-design preview only. No model call, agent execution, background worker or AI finding is created.</DemoNote>
-    <div className="module-metrics"><Metric title="DEFINED AGENT ROLES" value={String(agentRoles.length).padStart(2,"0")} icon={BrainCircuit} note="Design-level roles"/><Metric title="EXECUTED TASKS" value="00" icon={Activity} note="No worker connected"/><Metric title="TASK SPEC PREVIEWS" value={preview?"01":"00"} icon={CheckCircle2} note="Local UI state only"/></div>
+    <DemoNote>{session?.mode === "api" ? "Connected deterministic analyst workflows can run read-only tasks against authorized case records. These are not LLM agents." : "Demo mode supports task design only. Sign in to the connected Flask API to execute bounded analyst workflows."}</DemoNote>
+    <div className="module-metrics"><Metric title="DEFINED AGENT ROLES" value={String(agentRoles.length).padStart(2,"0")} icon={BrainCircuit} note="Design-level roles"/><Metric title="EXECUTION MODE" value={session?.mode === "api" ? "API" : "DEMO"} icon={Activity} note={session?.mode === "api" ? "Read-only tasks available" : "Preview only"}/><Metric title="TASK SPEC PREVIEWS" value={preview?"01":"00"} icon={CheckCircle2} note="Local UI state only"/></div>
     <Panel>
-      <PanelTitle eyebrow="ORCHESTRATION WORKSPACE" title="Agent catalogue" right={<Tag>Execution unavailable</Tag>}/>
+      <PanelTitle eyebrow="ORCHESTRATION WORKSPACE" title="Analyst task catalogue" right={<Tag tone={session?.mode === "api" ? "green" : "amber"}>{session?.mode === "api" ? "Read-only execution" : "Preview only"}</Tag>}/>
       <div className="agent-module-grid">{agentRoles.map((agent,index)=><article className={"agent-module-card "+(selectedAgentId===agent.id?"agent-module-card-selected":"")} key={agent.id}>
         <div className="agent-module-icon">{index===0?<ScanSearch size={18}/>:index===1?<GitBranch size={18}/>:index===2?<CalendarClock size={18}/>:<BrainCircuit size={18}/>}</div>
         <span className="module-kicker">{agent.id}</span><strong>{agent.name}</strong><span>{agent.role}</span><p>{agent.purpose}</p>
@@ -218,7 +242,7 @@ function AgentsPage() {
         <label>Agent role<select value={selectedAgentId} onChange={(event)=>{setSelectedAgentId(event.target.value);setPreview(null);}}>{agentRoles.map((agent)=><option key={agent.id} value={agent.id}>{agent.id} · {agent.name}</option>)}</select></label>
         <label>Case context<select value={caseId} onChange={(event)=>{setCaseId(event.target.value);setPreview(null);}} disabled={!cases.length}>{cases.map((item)=><option key={item.id} value={item.id}>{item.id} · {item.name}</option>)}</select></label>
         <label className="agent-objective-field">Task objective<textarea rows={3} maxLength={600} value={objective} onChange={(event)=>{setObjective(event.target.value);setPreview(null);}} placeholder="Describe what the agent should prepare for investigator review."/></label>
-        <div className="module-callout"><LockKeyhole size={16}/><div><strong>Guardrails required before execution.</strong><span>Production tasks must specify allowed tools, evidence scope, output schema, provenance requirements, resource limits and mandatory investigator review.</span></div></div>
+        <div className="module-callout"><LockKeyhole size={16}/><div><strong>Bounded execution and human review.</strong><span>Connected tasks read only the selected case's stored records. They cannot modify evidence, create or approve findings, or make external model calls. Every output is a review suggestion with source references.</span></div></div>
         <div className="module-modal-actions"><button type="submit" className="button-primary" disabled={!objective.trim()||!selectedCase}>Build task specification <ChevronRight size={14}/></button><button type="button" className="secondary-button" onClick={()=>{setPreview(null);setObjective("");}}>Clear preview</button></div>
       </form>
       {preview&&<div className="agent-task-preview" aria-live="polite"><div className="agent-task-preview-head"><div><span className="module-kicker">LOCAL TASK SPECIFICATION</span><strong>{agentRoles.find((agent)=>agent.id===preview.agentId)?.name}</strong></div><Tag tone="amber">Not executed</Tag></div><dl className="detail-grid-list"><div><dt>Task owner</dt><dd>Investigator review required</dd></div><div><dt>Case context</dt><dd>{preview.caseId} · {previewCase?.name ?? "Case no longer available"}</dd></div><div><dt>Data source</dt><dd>{previewCase?.source === "api" ? "Flask API case" : "Demo case record"}</dd></div><div><dt>Execution status</dt><dd>Not requested</dd></div><div><dt>Output rule</dt><dd>Suggestions with source references only</dd></div></dl><p>{preview.objective}</p></div>}
@@ -348,6 +372,9 @@ function TimelinePage() {
         </div>)}{!rows.length&&<div className="module-empty">No events match your search or category filter.</div>}</div>
         <aside className="timeline-selection-card" aria-live="polite">{selected?<><span className="module-kicker">SELECTED EVENT / {selected.id}</span><h3>{selected.title}</h3><Tag tone="violet">{selected.kind}</Tag><dl className="detail-grid-list"><div><dt>Case</dt><dd>{selected.caseId}</dd></div><div><dt>Date shown</dt><dd>{selected.date}</dd></div><div><dt>Time shown</dt><dd>{selected.time}</dd></div><div><dt>Source reference</dt><dd>{selected.source}</dd></div><div><dt>Actor</dt><dd>{selected.actor || "Not returned"}</dd></div><div><dt>Provenance</dt><dd>{sourceLabel}</dd></div></dl><div className="module-callout"><AlertTriangle size={15}/><div><strong>Not a parser-derived chronology.</strong><span>These records represent case custody/activity events only. Parsed artifact events and timezone reconciliation remain future backend work.</span></div></div></>:<div className="module-empty">Select an event to inspect its details.</div>}</aside>
       </div>}
+      {preview && <div className="module-modal-actions"><button type="button" className="button-primary" disabled={session?.mode !== "api" || executing} onClick={executeAgent}>{executing ? "Running task…" : "Run read-only analyst task"} <ChevronRight size={14}/></button><span className="module-muted">{session?.mode !== "api" ? "Connected API sign-in required." : "Execution is logged in the case audit trail."}</span></div>}
+      {executionError && <div className="module-callout" role="alert"><AlertTriangle size={16}/><div><strong>Task could not run</strong><span>{executionError}</span></div></div>}
+      {execution && <div className="agent-task-preview" aria-live="polite"><div className="agent-task-preview-head"><strong>Completed task result</strong><Tag tone="green">Completed · review required</Tag></div><pre className="agent-result-json">{JSON.stringify(execution, null, 2)}</pre></div>}
     </Panel>
   </>;
 }
