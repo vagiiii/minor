@@ -527,3 +527,78 @@ test("requires explicit confirmation before closing a connected investigation", 
   await expect(page.locator(".cases-directory-row").filter({ hasText: "API Training Investigation" }).getByText("Closed", { exact: true })).toBeVisible();
   expect(statusCalls).toBe(1);
 });
+
+
+test("renders the connected intelligence graph from persisted API nodes and edges", async ({ page }) => {
+  let graphCalls = 0;
+  await installApiMock(page, async (path, method) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
+    if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
+    if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
+    if (path === "/api/graph" && method === "GET") {
+      graphCalls += 1;
+      return { body: {
+        case_id: "CASE-001",
+        nodes: [
+          { id: "EVD-001", type: "evidence", label: "synthetic-test-evidence.txt" },
+          { id: "IND:ipv4:198.51.100.25", type: "indicator", indicator_type: "ipv4", label: "198.51.100.25", shared: true },
+        ],
+        edges: [{ source: "EVD-001", target: "IND:ipv4:198.51.100.25", relation: "contains", run_id: "RUN-001", count: 1 }],
+        note: "Only indicators shared by 2+ evidence items are drawn.",
+      } };
+    }
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
+  await page.goto("/");
+  await enterConnectedMode(page);
+  await page.getByRole("button", { name: "Cases log" }).click();
+  await page.getByRole("button", { name: /Open API Training Investigation, case CASE-001/ }).click();
+  await page.getByRole("navigation", { name: "Case workspace sections" }).getByRole("button", { name: "Intelligence graph" }).click();
+  await expect(page.getByText("2 / 2 API NODES")).toBeVisible();
+  await expect(page.getByRole("button", { name: /synthetic-test-evidence\.txt/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /198\.51\.100\.25/ })).toBeVisible();
+  await expect(page.getByText(/Persisted processing artifacts; exact indicator matches only/)).toBeVisible();
+  expect(graphCalls).toBe(1);
+});
+
+test("renders parsed timeline events with evidence digest, run and timestamp assumptions", async ({ page }) => {
+  let timelineCalls = 0;
+  await installApiMock(page, async (path, method) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
+    if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
+    if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
+    if (path === "/api/timeline" && method === "GET") {
+      timelineCalls += 1;
+      return { body: {
+        case_id: "CASE-001", timezone: "UTC", count: 1,
+        events: [{
+          timestamp: "2026-12-16T08:15:30.000000Z",
+          description: "Synthetic authentication event",
+          evidence_ref: "EVD-001",
+          source_file: "synthetic-test-evidence.txt",
+          line_no: 17,
+          run_id: "RUN-001",
+          evidence_sha256: TEST_EVIDENCE.sha256,
+          assumptions: { timezone_assumed: true, year_assumed: false },
+          format: "iso8601",
+        }],
+      } };
+    }
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
+  await page.goto("/");
+  await enterConnectedMode(page);
+  await page.getByRole("button", { name: "Cases log" }).click();
+  await page.getByRole("button", { name: /Open API Training Investigation, case CASE-001/ }).click();
+  await page.getByRole("navigation", { name: "Case workspace sections" }).getByRole("button", { name: "Timeline" }).click();
+  await expect(page.getByText("1 / 1 PARSED EVENTS")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Synthetic authentication event/ })).toBeVisible();
+  await expect(page.getByText(TEST_EVIDENCE.sha256)).toBeVisible();
+  await expect(page.getByText("RUN-001")).toBeVisible();
+  await expect(page.getByText("17", { exact: true })).toBeVisible();
+  await expect(page.getByText('{"timezone_assumed":true,"year_assumed":false}')).toBeVisible();
+  await expect(page.getByText(/Parser-derived UTC chronology/)).toBeVisible();
+  expect(timelineCalls).toBe(1);
+});
