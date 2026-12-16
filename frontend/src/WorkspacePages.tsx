@@ -253,7 +253,7 @@ function AgentsPage() {
         <span className="module-muted">{session?.mode !== "api" ? "Connected API sign-in required." : "Execution is recorded in the case audit trail."}</span>
       </div>
       {executionError && <div className="module-callout" role="alert"><AlertTriangle size={16}/><div><strong>Task could not run</strong><span>{executionError}</span></div></div>}
-      {execution && <div className="agent-task-preview" aria-live="polite"><div className="agent-task-preview-head"><strong>Completed task result</strong><Tag tone="green">Completed · review required</Tag></div><pre className="agent-result-json">{JSON.stringify(execution, null, 2)}</pre></div>}
+      {execution !== null && <div className="agent-task-preview" aria-live="polite"><div className="agent-task-preview-head"><strong>Completed task result</strong><Tag tone="green">Completed · review required</Tag></div><pre className="agent-result-json">{JSON.stringify(execution, null, 2)}</pre></div>}
     </Panel>
     <div className="module-callout"><BrainCircuit size={17}/><div><strong>Investigator remains the decision-maker.</strong><span>AI outputs must be suggestions, preserve source references and tool/model provenance, and require an explicit review before they can influence a case finding.</span></div></div>
   </>;
