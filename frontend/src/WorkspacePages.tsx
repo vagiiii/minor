@@ -535,7 +535,7 @@ function ConnectedTimelinePage() {
   </>;
 }
 
-function ConnectedFindingsPage({ initialCaseId }: { initialCaseId?: string }) {
+function ConnectedFindingsPage({ initialCaseId }: { initialCaseId?: string } = {}) {
   const session = useInvestigatorSession();
   const cases = useCaseRecords().filter((item) => item.source === "api");
   const evidence = useEvidenceRecords().filter((item) => item.origin === "api");
@@ -614,7 +614,7 @@ function ConnectedFindingsPage({ initialCaseId }: { initialCaseId?: string }) {
   </>;
 }
 
-function ConnectedReportsPage({ initialCaseId }: { initialCaseId?: string }) {
+function ConnectedReportsPage({ initialCaseId }: { initialCaseId?: string } = {}) {
   const session = useInvestigatorSession();
   const cases = useCaseRecords().filter((item)=>item.source==="api");
   const [caseId,setCaseId]=useState(initialCaseId??cases[0]?.id??"");
