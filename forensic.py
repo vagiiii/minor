@@ -342,10 +342,10 @@ def parse_pcapng(path, max_bytes):
         with open(path, "rb") as source:
             first = source.read(12)
             total_read += len(first)
-            if len(first) != 12 or first[:4] != b"\\x0a\\x0d\\x0d\\x0a":
+            if len(first) != 12 or first[:4] != b"\x0a\x0d\x0d\x0a":
                 return {"artifacts": [], "limitations": ["Invalid PCAPNG section header."], "supported": False}
             bom = first[8:12]
-            endian = "<" if bom == b"\\x4d\\x3c\\x2b\\x1a" else ">" if bom == b"\\x1a\\x2b\\x3c\\x4d" else None
+            endian = "<" if bom == b"\x4d\x3c\x2b\x1a" else ">" if bom == b"\x1a\x2b\x3c\x4d" else None
             if endian is None:
                 return {"artifacts": [], "limitations": ["Invalid PCAPNG byte-order magic."], "supported": False}
             converted.write(struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, MAX_PCAP_PACKET_BYTES, 1))
@@ -373,7 +373,7 @@ def parse_pcapng(path, max_bytes):
                 if raw_type == 0x0A0D0D0A:
                     bom = source.read(4)
                     total_read += len(bom)
-                    section_endian = "<" if bom == b"\\x4d\\x3c\\x2b\\x1a" else ">" if bom == b"\\x1a\\x2b\\x3c\\x4d" else None
+                    section_endian = "<" if bom == b"\x4d\x3c\x2b\x1a" else ">" if bom == b"\x1a\x2b\x3c\x4d" else None
                     if section_endian is None:
                         limitations.append("Invalid PCAPNG section byte-order magic.")
                         break
@@ -408,14 +408,14 @@ def parse_pcapng(path, max_bytes):
                         continue
                     linktype, _reserved, snaplen = struct.unpack(endian + "HHI", payload[:8])
                     options = _pcapng_options(payload[8:], endian)
-                    resolution = options.get(9, [b"\\x06"])[0]
+                    resolution = options.get(9, [b"\x06"])[0]
                     if len(resolution) != 1:
                         limitations.append("Invalid PCAPNG timestamp resolution; defaulted to microseconds.")
-                        resolution = b"\\x06"
+                        resolution = b"\x06"
                     value = resolution[0]
                     base = 2 if value & 0x80 else 10
                     exponent = value & 0x7F
-                    offset_raw = options.get(14, [b"\\x00" * 8])[0]
+                    offset_raw = options.get(14, [b"\x00" * 8])[0]
                     if len(offset_raw) != 8:
                         limitations.append("Invalid PCAPNG timestamp offset; interface skipped.")
                         continue
