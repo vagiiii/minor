@@ -71,6 +71,56 @@ def read_case(case_id):
     return jsonify(case_dict(db, row)) if row else err("case not found", 404)
 
 
+@bp.patch("/<case_id>")
+@require_role(*WRITE)
+def update_case(case_id):
+    """Update case metadata without allowing clients to overwrite lifecycle fields."""
+    db = get_db()
+    row = get_case(db, case_id)
+    if not row:
+        return err("case not found", 404)
+    if row["status"] in ("closed", "archived"):
+        return err("closed or archived cases are read-only", 409)
+
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not body:
+        return err("a JSON object with title and/or description is required")
+    unsupported = set(body) - {"title", "description"}
+    if unsupported:
+        return err("unsupported case fields", 400, fields=sorted(unsupported))
+
+    title = row["title"]
+    description = row["description"]
+    if "title" in body:
+        value = body["title"]
+        if not isinstance(value, str) or not value.strip() or len(value.strip()) > 200:
+            return err("title must be a non-empty string up to 200 characters")
+        title = value.strip()
+    if "description" in body:
+        value = body["description"]
+        if not isinstance(value, str) or len(value) > 4000:
+            return err("description must be a string up to 4000 characters")
+        description = value.strip()
+
+    if title == row["title"] and description == row["description"]:
+        return jsonify(case_dict(db, row))
+
+    now = now_iso()
+    db.execute(
+        "UPDATE cases SET title=?, description=?, updated_at=? WHERE case_id=?",
+        (title, description, now, case_id),
+    )
+    record(db, case_id, None, "case_metadata_updated", g.user, {
+        "changed_fields": [
+            field for field, before, after in (
+                ("title", row["title"], title),
+                ("description", row["description"], description),
+            ) if before != after
+        ],
+    })
+    return jsonify(case_dict(db, get_case(db, case_id)))
+
+
 @bp.patch("/<case_id>/status")
 @require_role(*WRITE)
 def change_status(case_id):
