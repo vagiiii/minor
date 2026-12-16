@@ -528,3 +528,52 @@ def test_tokens_expire_and_revoke(client, app, admin_token):
     revoked = client.get("/api/me", headers=headers(fresh_token))
     assert revoked.status_code == 401
     assert revoked.get_json()["error"] == "token revoked"
+
+def test_password_login_rejects_invalid_credentials_and_issues_token(client, app):
+    created = app.test_cli_runner().invoke(
+        args=["create-user", "password-investigator", "investigator"]
+    )
+    assert created.exit_code == 0, created.output
+
+    configured = app.test_cli_runner().invoke(
+        args=["set-password", "password-investigator"],
+        input="correct horse battery staple\\ncorrect horse battery staple\\n",
+    )
+    assert configured.exit_code == 0, configured.output
+
+    rejected = client.post(
+        "/api/auth/login",
+        json={"username": "password-investigator", "password": "wrong password"},
+    )
+    assert rejected.status_code == 401
+    assert rejected.get_json()["error"] == "Invalid username or password"
+
+    login = client.post(
+        "/api/auth/login",
+        json={"username": " password-investigator ", "password": "correct horse battery staple"},
+    )
+    assert login.status_code == 200
+    payload = login.get_json()
+    assert payload["token_type"] == "Bearer"
+    assert payload["username"] == "password-investigator"
+    assert payload["role"] == "investigator"
+    assert payload["expires_at"]
+    assert client.get("/api/me", headers=headers(payload["access_token"])).status_code == 200
+
+
+def test_password_hashing_rejects_short_passwords_and_wrong_hashes():
+    from minor.auth import hash_password, verify_password
+
+    try:
+        hash_password("short")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("short passwords must be rejected")
+
+    hashed = hash_password("a sufficiently long test password")
+    assert hashed != "a sufficiently long test password"
+    assert verify_password(hashed, "a sufficiently long test password")
+    assert not verify_password(hashed, "incorrect password")
+    assert not verify_password("not-an-argon2-hash", "a sufficiently long test password")
+\n
