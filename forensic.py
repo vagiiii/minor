@@ -592,8 +592,6 @@ def parse_disk_partition_metadata(path, max_bytes=4 * 1024 * 1024, max_entries=4
                                            "byte_offset_512": first_lba * 512,
                                            "byte_length_512": (last_lba - first_lba + 1) * 512,
                                            "attributes": attributes, "filesystem_not_parsed": True}))
-                else:
-                    limitations.append("Protective MBR found; GPT metadata is available above.")
             else:
                 artifacts.append(("disk_summary", "Master Boot Record", None, None,
                                   {"image_size_bytes": size, "partition_scheme": "MBR",
