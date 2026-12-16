@@ -8,7 +8,7 @@ import uuid
 
 from flask import Blueprint, g, jsonify, request
 
-from .auth import require_role
+from .auth import has_case_access, require_role
 from .cases import get_case
 from .custody import record
 from .db import get_db
@@ -139,6 +139,11 @@ def run_agent():
     if agent_id not in AGENTS:
         return err("unsupported agent_id", 400, allowed=sorted(AGENTS))
     db = get_db()
+    if not has_case_access(db, g.user, g.role, case_id):
+        return err("case not found", 404)
+    objective = body.get("objective", AGENTS[agent_id])
+    if not isinstance(objective, str) or not objective.strip() or len(objective) > 600:
+        return err("objective must be a non-empty string up to 600 characters")
     try:
         result = _run(db, case_id, agent_id)
     except (ValueError, TypeError, json.JSONDecodeError) as exc:
@@ -154,7 +159,7 @@ def run_agent():
         """INSERT INTO agent_tasks(task_id, case_id, agent_id, objective, status,
            result_json, limitations_json, created_by, created_at)
            VALUES(?,?,?,?,?,?,?,?,?)""",
-        (task_id, case_id, agent_id, body.get("objective", AGENTS[agent_id]), "completed",
+        (task_id, case_id, agent_id, objective.strip(), "completed",
          json.dumps(payload, sort_keys=True), json.dumps(LIMITATIONS), g.user, created_at))
     record(db, case_id, None, "agent_task_completed", g.user,
            {"task_id": task_id, "agent_id": agent_id, "observation_count": len(payload["observations"])})
@@ -168,7 +173,10 @@ def list_tasks():
     case_id = request.args.get("case_id")
     if not case_id or not get_case(get_db(), case_id):
         return err("valid case_id is required", 400)
-    rows = get_db().execute(
+    db = get_db()
+    if not has_case_access(db, g.user, g.role, case_id):
+        return err("case not found", 404)
+    rows = db.execute(
         "SELECT task_id, case_id, agent_id, objective, status, created_by, created_at "
         "FROM agent_tasks WHERE case_id=? ORDER BY created_at DESC LIMIT 100", (case_id,))
     return jsonify({"items": [dict(row) for row in rows]})
@@ -179,6 +187,8 @@ def list_tasks():
 def read_task(task_id):
     row = get_db().execute("SELECT * FROM agent_tasks WHERE task_id=?", (task_id,)).fetchone()
     if row is None:
+        return err("task not found", 404)
+    if not has_case_access(get_db(), g.user, g.role, row["case_id"]):
         return err("task not found", 404)
     item = dict(row)
     item["result"] = json.loads(item.pop("result_json"))
