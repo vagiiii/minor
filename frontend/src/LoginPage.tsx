@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Activity, ArrowUpRight, Eye, EyeOff, Fingerprint, LockKeyhole, Radio, ShieldCheck, Sparkles, UserRound, Wifi } from "lucide-react";
+import { Activity, ArrowUpRight, Fingerprint, LockKeyhole, Radio, ShieldCheck, Sparkles, UserRound } from "lucide-react";
 import { signInDemo, signInWithApi } from "./sessionStore";
 import { configuredApiBaseUrl, loginWithPassword } from "./apiClient";
 import { investigatorProfiles } from "./demoData";
@@ -12,12 +12,10 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: () => void }) 
   const reducedMotion = Boolean(systemReducedMotion);
   const [mode, setMode] = useState<LoginMode>("demo");
   const [profileId, setProfileId] = useState(investigatorProfiles[0].id);
-  const [apiUrl, setApiUrl] = useState(configuredApiBaseUrl());
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [hint, setHint] = useState("");
 
   const enterDemo = () => {
     try {
@@ -37,7 +35,7 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: () => void }) 
     }
     setBusy(true);
     try {
-      const api = await loginWithPassword(apiUrl, username.trim(), password);
+      const api = await loginWithPassword(configuredApiBaseUrl(), username.trim(), password);
       await signInWithApi(api);
       setPassword("");
       onAuthenticated();
@@ -91,8 +89,8 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: () => void }) 
             <p>Sign in with your assigned investigator credentials, or open the demo workspace.</p>
           </div>
           <div className="login-mode-switch" role="tablist" aria-label="Sign-in mode">
-            <button type="button" role="tab" aria-selected={mode === "demo"} className={mode === "demo" ? "login-mode-active" : ""} onClick={() => {setMode("demo");setError("");setHint("");}}><UserRound size={14}/> Demo workspace</button>
-            <button type="button" role="tab" aria-selected={mode === "connected"} className={mode === "connected" ? "login-mode-active" : ""} onClick={() => {setMode("connected");setError("");setHint("");}}><LockKeyhole size={14}/> Investigator sign in</button>
+            <button type="button" role="tab" aria-selected={mode === "demo"} className={mode === "demo" ? "login-mode-active" : ""} onClick={() => {setMode("demo");setError("");}}><UserRound size={14}/> Demo workspace</button>
+            <button type="button" role="tab" aria-selected={mode === "connected"} className={mode === "connected" ? "login-mode-active" : ""} onClick={() => {setMode("connected");setError("");}}><LockKeyhole size={14}/> Investigator sign in</button>
           </div>
 
           <AnimatePresence mode="wait" initial={false}>
