@@ -7,6 +7,7 @@ import re
 import ipaddress
 import struct
 import zipfile
+import sqlite3
 from datetime import datetime, timedelta, timezone
 
 TOOL_VERSION = "tracedf-engine/0.3.0"
@@ -293,6 +294,41 @@ def parse_classic_pcap(path, max_bytes):
     return {"artifacts": arts, "limitations": limits, "supported": True}
 
 
+def parse_sqlite_metadata(path):
+    """Read bounded SQLite schema metadata only using an immutable read-only connection."""
+    artifacts, limitations = [], []
+    uri = "file:" + path.replace("?", "%3f").replace("#", "%23") + "?mode=ro&immutable=1"
+    connection = None
+    try:
+        connection = sqlite3.connect(uri, uri=True, timeout=1.0)
+        connection.execute("PRAGMA query_only=ON")
+        rows = connection.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type='table' "
+            "AND name NOT LIKE 'sqlite_%' ORDER BY name LIMIT 500"
+        ).fetchall()
+        for name, sql in rows:
+            artifacts.append(("sqlite_table", name[:500], None, None,
+                              {"schema": (sql or "")[:4000]}))
+        indexes = connection.execute(
+            "SELECT name, tbl_name FROM sqlite_master WHERE type='index' "
+            "AND name NOT LIKE 'sqlite_%' ORDER BY name LIMIT 500"
+        ).fetchall()
+        for name, table in indexes:
+            artifacts.append(("sqlite_index", name[:500], None, None, {"table": table[:500]}))
+        artifacts.insert(0, ("sqlite_summary", f"{len(rows)} user table(s)", None, None,
+                             {"table_count": len(rows), "index_count": len(indexes),
+                              "metadata_only": True}))
+    except sqlite3.Error as exc:
+        return {"artifacts": [], "limitations": [
+            f"SQLite metadata inspection failed safely: {type(exc).__name__}."
+        ], "supported": False}
+    finally:
+        if connection is not None:
+            connection.close()
+    limitations.append("SQLite processing inspects schema metadata only; table rows, virtual tables and extensions are not queried or executed.")
+    return {"artifacts": artifacts, "limitations": limitations, "supported": True}
+
+
 def parse_zip_metadata(path, max_bytes):
     """Read bounded ZIP central-directory metadata only; never extract archive members."""
     artifacts, limitations = [], []
@@ -332,6 +368,11 @@ def parse_zip_metadata(path, max_bytes):
 def process_file(path, ident, modules, tz, year, max_bytes):
     """Returns {"artifacts": [(type, value, line_no, ts, data)], "limitations": [...], "supported": bool}."""
     arts, limits = [], []
+    if ident.get("mime") == "application/x-sqlite3" and "identify" in modules:
+        result = parse_sqlite_metadata(path)
+        result["artifacts"].insert(0, ("file_identification", ident["label"], None, None,
+                                      {"mime": ident["mime"], "basis": ident["basis"]}))
+        return result
     if ident.get("mime") == "application/zip" and "identify" in modules:
         result = parse_zip_metadata(path, max_bytes)
         result["artifacts"].insert(0, ("file_identification", ident["label"], None, None,
