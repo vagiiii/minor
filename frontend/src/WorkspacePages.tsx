@@ -548,6 +548,7 @@ function ConnectedFindingsPage() {
   const [evidenceId, setEvidenceId] = useState("");
   const [rationale, setRationale] = useState("");
   const [confidence, setConfidence] = useState("undetermined");
+  const [reviewNote, setReviewNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const refresh = async () => {
@@ -579,7 +580,7 @@ function ConnectedFindingsPage() {
     setBusy(true); setError(""); setNotice("");
     try {
       if (action === "submit") await session.api.submitFinding(id);
-      else await session.api.reviewFinding(id, action === "accept" ? "accepted" : "rejected", "Reviewed in TRACE-DF workspace.");
+      else await session.api.reviewFinding(id, action === "accept" ? "accepted" : "rejected", reviewNote.trim());
       setNotice("Finding workflow updated by the backend.");
       await refresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Finding action failed."); }
@@ -595,9 +596,10 @@ function ConnectedFindingsPage() {
         const status = String(item.status ?? "unknown");
         const sources = Array.isArray(item.sources) ? item.sources as Array<Record<string, unknown>> : [];
         const reviews = Array.isArray(item.reviews) ? item.reviews as Array<Record<string, unknown>> : [];
-        return <article className="finding-row" key={id}><div><span className="module-kicker">{id} · {status.toUpperCase()}</span><strong>{String(item.title ?? "Untitled finding")}</strong><p>{String(item.statement ?? "")}</p><small>{sources.map((source)=>String(source.evidence_id)).join(", ")}</small>{reviews.map((review,index)=><small key={index}>Review: {String(review.decision)} by {String(review.reviewer)}</small>)}</div><div className="module-modal-actions">{status==="draft"&&<button className="secondary-button" disabled={busy} onClick={()=>void act(id,"submit")}>Submit for review</button>}{status==="submitted"&&<><button className="button-primary" disabled={busy} onClick={()=>void act(id,"accept")}>Accept</button><button className="secondary-button" disabled={busy} onClick={()=>void act(id,"reject")}>Reject</button></>}</div></article>;
+        return <article className="finding-row" key={id}><div><span className="module-kicker">{id} · {status.toUpperCase()}</span><strong>{String(item.title ?? "Untitled finding")}</strong><p>{String(item.statement ?? "")}</p><small>{sources.map((source)=>String(source.evidence_id)).join(", ")}</small>{reviews.map((review,index)=><small key={index}>Review: {String(review.decision)} by {String(review.reviewer)}</small>)}</div><div className="module-modal-actions">{status==="draft"&&session?.profile.role!=="reviewer"&&<button className="secondary-button" disabled={busy} onClick={()=>void act(id,"submit")}>Submit for review</button>}{status==="submitted"&&(session?.profile.role==="reviewer"||session?.profile.role==="admin")&&<><button className="button-primary" disabled={busy} onClick={()=>void act(id,"accept")}>Accept</button><button className="secondary-button" disabled={busy} onClick={()=>void act(id,"reject")}>Reject</button></>}</div></article>;
       })}
       {!loading && !items.length && <div className="module-empty">No persisted findings for this case yet.</div>}
+      {(session?.profile.role==="reviewer"||session?.profile.role==="admin")&&items.some((item)=>item.status==="submitted")&&<label>Reviewer note (optional)<textarea rows={2} maxLength={3000} value={reviewNote} onChange={(event)=>setReviewNote(event.target.value)} placeholder="Record the basis for the review decision."/></label>}
       <form className="agent-task-form" onSubmit={(event)=>void create(event)}>
         <PanelTitle eyebrow="NEW FINDING" title="Create evidence-linked draft" />
         <label>Title<input required maxLength={200} value={title} onChange={(event)=>setTitle(event.target.value)} /></label>
