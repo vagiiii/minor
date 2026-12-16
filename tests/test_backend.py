@@ -344,3 +344,76 @@ def test_historical_graph_requires_explicit_investigator_link(client, admin_toke
     assert graph.get_json()["domains_separated"] is True
     assert any(node["type"] == "historical_case" for node in graph.get_json()["nodes"])
     assert graph.get_json()["edges"][0]["relation"] == "historical_context_reference"
+
+
+def create_user_token(app, username: str, role: str) -> str:
+    result = app.test_cli_runner().invoke(args=["create-user", username, role])
+    assert result.exit_code == 0, result.output
+    return result.output.strip()
+
+
+def test_case_membership_scopes_cases_evidence_processing_and_artifacts(client, app, admin_token):
+    case_id = create_case(client, admin_token, "Restricted synthetic investigation")
+    outsider = create_user_token(app, "outsider-investigator", "investigator")
+
+    assert client.get("/api/cases", headers=headers(outsider)).get_json() == []
+    assert client.get(f"/api/cases/{case_id}", headers=headers(outsider)).status_code == 404
+    assert client.get(f"/api/cases/{case_id}/activity", headers=headers(outsider)).status_code == 404
+    assert client.get(f"/api/cases/{case_id}/manifest", headers=headers(outsider)).status_code == 404
+
+    upload = upload_text(client, admin_token, case_id, b"2025-01-02T03:04:05Z 198.51.100.8 synthetic\n")
+    assert upload.status_code == 201
+    evidence_id = upload.get_json()["evidence_id"]
+    assert client.get("/api/evidence", headers=headers(outsider)).get_json() == []
+    assert client.get(f"/api/evidence/{evidence_id}", headers=headers(outsider)).status_code == 404
+    assert client.post(f"/api/evidence/{evidence_id}/verify", headers=headers(outsider)).status_code == 404
+    assert client.get(f"/api/evidence/{evidence_id}/custody", headers=headers(outsider)).status_code == 404
+
+    run = client.post(
+        "/api/processing",
+        json={"evidence_id": evidence_id, "profile": "full"},
+        headers=headers(admin_token),
+    )
+    assert run.status_code == 201
+    run_id = run.get_json()["run_id"]
+    assert client.get("/api/processing", headers=headers(outsider)).get_json() == []
+    assert client.get(f"/api/processing/{run_id}", headers=headers(outsider)).status_code == 404
+    assert client.get(f"/api/artifacts?run_id={run_id}", headers=headers(outsider)).status_code == 404
+    assert client.get("/api/custody/verify", headers=headers(outsider)).status_code == 403
+
+    # Membership is explicit, attributable, and removable by an administrator.
+    assigned = client.post(
+        f"/api/cases/{case_id}/members",
+        json={"username": "outsider-investigator"},
+        headers=headers(admin_token),
+    )
+    assert assigned.status_code == 201
+    assert client.get(f"/api/cases/{case_id}", headers=headers(outsider)).status_code == 200
+    assert client.get(f"/api/evidence/{evidence_id}", headers=headers(outsider)).status_code == 200
+    assert client.get(f"/api/processing/{run_id}", headers=headers(outsider)).status_code == 200
+    assert client.get(f"/api/artifacts?run_id={run_id}", headers=headers(outsider)).status_code == 200
+
+    removed = client.delete(
+        f"/api/cases/{case_id}/members/outsider-investigator",
+        headers=headers(admin_token),
+    )
+    assert removed.status_code == 200
+    assert client.get(f"/api/cases/{case_id}", headers=headers(outsider)).status_code == 404
+
+
+def test_case_member_admin_routes_reject_non_admins(client, app, admin_token):
+    case_id = create_case(client, admin_token)
+    investigator = create_user_token(app, "regular-investigator", "investigator")
+    reviewer = create_user_token(app, "regular-reviewer", "reviewer")
+
+    assert client.post(
+        f"/api/cases/{case_id}/members",
+        json={"username": "regular-reviewer"},
+        headers=headers(investigator),
+    ).status_code == 403
+    assert client.post(
+        f"/api/cases/{case_id}/members",
+        json={"username": "regular-reviewer"},
+        headers=headers(reviewer),
+    ).status_code == 403
+    assert client.get(f"/api/cases/{case_id}/members", headers=headers(reviewer)).status_code == 404
