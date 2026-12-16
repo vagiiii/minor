@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "re
 import { motion } from "motion/react";
 import {
   Activity, ArrowLeft, ArrowUpRight, Bot, CalendarClock, Minus, Pencil, Plus, RotateCcw, Search,
-  CheckCircle2, ChevronRight, Clock3, FileClock, FileText, Fingerprint,
+  AlertTriangle, CheckCircle2, ChevronRight, Clock3, FileClock, FileText, Fingerprint,
   GitBranch, Layers3, LockKeyhole, Network, ScanSearch,
   ShieldCheck, Sparkles, Upload, Workflow
 } from "lucide-react";
@@ -394,13 +394,13 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
           {session?.mode === "api" && session.api ? <>
             <div className="processing-controls">
               <label>
-                **Evidence item**
+                Evidence item
                 <select aria-label="Evidence to process" value={processingEvidenceId} onChange={(event) => setProcessingEvidenceId(event.target.value)} disabled={!apiEvidenceRecords.length || processingBusy}>
                   {apiEvidenceRecords.map((record) => <option key={record.id} value={record.id}>{record.id} · {record.name}</option>)}
                 </select>
               </label>
               <label>
-                **Processing profile**
+                Processing profile
                 <select aria-label="Processing profile" value={processingProfile} onChange={(event) => setProcessingProfile(event.target.value as "identify" | "indicators" | "full")} disabled={processingBusy}>
                   <option value="identify">Identify file</option>
                   <option value="indicators">Extract indicators</option>
