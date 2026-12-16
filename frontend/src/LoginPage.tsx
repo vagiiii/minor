@@ -41,7 +41,7 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: () => void }) 
     try {
       const api = new TraceDfApi({ baseUrl: apiUrl, token: token.trim() });
       await api.health();
-      await signInWithApi(api, displayName);
+      await signInWithApi(api);
       setToken("");
       onAuthenticated();
     } catch (cause) {
