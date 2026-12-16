@@ -493,7 +493,7 @@ def parse_pcapng(path, max_bytes):
         if packet_count >= MAX_PCAP_PACKETS:
             limitations.append(f"PCAPNG packet count capped at {MAX_PCAP_PACKETS}.")
         if not packet_count:
-            return {"artifacts": [], "limitations": limitations + ["No supported Ethernet Enhanced Packet Blocks were found."], "supported": False}
+            return {"artifacts": [], "limitations": limitations + ["No supported Ethernet Simple or Enhanced Packet Blocks were found."], "supported": False}
         converted.flush()
         parsed = parse_classic_pcap(converted.name, max_bytes)
         if untimed_packet_numbers:
