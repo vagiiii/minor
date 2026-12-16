@@ -309,3 +309,76 @@ test("creates a server case and advances its persisted lifecycle from the case r
   expect(authorizationHeaders.length).toBeGreaterThan(0);
   expect(authorizationHeaders.every((value) => value === "Bearer " + TEST_TOKEN)).toBe(true);
 });
+
+
+test("creates, submits and reviews an evidence-linked finding before generating and exporting its report", async ({ page }) => {
+  let finding: Record<string, unknown> | null = null;
+  let report: Record<string, unknown> | null = null;
+  const auth = await installApiMock(page, async (path, method, route) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
+    if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
+    if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
+    if (path === "/api/cases/CASE-001/findings" && method === "GET") {
+      return { body: { case_id: "CASE-001", items: finding ? [finding] : [] } };
+    }
+    if (path === "/api/cases/CASE-001/findings" && method === "POST") {
+      const body = route.request().postDataJSON() as { title: string; statement: string; sources: Array<{ evidence_id: string; rationale: string }> };
+      expect(body.sources[0].evidence_id).toBe("EVD-001");
+      finding = {
+        finding_id: "FND-0001", case_id: "CASE-001", title: body.title, statement: body.statement,
+        status: "draft", confidence: "moderate", sources: body.sources, reviews: [],
+      };
+      return { status: 201, body: finding };
+    }
+    if (path === "/api/findings/FND-0001/submit" && method === "POST") {
+      finding = { ...finding!, status: "submitted" };
+      return { body: finding };
+    }
+    if (path === "/api/findings/FND-0001/review" && method === "POST") {
+      const body = route.request().postDataJSON() as { decision: string; note: string };
+      expect(body.decision).toBe("accepted");
+      finding = { ...finding!, status: "accepted", reviews: [{ decision: "accepted", reviewer: "e2e-reviewer", note: body.note }] };
+      return { body: finding };
+    }
+    if (path === "/api/cases/CASE-001/reports" && method === "GET") {
+      return { body: { case_id: "CASE-001", items: report ? [report] : [] } };
+    }
+    if (path === "/api/cases/CASE-001/reports" && method === "POST") {
+      report = {
+        report_id: "RPT-0001", case_id: "CASE-001", title: "Synthetic investigation report",
+        status: "generated", version: 1, created_by: "e2e-investigator",
+        created_at: "2026-12-16T10:00:00Z",
+        content: { case: TEST_CASE, evidence_register: [TEST_EVIDENCE], reviewed_findings: [finding] },
+      };
+      return { status: 201, body: report };
+    }
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
+
+  await page.goto("/");
+  await enterConnectedMode(page);
+  await page.getByRole("button", { name: "Findings", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Findings review." })).toBeVisible();
+  await page.getByLabel("Title", { exact: true }).fill("Suspicious network indicator");
+  await page.getByLabel("Statement", { exact: true }).fill("A synthetic IP indicator appears in the acquired log.");
+  await page.getByLabel("Source rationale").fill("Line 1 of the synthetic acquired log contains the indicator.");
+  await page.getByRole("button", { name: "Save finding draft" }).click();
+  await expect(page.getByText("FND-0001 · DRAFT")).toBeVisible();
+  await page.getByRole("button", { name: "Submit for review" }).click();
+  await expect(page.getByText("FND-0001 · SUBMITTED")).toBeVisible();
+  await page.getByRole("button", { name: "Accept" }).click();
+  await expect(page.getByText("FND-0001 · ACCEPTED")).toBeVisible();
+
+  await page.getByRole("button", { name: "Reports", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Reports and documentation." })).toBeVisible();
+  await page.getByLabel("Report title").fill("Synthetic investigation report");
+  await page.getByRole("button", { name: "Generate report snapshot" }).click();
+  await expect(page.getByText("RPT-0001 · version 1 · generated")).toBeVisible();
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export JSON" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("RPT-0001.json");
+  expect(auth.length).toBeGreaterThan(0);
+  expect(auth.every((value) => value === "Bearer " + TEST_TOKEN)).toBe(true);
+});
