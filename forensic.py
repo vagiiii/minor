@@ -73,7 +73,7 @@ def looks_text(head):
 
 def identify(head):
     text = looks_text(head)
-    if len(head) >= 512 and head[510:512] == b"\\x55\\xaa":
+    if len(head) >= 512 and head[510:512] == b"\x55\xaa":
         return {"mime": "application/x-disk-image", "label": "MBR/GPT disk image candidate",
                 "is_text": False, "basis": "MBR signature at offset 510; partition layout requires validation"}
     for sig, mime, label in MAGIC:
@@ -82,7 +82,7 @@ def identify(head):
         if head.startswith(sig):
             return {"mime": mime, "label": label, "is_text": False, "basis": "magic"}
     if text:
-        sample = head.decode("utf-8", "replace").lstrip("\\ufeff\\r\\n\\t ")
+        sample = head.decode("utf-8", "replace").lstrip("\ufeff\r\n\t ")
         if sample.startswith(("{", "[")):
             return {"mime": "application/json", "label": "JSON document", "is_text": True, "basis": "content"}
         if sample.startswith("<?xml") or (sample.startswith("<") and re.match(r"<[A-Za-z_][^>]*>", sample)):
@@ -90,7 +90,7 @@ def identify(head):
         first_lines = [line for line in sample.splitlines()[:5] if line.strip()]
         if len(first_lines) >= 2:
             try:
-                dialect = csv.Sniffer().sniff("\\n".join(first_lines), delimiters=",;\\t|")
+                dialect = csv.Sniffer().sniff("\n".join(first_lines), delimiters=",;\t|")
                 if len(next(csv.reader([first_lines[0]], dialect))) > 1:
                     return {"mime": "text/csv", "label": "CSV document", "is_text": True, "basis": "content"}
             except csv.Error:
@@ -324,7 +324,7 @@ def parse_disk_partition_metadata(path, max_bytes=4 * 1024 * 1024, max_entries=4
         size = Path(path).stat().st_size
         with open(path, "rb") as image:
             mbr = image.read(512)
-            if len(mbr) < 512 or mbr[510:512] != b"\\x55\\xaa":
+            if len(mbr) < 512 or mbr[510:512] != b"\x55\xaa":
                 return {"artifacts": [], "limitations": ["No valid MBR signature; disk layout not identified."],
                         "supported": False}
             entries = []
@@ -354,7 +354,7 @@ def parse_disk_partition_metadata(path, max_bytes=4 * 1024 * 1024, max_entries=4
                     if header_size < 92 or header_size > 512:
                         raise ValueError("invalid GPT header size")
                     checked = bytearray(header[:header_size])
-                    checked[16:20] = b"\\x00" * 4
+                    checked[16:20] = b"\x00" * 4
                     crc_valid = (zlib.crc32(checked) & 0xFFFFFFFF) == header_crc
                     current_lba, backup_lba, first_usable, last_usable = struct.unpack("<QQQQ", header[24:56])
                     if current_lba != 1 or backup_lba >= size // 512 or first_usable > last_usable or last_usable >= size // 512:
@@ -391,7 +391,7 @@ def parse_disk_partition_metadata(path, max_bytes=4 * 1024 * 1024, max_entries=4
                             limitations.append(f"GPT partition {index + 1} has invalid LBA bounds and was skipped.")
                             continue
                         name_raw = raw[56:min(entry_size, 128)]
-                        name = name_raw.decode("utf-16le", "replace").split("\\x00", 1)[0][:100]
+                        name = name_raw.decode("utf-16le", "replace").split("\x00", 1)[0][:100]
                         artifacts.append(("disk_partition", name or f"Partition {index + 1}", None, None,
                                           {"partition_index": index + 1, "type_guid": str(type_guid),
                                            "partition_guid": unique_guid, "first_lba": first_lba,
@@ -525,7 +525,7 @@ def parse_structured_document(path, mime, max_bytes, tz, year, modules):
             document = json.loads(text)
             strings = list(_structured_strings(document))
         elif mime == "application/xml":
-            if re.search(r"<!\\s*(?:DOCTYPE|ENTITY)", text, re.IGNORECASE):
+            if re.search(r"<!\s*(?:DOCTYPE|ENTITY)", text, re.IGNORECASE):
                 raise ValueError("DTD and entity declarations are not supported")
             root = ET.fromstring(text)
             def xml_values(element, path_name="$", depth=0, budget=None):
