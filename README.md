@@ -91,7 +91,14 @@ The Flask application factory is `create_app` in the repository-root Python pack
 | GET | `/api/timeline?case_id=...` | Build a timeline from extracted events |
 | GET | `/api/correlation?case_id=...` | Return exact cross-evidence indicator matches |
 | GET | `/api/graph?case_id=...` | Return evidence/indicator nodes and edges |
-| GET | `/api/custody/verify` | Verify the hash-linked custody sequence |\n| GET | `/api/agents/catalogue` | List deterministic read-only analyst-assist workflows |\n| POST | `/api/agents/run` | Execute and persist a case-scoped analyst-assist task |\n| GET | `/api/agents/tasks?case_id=...` | List case-scoped analyst-assist task history |\n| GET | `/api/cases/{case_id}/historical-candidates` | Rank curated historical references using lexical overlap |\n| GET | `/api/cases/{case_id}/historical-graph` | Project investigator-linked historical context separately from active evidence |\n| GET | `/api/cases/{case_id}/reports` | List persisted case report snapshots |\n| GET | `/api/reports/{report_id}/export.md` | Export a persisted report snapshot as Markdown |
+| GET | `/api/custody/verify` | Verify the hash-linked custody sequence |
+| GET | `/api/agents/catalogue` | List deterministic read-only analyst-assist workflows |
+| POST | `/api/agents/run` | Execute and persist a case-scoped analyst-assist task |
+| GET | `/api/agents/tasks?case_id=...` | List case-scoped analyst-assist task history |
+| GET | `/api/cases/{case_id}/historical-candidates` | Rank curated historical references using lexical overlap |
+| GET | `/api/cases/{case_id}/historical-graph` | Project investigator-linked historical context separately from active evidence |
+| GET | `/api/cases/{case_id}/reports` | List persisted case report snapshots |
+| GET | `/api/reports/{report_id}/export.md` | Export a persisted report snapshot as Markdown |
 
 All routes except `GET /api/health` and `POST /api/auth/login` require a bearer token. User roles are `admin`, `investigator` and `reviewer`. Password login issues an expiring bearer token; `/api/me` returns the server-verified identity and role. Admins can provision users through the Flask CLI, set passwords and revoke tokens. Tokens are held in frontend memory and are cleared on sign-out/reload.
 
