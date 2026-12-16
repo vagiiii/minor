@@ -349,6 +349,23 @@ export class TraceDfApi {
   }
 }
 
+export async function loginWithPassword(baseUrl: string, username: string, password: string): Promise<TraceDfApi> {
+  const candidate = baseUrl.trim().replace(/\/+$/, "");
+  if (!candidate) throw new Error("The API URL is not configured.");
+  const parsed = new URL(candidate);
+  if (parsed.protocol !== "https:" && parsed.hostname !== "localhost" && parsed.hostname !== "127.0.0.1") {
+    throw new Error("Use HTTPS for remote API connections.");
+  }
+  const response = await fetch(candidate + "/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+  const payload = await response.json().catch(() => ({})) as { access_token?: string; error?: string };
+  if (!response.ok || !payload.access_token) throw new Error(payload.error || "Invalid username or password.");
+  return new TraceDfApi({ baseUrl: candidate, token: payload.access_token });
+}
+
 export function configuredApiBaseUrl(): string {
   const configured = (import.meta as ImportMeta & { env?: { VITE_TRACE_DF_API_URL?: string } }).env?.VITE_TRACE_DF_API_URL;
   return typeof configured === "string" && configured.trim() ? configured.trim() : "http://localhost:5000";
