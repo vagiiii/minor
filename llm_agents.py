@@ -7,6 +7,7 @@ import json
 import os
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 
 
 class LLMConfigurationError(RuntimeError):
@@ -26,8 +27,11 @@ def synthesize(case_id, evidence_context):
         raise LLMConfigurationError("LLM is not configured; set TRACE_DF_LLM_API_KEY and TRACE_DF_LLM_MODEL.")
     if len(api_key) > 4096 or len(model) > 200 or len(base_url) > 500:
         raise LLMConfigurationError("LLM configuration exceeds allowed length.")
-    if not base_url.startswith("https://"):
-        raise LLMConfigurationError("LLM endpoint must use HTTPS.")
+    parsed_url = urlsplit(base_url)
+    if (parsed_url.scheme != "https" or not parsed_url.hostname
+            or parsed_url.username or parsed_url.password
+            or parsed_url.query or parsed_url.fragment):
+        raise LLMConfigurationError("LLM endpoint must be a valid HTTPS base URL without embedded credentials, query or fragment.")
     payload = {
         "model": model,
         "temperature": 0,
@@ -53,9 +57,12 @@ def synthesize(case_id, evidence_context):
             }, ensure_ascii=False)},
         ],
     }
+    request_body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    if len(request_body) > 256 * 1024:
+        raise RuntimeError("LLM synthesis context exceeds the 256 KiB request budget; reduce the case summary before retrying.")
     request = urllib.request.Request(
         base_url + "/chat/completions",
-        data=json.dumps(payload).encode("utf-8"),
+        data=request_body,
         headers={"Authorization": "Bearer " + api_key,
                  "Content-Type": "application/json"},
         method="POST",
