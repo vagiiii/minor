@@ -49,10 +49,9 @@ export async function signInWithApi(
   displayName: string,
   roleLabel = "Authenticated investigator",
 ): Promise<InvestigatorSession> {
-  // The current Flask contract has no /me or password-login endpoint. A successful
-  // authenticated case-list request verifies the bearer token; name/role are display-only.
-  const [cases, evidence] = await Promise.all([api.listCases(), api.listEvidence()]);
-  const cleanName = displayName.trim().slice(0, 100) || "API investigator";
+  // The API identity endpoint is authoritative; user-entered display names never confer roles.
+  const [identity, cases, evidence] = await Promise.all([api.currentIdentity(), api.listCases(), api.listEvidence()]);
+  const cleanName = identity.username;
   const initials = cleanName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("") || "IN";
   const profile: InvestigatorProfile = {
     id: "api-investigator",
