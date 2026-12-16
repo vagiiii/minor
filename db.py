@@ -143,7 +143,7 @@ def init_db(app):
             db.execute("ALTER TABLE users ADD COLUMN revoked_at TEXT")
         # Existing legacy tokens receive a bounded lifetime from their original creation time.
         db.execute(
-            "UPDATE users SET expires_at=datetime(created_at, '+12 hours') || '.000Z' "
+            "UPDATE users SET expires_at=strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+12 hours') "
             "WHERE expires_at IS NULL"
         )
         # Backfill access for existing cases without broadening access to all users.
