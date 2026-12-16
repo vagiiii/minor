@@ -367,6 +367,10 @@ def test_case_membership_scopes_cases_evidence_processing_and_artifacts(client, 
     assert client.get(f"/api/cases/{case_id}/activity", headers=headers(outsider)).status_code == 404
     assert client.get(f"/api/cases/{case_id}/manifest", headers=headers(outsider)).status_code == 404
 
+    denied_upload = upload_text(client, outsider, case_id, b"synthetic unauthorized upload")
+    assert denied_upload.status_code == 404
+    assert client.get(f"/api/evidence?case_id={case_id}", headers=headers(outsider)).status_code == 404
+
     upload = upload_text(client, admin_token, case_id, b"2025-01-02T03:04:05Z 198.51.100.8 synthetic\n")
     assert upload.status_code == 201
     evidence_id = upload.get_json()["evidence_id"]
