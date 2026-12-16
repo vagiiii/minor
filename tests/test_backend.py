@@ -1226,3 +1226,84 @@ def test_llm_synthesis_rejects_non_https_provider(monkeypatch):
     monkeypatch.setenv("TRACE_DF_LLM_BASE_URL", "http://provider.example.test/v1")
     with pytest.raises(llm_agents.LLMConfigurationError):
         llm_agents.synthesize("CASE-1", [])
+
+
+def test_mbr_disk_parser_extracts_partition_table_without_mounting(tmp_path):
+    import struct
+    from minor.forensic import parse_disk_partition_metadata, identify
+
+    image = bytearray(2 * 1024 * 1024)
+    entry = struct.pack("<B3sB3sII", 0x80, b"\\x00\\x02\\x00", 0x83,
+                        b"\\xfe\\xff\\xff", 1, 1024)
+    image[446:462] = entry
+    image[510:512] = b"\\x55\\xaa"
+    path = tmp_path / "synthetic-mbr.img"
+    path.write_bytes(image)
+
+    assert identify(bytes(image[:512]))["mime"] == "application/x-disk-image"
+    result = parse_disk_partition_metadata(str(path))
+    assert result["supported"] is True
+    partition = next(item for item in result["artifacts"] if item[0] == "disk_partition")
+    assert partition[4]["type"] == 0x83
+    assert partition[4]["start_lba"] == 1
+    assert partition[4]["sector_count"] == 1024
+    assert partition[4]["filesystem_not_parsed"] is True
+    assert any("does not mount" in item for item in result["limitations"])
+
+
+def test_mbr_disk_parser_rejects_out_of_bounds_partitions(tmp_path):
+    import struct
+    from minor.forensic import parse_disk_partition_metadata
+
+    image = bytearray(4096)
+    image[446:462] = struct.pack("<B3sB3sII", 0, b"\\x00"*3, 0x83, b"\\x00"*3, 100, 200)
+    image[510:512] = b"\\x55\\xaa"
+    path = tmp_path / "bad-mbr.img"
+    path.write_bytes(image)
+    result = parse_disk_partition_metadata(str(path))
+    assert result["supported"] is False
+    assert not any(item[0] == "disk_partition" for item in result["artifacts"])
+    assert any("exceeds image bounds" in item for item in result["limitations"])
+
+
+def test_gpt_disk_parser_checks_header_and_entry_crcs(tmp_path):
+    import struct
+    import uuid
+    import zlib
+    from minor.forensic import parse_disk_partition_metadata
+
+    sector = 512
+    image = bytearray(100 * sector)
+    image[510:512] = b"\\x55\\xaa"
+    image[446:462] = struct.pack("<B3sB3sII", 0, b"\\x00"*3, 0xEE, b"\\xff"*3, 1, 99)
+    entry = bytearray(128)
+    entry[:16] = uuid.UUID("EBD0A0A2-B9E5-4433-87C0-68B6B72699C7").bytes_le
+    entry[16:32] = uuid.uuid4().bytes_le
+    entry[32:56] = struct.pack("<QQQ", 10, 50, 0)
+    entry[56:72] = "Synthetic".encode("utf-16le")
+    image[2*sector:2*sector+128] = entry
+    table_crc = zlib.crc32(entry) & 0xffffffff
+    header = bytearray(92)
+    header[:8] = b"EFI PART"
+    struct.pack_into("<IIII", header, 8, 0x00010000, 92, 0, 0)
+    struct.pack_into("<QQQQ", header, 24, 1, 99, 10, 90)
+    header[56:72] = uuid.uuid4().bytes_le
+    struct.pack_into("<QIII", header, 72, 2, 1, 128, table_crc)
+    struct.pack_into("<I", header, 16, zlib.crc32(header) & 0xffffffff)
+    image[sector:sector+92] = header
+    path = tmp_path / "synthetic-gpt.img"
+    path.write_bytes(image)
+
+    result = parse_disk_partition_metadata(str(path))
+    assert result["supported"] is True
+    partition = next(item for item in result["artifacts"] if item[0] == "disk_partition")
+    assert partition[1] == "Synthetic"
+    assert partition[4]["first_lba"] == 10
+    assert partition[4]["last_lba"] == 50
+    assert partition[4]["filesystem_not_parsed"] is True
+
+    image[sector+16] ^= 0xff
+    path.write_bytes(image)
+    invalid = parse_disk_partition_metadata(str(path))
+    assert invalid["supported"] is False
+    assert not any(item[0] == "disk_partition" for item in invalid["artifacts"])
