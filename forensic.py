@@ -282,7 +282,11 @@ def parse_classic_pcap(path, max_bytes):
                     continue
             else:
                 continue
-            ts = datetime.fromtimestamp(sec + fraction / fractional_scale, timezone.utc)
+            try:
+                ts = datetime.fromtimestamp(sec + fraction / fractional_scale, timezone.utc)
+            except (OverflowError, OSError, ValueError):
+                limits.append("PCAP timestamp is outside the supported datetime range; packet skipped.")
+                continue
             base = {"packet_number": packet_no, "captured_length": captured, "original_length": original,
                     "link_type": "ethernet", "network_protocol": network_protocol,
                     "vlan_tags": vlan_tags,
