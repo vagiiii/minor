@@ -1102,3 +1102,65 @@ def test_sqlite_processing_rejects_invalid_database_safely(tmp_path):
     assert result["supported"] is False
     assert result["artifacts"] == []
     assert any("failed safely" in item for item in result["limitations"])
+
+
+@pytest.mark.parametrize(
+    "filename,mime,content,expected",
+    [
+        ("events.json", "application/json",
+         '{"event":{"timestamp":"2026-01-02T03:04:05Z","source":"2001:db8::1","digest":"' + "a"*64 + '"}}',
+         {("ipv6", "2001:db8::1"), ("sha256", "a"*64)}),
+        ("events.xml", "application/xml",
+         '<events><event><timestamp>2026-01-02T03:04:05Z</timestamp><ip>198.51.100.9</ip></event></events>',
+         {("ipv4", "198.51.100.9")}),
+        ("events.csv", "text/csv",
+         'timestamp,source,email\\n2026-01-02T03:04:05Z,198.51.100.10,analyst@example.test\\n',
+         {("ipv4", "198.51.100.10"), ("email", "analyst@example.test")}),
+    ],
+)
+def test_structured_evidence_extracts_field_paths_indicators_and_timestamps(
+    tmp_path, filename, mime, content, expected
+):
+    from minor.forensic import parse_structured_document
+
+    path = tmp_path / filename
+    path.write_text(content, encoding="utf-8")
+    result = parse_structured_document(
+        str(path), mime, 1024 * 1024, __import__("datetime").timezone.utc, 2026,
+        ["identify", "indicators", "log_events"],
+    )
+    assert result["supported"] is True
+    indicators = {(item[4]["indicator_type"], item[1]) for item in result["artifacts"]
+                  if item[0] == "indicator"}
+    assert expected.issubset(indicators)
+    assert any(item[0] == "structured_field" and item[4]["field_path"]
+               for item in result["artifacts"])
+    assert any(item[0] == "log_event" for item in result["artifacts"])
+
+
+def test_structured_xml_rejects_dtd_and_entities(tmp_path):
+    from minor.forensic import parse_structured_document
+    from datetime import timezone
+
+    path = tmp_path / "unsafe.xml"
+    path.write_text(
+        '<!DOCTYPE x [<!ENTITY secret "must-not-expand">]><x>&secret;</x>',
+        encoding="utf-8",
+    )
+    result = parse_structured_document(str(path), "application/xml", 1024, timezone.utc, 2026,
+                                       ["identify", "indicators"])
+    assert result["supported"] is False
+    assert result["artifacts"] == []
+    assert "ValueError" in result["limitations"][0]
+
+
+def test_structured_json_depth_and_size_are_bounded(tmp_path):
+    from minor.forensic import parse_structured_document
+    from datetime import timezone
+
+    path = tmp_path / "deep.json"
+    path.write_text('{"a":{"b":{"c":{"d":"198.51.100.2"}}}}', encoding="utf-8")
+    result = parse_structured_document(str(path), "application/json", 12, timezone.utc, 2026,
+                                       ["identify", "indicators"])
+    assert result["supported"] is True
+    assert any("truncated" in item.lower() for item in result["limitations"])
