@@ -1,5 +1,6 @@
 import hashlib
 import secrets
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 from flask import g, request
@@ -14,14 +15,18 @@ def hash_token(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def create_user(db, username, role):
+def create_user(db, username, role, expires_in_hours=12):
     """Returns the plaintext token ONCE; only its SHA-256 is stored."""
     if role not in ROLES:
         raise ValueError(f"role must be one of {ROLES}")
+    if not isinstance(expires_in_hours, int) or not 1 <= expires_in_hours <= 720:
+        raise ValueError("expires_in_hours must be between 1 and 720")
     token = secrets.token_urlsafe(32)
+    created_at = now_iso()
+    expires_at = (datetime.now(timezone.utc) + timedelta(hours=expires_in_hours)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     db.execute(
-        "INSERT INTO users(username, token_hash, role, created_at) VALUES(?,?,?,?)",
-        (username, hash_token(token), role, now_iso()),
+        "INSERT INTO users(username, token_hash, role, created_at, expires_at) VALUES(?,?,?,?,?)",
+        (username, hash_token(token), role, created_at, expires_at),
     )
     db.commit()
     return token
@@ -54,11 +59,16 @@ def require_role(*roles):
             if not header.startswith("Bearer "):
                 return err("authentication required", 401)
             row = get_db().execute(
-                "SELECT username, role FROM users WHERE token_hash=?",
+                "SELECT username, role, expires_at, revoked_at FROM users WHERE token_hash=?",
                 (hash_token(header[7:].strip()),),
             ).fetchone()
             if row is None:
                 return err("invalid token", 401)
+            now = now_iso()
+            if row["revoked_at"] is not None:
+                return err("token revoked", 401)
+            if row["expires_at"] is not None and row["expires_at"] <= now:
+                return err("token expired", 401)
             if roles and row["role"] not in roles:
                 return err("insufficient role", 403)
             g.user, g.role = row["username"], row["role"]
