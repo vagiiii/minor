@@ -680,6 +680,29 @@ def test_finding_review_and_report_generation_require_sources_and_preserve_audit
     assert json_export.headers["Cache-Control"] == "no-store"
     assert json_export.get_json()["content"]["reviewed_findings"][0]["finding_id"] == finding_id
 
+    pdf_export = client.get(
+        f"/api/reports/{report_body['report_id']}/export.pdf",
+        headers=headers(admin_token),
+    )
+    assert pdf_export.status_code == 200
+    assert pdf_export.mimetype == "application/pdf"
+    assert pdf_export.data.startswith(b"%PDF-")
+    assert pdf_export.headers["X-Content-Type-Options"] == "nosniff"
+    assert pdf_export.headers["Cache-Control"] == "no-store"
+
+    docx_export = client.get(
+        f"/api/reports/{report_body['report_id']}/export.docx",
+        headers=headers(admin_token),
+    )
+    assert docx_export.status_code == 200
+    assert docx_export.mimetype == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    assert docx_export.data.startswith(b"PK")
+    assert docx_export.headers["X-Content-Type-Options"] == "nosniff"
+    assert docx_export.headers["Cache-Control"] == "no-store"
+
+    assert client.get("/api/reports/RPT-missing/export.pdf", headers=headers(admin_token)).status_code == 404
+    assert client.get("/api/reports/RPT-missing/export.docx", headers=headers(admin_token)).status_code == 404
+
     activity = client.get(f"/api/cases/{case_id}/activity", headers=headers(admin_token))
     actions = [event["action"] for event in activity.get_json()]
     assert "finding_created" in actions
