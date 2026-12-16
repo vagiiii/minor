@@ -425,6 +425,27 @@ def parse_pcapng(path, max_bytes):
                     interfaces.append({"linktype": linktype, "snaplen": snaplen,
                                        "ticks_per_second": base ** exponent,
                                        "timestamp_offset": timestamp_offset})
+                elif raw_type == 3:  # Simple Packet Block (interface 0; timestamp unavailable)
+                    if not interfaces:
+                        limitations.append("PCAPNG Simple Packet Block appears before an interface description; skipped.")
+                        continue
+                    interface = interfaces[0]
+                    if interface["linktype"] != 1:
+                        limitations.append(f"PCAPNG Simple Packet Block link type {interface['linktype']} skipped; Ethernet is required.")
+                        continue
+                    if len(payload) < 4:
+                        limitations.append("Truncated PCAPNG Simple Packet Block.")
+                        continue
+                    original = struct.unpack(endian + "I", payload[:4])[0]
+                    captured = min(original, interface["snaplen"]) if interface["snaplen"] else original
+                    if captured > MAX_PCAP_PACKET_BYTES or len(payload) < 4 + ((captured + 3) & ~3):
+                        limitations.append("Oversized or truncated PCAPNG Simple Packet Block skipped.")
+                        continue
+                    packet = payload[4:4 + captured]
+                    # SPBs have no timestamp; zero is explicit and must not be mistaken for acquisition time.
+                    converted.write(struct.pack("<IIII", 0, 0, captured, original))
+                    converted.write(packet)
+                    packet_count += 1
                 elif raw_type == 6:  # Enhanced Packet Block
                     if len(payload) < 20:
                         limitations.append("Truncated PCAPNG enhanced packet block.")
@@ -463,7 +484,7 @@ def parse_pcapng(path, max_bytes):
         converted.flush()
         parsed = parse_classic_pcap(converted.name, max_bytes)
         parsed["limitations"] = limitations + parsed["limitations"]
-        parsed["limitations"].append("PCAPNG section/interface metadata and Ethernet Enhanced Packet Blocks are decoded through the bounded classic-PCAP adapter. Simple Packet Blocks, obsolete Packet Blocks, non-Ethernet links, reassembly and payload decoding are unsupported.")
+        parsed["limitations"].append("PCAPNG section/interface metadata and Ethernet Simple/Enhanced Packet Blocks are decoded through the bounded classic-PCAP adapter. Simple Packet Block timestamps are unavailable and represented as zero; obsolete Packet Blocks, non-Ethernet links, reassembly and payload decoding are unsupported.")
         return parsed
 
 
