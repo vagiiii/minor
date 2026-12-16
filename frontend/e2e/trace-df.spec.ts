@@ -42,7 +42,8 @@ async function installApiMock(
       await route.fulfill({ status: 204, headers: CORS_HEADERS });
       return;
     }
-    authorizationHeaders.push(request.headers().authorization ?? "");
+    const authorization = request.headers().authorization;
+    if (authorization) authorizationHeaders.push(authorization);
     const requestPath = new URL(request.url()).pathname;
     const result = requestPath === "/api/auth/login" && request.method() === "POST"
       ? { body: { access_token: TEST_TOKEN, token_type: "Bearer", expires_at: "2026-12-17T00:00:00Z" } }
