@@ -47,7 +47,7 @@ The current `main` branch contains an initial Flask backend at the repository ro
 | Correlation | Exact indicator type/value matches across evidence items | A match is a lead for review, not proof of a relationship |
 | Graph | Evidence and shared-indicator nodes/edges | No graph database or semantic entity-resolution engine |
 | Analyst-assist workflows | Five persisted, audited, deterministic read-only workflows (inventory, artifact, timeline, correlation, historical review) | Not LLM-driven; cannot approve findings or modify evidence |
-| Findings and reports | Source-linked finding drafts, submit/review decisions, reviewer attribution, persisted report snapshots and Markdown export | Unsigned draft only; no PDF/DOCX export or external digital signature |
+| Findings and reports | Source-linked finding drafts, submit/review decisions, reviewer attribution, persisted report snapshots and Markdown/JSON/PDF/DOCX exports | Unsigned draft only; no external digital signature or certification |
 | Frontend | React/TypeScript connected workspace with password sign-in, cases, evidence upload/verification, processing, timeline, graph, findings and report workflows | Demo mode remains explicitly separate; not yet merged into `main` |
 
 ## 3. Technology stack
@@ -188,6 +188,6 @@ The working branch has GitHub Actions checks for the Python backend pytest suite
 - Autonomous AI agents or LLM-generated investigative conclusions. No such output is fabricated.
 - Broad India/world historical case coverage. Historical records require verified sources and curator review; lexical candidate retrieval is not semantic RAG.
 - Production evidence handling, multi-worker custody transaction guarantees, immutable storage, external timestamp/signature anchoring, encryption/key management, monitoring, disaster recovery and deployment security.
-- Signed expert reports or PDF/DOCX exports.
+- Signed expert reports or digitally certified exports.
 
 Use synthetic training evidence only until a formal security and operational review is completed.
