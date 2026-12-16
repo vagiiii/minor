@@ -34,7 +34,18 @@ export function CasesLog({ onNavigate, reducedMotion }: {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [actionError, setActionError] = useState("");
-  const [transitioningId, setTransitioningId] = useState<string | null>(null);\n  const [assigningCaseId, setAssigningCaseId] = useState<string | null>(null);\n  const [assignedUsername, setAssignedUsername] = useState("");\n  const [assignmentBusy, setAssignmentBusy] = useState(false);\n  const [assignmentError, setAssignmentError] = useState("");
+  const [transitioningId, setTransitioningId] = useState<string | null>(null);
+  const [assigningCaseId, setAssigningCaseId] = useState<string | null>(null);
+  const [assignedUsername, setAssignedUsername] = useState("");
+  const [assignmentBusy, setAssignmentBusy] = useState(false);
+  const [assignmentError, setAssignmentError] = useState("");
+  const [apiPageCases, setApiPageCases] = useState<CaseRecord[]>([]);
+  const [page, setPage] = useState(1);
+  const [pageSize] = useState(25);
+  const [pageTotal, setPageTotal] = useState(0);
+  const [pageCount, setPageCount] = useState(0);
+  const [pageLoading, setPageLoading] = useState(false);
+  const [pageError, setPageError] = useState("");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
