@@ -179,12 +179,12 @@ def test_case_metadata_update_is_validated_persisted_and_audited(client, admin_t
         headers=headers(admin_token),
     )
     assert closed.status_code == 409
-    immutable = client.patch(
+    editable_after_blocked_closure = client.patch(
         f"/api/cases/{case_id}",
-        json={"description": "Must remain read-only"},
+        json={"description": "Closure was blocked; case remains under review"},
         headers=headers(admin_token),
     )
-    assert immutable.status_code == 409
+    assert editable_after_blocked_closure.status_code == 200
 
 
 def test_upload_hash_verification_and_custody_chain(client, admin_token):
@@ -660,6 +660,14 @@ def test_password_hashing_rejects_short_passwords_and_wrong_hashes():
 
 def test_finding_review_and_report_generation_require_sources_and_preserve_audit(client, app, admin_token, reviewer_token):
     case_id = create_case(client, admin_token, "Synthetic report workflow case")
+    assert client.patch(
+        f"/api/cases/{case_id}/status", json={"status": "in_progress"},
+        headers=headers(admin_token),
+    ).status_code == 200
+    assert client.patch(
+        f"/api/cases/{case_id}/status", json={"status": "under_review"},
+        headers=headers(admin_token),
+    ).status_code == 200
     reviewer_assigned = client.post(
         f"/api/cases/{case_id}/members",
         json={"username": "test-reviewer"},
