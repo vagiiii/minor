@@ -423,7 +423,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     (graphFilter === "All" || node.kind === graphFilter) &&
     (!graphQuery.trim() || node.label.toLowerCase().includes(graphQuery.trim().toLowerCase()) || node.id.toLowerCase().includes(graphQuery.trim().toLowerCase())),
   ), [displayGraphNodes, graphFilter, graphQuery]);
-  const selectedGraphNode = displayGraphNodes.find((node) => node.id === selectedNodeId) ?? displayGraphNodes[0];
+  const selectedGraphNode = displayGraphNodes.find((node) => node.id === selectedNodeId) ?? displayGraphNodes[0] ?? { id: "none", label: "No node selected", x: 50, y: 50, size: 0, kind: "entity", type: "none", indicatorType: undefined };
   const visibleNodeIds = new Set<string>(visibleGraphNodes.map((node) => node.id));
   useEffect(() => {
     if (visibleGraphNodes.length > 0 && !visibleNodeIds.has(selectedNodeId)) {
