@@ -1038,3 +1038,32 @@ def test_text_processing_extracts_validated_ipv6_and_common_hashes(client, admin
     assert ("sha1", sha1) in pairs
     assert ("md5", md5) in pairs
     assert not any(value == "999.999.999.999" for _kind, value in pairs)
+
+
+def test_zip_processing_extracts_bounded_metadata_without_extracting_members(tmp_path):
+    import zipfile
+    from minor.forensic import parse_zip_metadata
+
+    archive_path = tmp_path / "synthetic.zip"
+    with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("logs/events.txt", "synthetic content that must not be extracted")
+        archive.writestr("nested/indicators.json", '{"indicator":"198.51.100.7"}')
+
+    result = parse_zip_metadata(str(archive_path), 1024 * 1024)
+    assert result["supported"] is True
+    assert any(item[0] == "archive_summary" for item in result["artifacts"])
+    entries = [item for item in result["artifacts"] if item[0] == "archive_entry"]
+    assert {item[1] for item in entries} == {"logs/events.txt", "nested/indicators.json"}
+    assert all("compressed_size" in item[4] and "crc32" in item[4] for item in entries)
+    assert any("never extracted" in item for item in result["limitations"])
+
+
+def test_zip_processing_rejects_invalid_archive_without_crashing(tmp_path):
+    from minor.forensic import parse_zip_metadata
+
+    path = tmp_path / "invalid.zip"
+    path.write_bytes(b"not a zip archive")
+    result = parse_zip_metadata(str(path), 1024)
+    assert result["supported"] is False
+    assert result["artifacts"] == []
+    assert any("failed safely" in item for item in result["limitations"])
