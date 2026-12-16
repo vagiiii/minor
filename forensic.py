@@ -617,7 +617,7 @@ def parse_disk_partition_metadata(path, max_bytes=4 * 1024 * 1024, max_entries=4
                         visited.add(current_lba)
                         image.seek(current_lba * 512)
                         ebr = image.read(512)
-                        if len(ebr) != 512 or ebr[510:512] != b"\\x55\\xaa":
+                        if len(ebr) != 512 or ebr[510:512] != b"\x55\xaa":
                             limitations.append("MBR EBR is truncated or has an invalid signature; traversal stopped.")
                             break
                         first = struct.unpack("<B3sB3sII", ebr[446:462])
