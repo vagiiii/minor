@@ -194,6 +194,112 @@ def create_report(case_id):
                     "created_by": g.user, "created_at": now}), 201
 
 
+
+def _markdown_report(item):
+    content = item["content"]
+    case = content.get("case", {})
+    lines = [
+        f"# {item['title']}",
+        "",
+        f"**Report ID:** {item['report_id']}  ",
+        f"**Version:** {item['version']}  ",
+        f"**Generated:** {content.get('generated_at', item.get('created_at', 'Unknown'))}  ",
+        f"**Case:** {case.get('title', case.get('case_id', 'Unknown'))}  ",
+        "",
+        "## Case details",
+        "",
+        f"- Case ID: {case.get('case_id', 'Unknown')}",
+        f"- Status: {case.get('status', 'Unknown')}",
+        f"- Created by: {case.get('created_by', 'Unknown')}",
+        "",
+        "## Evidence register",
+        "",
+    ]
+    evidence = content.get("evidence_register", [])
+    if evidence:
+        lines.extend(["| Evidence ID | Original name | SHA-256 | Status |", "|---|---|---|---|"])
+        for row in evidence:
+            lines.append(
+                f"| {row.get('evidence_id', '')} | {row.get('original_name', '')} | "
+                f"{row.get('sha256', '')} | {row.get('status', '')} |"
+            )
+    else:
+        lines.append("No evidence items were registered in this report snapshot.")
+    lines.extend(["", "## Accepted findings", ""])
+    findings = content.get("reviewed_findings", [])
+    if findings:
+        for finding in findings:
+            lines.extend([
+                f"### {finding.get('title', 'Untitled finding')}",
+                "",
+                finding.get("statement", ""),
+                "",
+                f"- Status: {finding.get('status', 'Unknown')}",
+                f"- Confidence: {finding.get('confidence', 'Undetermined')}",
+            ])
+            limitations = finding.get("limitations", [])
+            if limitations:
+                lines.append("- Limitations: " + "; ".join(limitations))
+            sources = finding.get("sources", [])
+            if sources:
+                lines.append("- Sources:")
+                for source in sources:
+                    lines.append(
+                        f"  - {source.get('evidence_id', 'Unknown evidence')} "
+                        f"({source.get('original_name', 'unknown file')}): "
+                        f"{source.get('rationale', 'No rationale supplied')}"
+                    )
+            reviews = finding.get("reviews", [])
+            if reviews:
+                lines.append("- Review history:")
+                for review in reviews:
+                    lines.append(
+                        f"  - {review.get('decision', 'Unknown')} by "
+                        f"{review.get('reviewer', 'Unknown')} at "
+                        f"{review.get('created_at', 'unknown time')}: "
+                        f"{review.get('note', '')}"
+                    )
+            lines.append("")
+    else:
+        lines.append("No accepted findings were included in this report snapshot.")
+    lines.extend([
+        "",
+        "## Methodology note",
+        "",
+        content.get("methodology_note", "Generated from persisted case records."),
+        "",
+        "## Limitations",
+        "",
+    ])
+    for limitation in content.get("limitations", []):
+        lines.append(f"- {limitation}")
+    lines.extend([
+        "",
+        "> This is an unsigned report draft. Review the source material and report content "
+        "before external use. This export does not certify forensic conclusions.",
+        "",
+    ])
+    return "\\n".join(lines)
+
+
+@bp.get("/reports/<report_id>/export.md")
+@require_role()
+def export_report_markdown(report_id):
+    from flask import Response
+
+    db = get_db()
+    row = db.execute("SELECT * FROM reports WHERE report_id=?", (report_id,)).fetchone()
+    if not row:
+        return err("report not found", 404)
+    item = dict(row)
+    item["content"] = json.loads(item.pop("content_json"))
+    body = _markdown_report(item)
+    response = Response(body, content_type="text/markdown; charset=utf-8")
+    response.headers["Content-Disposition"] = f'attachment; filename="{report_id}.md"'
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
 @bp.get("/reports/<report_id>")
 @require_role()
 def read_report(report_id):
