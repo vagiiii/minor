@@ -603,7 +603,7 @@ def test_finding_review_and_report_generation_require_sources_and_preserve_audit
 
     evidence_response = upload_text(
         client, admin_token, case_id,
-        b"2026-01-01T10:00:00Z synthetic indicator 198.51.100.42\\n",
+        b"2026-01-01T10:00:00Z synthetic indicator 198.51.100.42\n",
     )
     assert evidence_response.status_code == 201
     evidence_id = evidence_response.get_json()["evidence_id"]
@@ -716,7 +716,7 @@ def test_analyst_assist_tasks_are_persisted_audited_and_case_scoped(client, app,
     case_id = create_case(client, admin_token, "Synthetic analyst-assist case")
     uploaded = upload_text(
         client, admin_token, case_id,
-        b"2026-02-03T04:05:06Z synthetic review event 198.51.100.77\\n",
+        b"2026-02-03T04:05:06Z synthetic review event 198.51.100.77\n",
     )
     assert uploaded.status_code == 201
     evidence_id = uploaded.get_json()["evidence_id"]
@@ -1114,7 +1114,7 @@ def test_sqlite_processing_rejects_invalid_database_safely(tmp_path):
          '<events><event><timestamp>2026-01-02T03:04:05Z</timestamp><ip>198.51.100.9</ip></event></events>',
          {("ipv4", "198.51.100.9")}),
         ("events.csv", "text/csv",
-         'timestamp,source,email\\n2026-01-02T03:04:05Z,198.51.100.10,analyst@example.test\\n',
+         'timestamp,source,email\n2026-01-02T03:04:05Z,198.51.100.10,analyst@example.test\n',
          {("ipv4", "198.51.100.10"), ("email", "analyst@example.test")}),
     ],
 )
@@ -1234,10 +1234,10 @@ def test_mbr_disk_parser_extracts_partition_table_without_mounting(tmp_path):
     from minor.forensic import parse_disk_partition_metadata, identify
 
     image = bytearray(2 * 1024 * 1024)
-    entry = struct.pack("<B3sB3sII", 0x80, b"\x00\\x02\\x00", 0x83,
-                        b"\xfe\\xff\\xff", 1, 1024)
+    entry = struct.pack("<B3sB3sII", 0x80, b"\x00\x02\x00", 0x83,
+                        b"\xfe\xff\xff", 1, 1024)
     image[446:462] = entry
-    image[510:512] = b"\x55\\xaa"
+    image[510:512] = b"\x55\xaa"
     path = tmp_path / "synthetic-mbr.img"
     path.write_bytes(image)
 
@@ -1258,7 +1258,7 @@ def test_mbr_disk_parser_rejects_out_of_bounds_partitions(tmp_path):
 
     image = bytearray(4096)
     image[446:462] = struct.pack("<B3sB3sII", 0, b"\x00"*3, 0x83, b"\x00"*3, 100, 200)
-    image[510:512] = b"\x55\\xaa"
+    image[510:512] = b"\x55\xaa"
     path = tmp_path / "bad-mbr.img"
     path.write_bytes(image)
     result = parse_disk_partition_metadata(str(path))
@@ -1275,7 +1275,7 @@ def test_gpt_disk_parser_checks_header_and_entry_crcs(tmp_path):
 
     sector = 512
     image = bytearray(100 * sector)
-    image[510:512] = b"\x55\\xaa"
+    image[510:512] = b"\x55\xaa"
     image[446:462] = struct.pack("<B3sB3sII", 0, b"\x00"*3, 0xEE, b"\xff"*3, 1, 99)
     entry = bytearray(128)
     entry[:16] = uuid.UUID("EBD0A0A2-B9E5-4433-87C0-68B6B72699C7").bytes_le
@@ -1317,11 +1317,11 @@ def _synthetic_pcapng(endian="<"):
         length = 12 + len(body)
         assert length % 4 == 0
         return pack("II", kind, length) + body + pack("I", length)
-    bom = b"\\x4d\\x3c\\x2b\\x1a" if endian == "<" else b"\\x1a\\x2b\\x3c\\x4d"
+    bom = b"\x4d\x3c\x2b\x1a" if endian == "<" else b"\x1a\x2b\x3c\x4d"
     section = block(0x0A0D0D0A, bom + pack("HHq", 1, 0, -1))
     interface = block(1, pack("HHI", 1, 0, 65535))
     # Ethernet / IPv4 / UDP, with a documentation-range source and destination.
-    ethernet = b"\\x00" * 12 + b"\\x08\\x00"
+    ethernet = b"\x00" * 12 + b"\x08\x00"
     ip = bytearray(20)
     ip[0] = 0x45
     struct.pack_into("!H", ip, 2, 28)
@@ -1331,7 +1331,7 @@ def _synthetic_pcapng(endian="<"):
     udp = struct.pack("!HHHH", 12345, 443, 8, 0)
     packet = ethernet + bytes(ip) + udp
     enhanced = block(6, pack("IIIII", 0, 0, 1_000_000, len(packet), len(packet))
-                     + packet + b"\\x00" * ((-len(packet)) % 4))
+                     + packet + b"\x00" * ((-len(packet)) % 4))
     return section + interface + enhanced
 
 
@@ -1359,7 +1359,7 @@ def test_pcapng_rejects_truncated_blocks_and_bad_section_magic(tmp_path):
     result = parse_pcapng(str(path), 1024 * 1024)
     assert result["supported"] is False or any("truncated" in item.lower() for item in result["limitations"])
 
-    path.write_bytes(b"\\x0a\\x0d\\x0d\\x0a" + b"\\x00" * 20)
+    path.write_bytes(b"\x0a\x0d\x0d\x0a" + b"\x00" * 20)
     invalid = parse_pcapng(str(path), 1024)
     assert invalid["supported"] is False
 
@@ -1376,7 +1376,7 @@ def test_disk_filesystem_boot_metadata_is_bounded_and_read_only(tmp_path, filesy
         image[13] = 8
         struct.pack_into("<I", image, 32, 8)
         struct.pack_into("<q", image, 48, 4)
-        image[510:512] = b"\\x55\\xaa"
+        image[510:512] = b"\x55\xaa"
     elif filesystem == "fat32":
         image[3:11] = b"MSDOS5.0"
         struct.pack_into("<H", image, 11, 512)
@@ -1385,12 +1385,12 @@ def test_disk_filesystem_boot_metadata_is_bounded_and_read_only(tmp_path, filesy
         image[16] = 2
         struct.pack_into("<I", image, 32, 8)
         struct.pack_into("<I", image, 36, 1)
-        image[510:512] = b"\\x55\\xaa"
+        image[510:512] = b"\x55\xaa"
     else:
         struct.pack_into("<I", image, 1024, 100)
         struct.pack_into("<I", image, 1028, 2)
         struct.pack_into("<I", image, 1048, 0)
-        image[1024 + 56:1024 + 58] = b"\\x53\\xef"
+        image[1024 + 56:1024 + 58] = b"\x53\xef"
         struct.pack_into("<I", image, 1024 + 32, 10)
         struct.pack_into("<H", image, 1024 + 88, 256)
 
@@ -1412,7 +1412,7 @@ def test_disk_filesystem_parser_rejects_declared_volume_beyond_partition(tmp_pat
     struct.pack_into("<H", image, 11, 512)
     image[13] = 8
     struct.pack_into("<I", image, 32, 1000)
-    image[510:512] = b"\\x55\\xaa"
+    image[510:512] = b"\x55\xaa"
     path = tmp_path / "oversized-volume.img"
     path.write_bytes(image)
     metadata, warning = parse_filesystem_boot_metadata(str(path), 0, 1024)
