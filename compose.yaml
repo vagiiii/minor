@@ -27,5 +27,28 @@ services:
     mem_limit: 1g
     cpus: 2.0
 
+  tracedf-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tracedf:local
+    restart: unless-stopped
+    init: true
+    command: ["flask", "--app", "minor:create_app", "worker", "--poll-seconds", "2"]
+    environment:
+      TRACEDF_DATA: /data
+    volumes:
+      - tracedf-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 1g
+    cpus: 2.0
+
 volumes:
   tracedf-data:
