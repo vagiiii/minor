@@ -197,6 +197,18 @@ def create_report(case_id):
         task["warning"] = result.get("warning")
         task["execution_mode"] = result.get("execution_mode")
         agent_tasks.append(task)
+    parsed_artifacts = []
+    artifact_total = db.execute(
+        """SELECT COUNT(*) FROM artifacts a JOIN evidence e ON e.evidence_id=a.evidence_id
+           WHERE e.case_id=?""", (case_id,)).fetchone()[0]
+    for row in db.execute(
+        """SELECT a.id, a.run_id, a.evidence_id, e.original_name, a.type, a.value,
+                  a.line_no, a.ts, a.data_json
+           FROM artifacts a JOIN evidence e ON e.evidence_id=a.evidence_id
+           WHERE e.case_id=? ORDER BY a.id LIMIT 1000""", (case_id,)):
+        artifact = dict(row)
+        artifact["data"] = json.loads(artifact.pop("data_json"))
+        parsed_artifacts.append(artifact)
     custody = []
     for row in db.execute(
         """SELECT id, evidence_id, action, actor, details_json, ts, prev_hash, event_hash
@@ -219,6 +231,9 @@ def create_report(case_id):
         "case": case,
         "evidence_register": evidence,
         "processing_runs": processing,
+        "parsed_artifacts": parsed_artifacts,
+        "artifact_total": artifact_total,
+        "artifact_truncated": artifact_total > len(parsed_artifacts),
         "agent_task_history": agent_tasks,
         "custody_history": custody,
         "historical_context": historical,
@@ -530,6 +545,34 @@ def export_report_pdf(report_id):
             story.append(Spacer(1, 3 * mm))
     else:
         story.append(Paragraph("No accepted findings were included in this report snapshot.", styles["BodyText"]))
+    story.extend([Spacer(1, 3 * mm), Paragraph("Processing history", styles["Heading2"])])
+    for run in content.get("processing_runs", []):
+        story.append(Paragraph(
+            _pdf_safe(f"{run.get('run_id')} · {run.get('profile')} · {run.get('status')} · {run.get('artifact_count')} artifact(s)"),
+            styles["BodyText"]))
+        story.append(Paragraph(_pdf_safe(f"Evidence: {run.get('evidence_id')} · {run.get('original_name')} · Tool: {run.get('tool_version')} · Config SHA-256: {run.get('config_hash')}"), styles["SmallCell"]))
+        for limitation in run.get("limitations", []):
+            story.append(Paragraph("Limitation: " + _pdf_safe(limitation), styles["SmallCell"]))
+    story.append(Paragraph("Parsed artifact register", styles["Heading2"]))
+    for artifact in content.get("parsed_artifacts", []):
+        story.append(Paragraph(
+            _pdf_safe(f"#{artifact.get('id')} · {artifact.get('type')} · {artifact.get('value')}"),
+            styles["BodyText"]))
+        story.append(Paragraph(_pdf_safe(f"Evidence: {artifact.get('evidence_id')} · {artifact.get('original_name')} · Run: {artifact.get('run_id')} · Line: {artifact.get('line_no')} · Timestamp: {artifact.get('ts')}"), styles["SmallCell"]))
+    if content.get("artifact_truncated"):
+        story.append(Paragraph("Artifact register is truncated to the first 1,000 records; total records: " + str(content.get("artifact_total")), styles["SmallCell"]))
+    story.append(Paragraph("Agent task history", styles["Heading2"]))
+    for task in content.get("agent_task_history", []):
+        story.append(Paragraph(_pdf_safe(f"{task.get('task_id')} · {task.get('agent_id')} · {task.get('status')}"), styles["BodyText"]))
+        story.append(Paragraph(_pdf_safe(f"Objective: {task.get('objective')}"), styles["SmallCell"]))
+        story.append(Paragraph(_pdf_safe(f"Summary: {task.get('summary')} · Observations: {task.get('observation_count')}"), styles["SmallCell"]))
+    story.append(Paragraph("Chain-of-custody history", styles["Heading2"]))
+    for event in content.get("custody_history", []):
+        story.append(Paragraph(_pdf_safe(f"Event {event.get('id')} · {event.get('action')} · {event.get('actor')} · {event.get('ts')} · {event.get('event_hash')}"), styles["SmallCell"]))
+    story.append(Paragraph("Historical context references", styles["Heading2"]))
+    for reference in content.get("historical_context", []):
+        story.append(Paragraph(_pdf_safe(f"{reference.get('title')} · {reference.get('jurisdiction')} · {reference.get('case_year')} · {reference.get('review_status')}"), styles["BodyText"]))
+        story.append(Paragraph(_pdf_safe(reference.get("rationale")), styles["SmallCell"]))
     story.extend([
         Spacer(1, 3 * mm),
         Paragraph("Methodology note", styles["Heading2"]),
@@ -639,6 +682,52 @@ def export_report_docx(report_id):
                 )
     else:
         document.add_paragraph("No accepted findings were included in this report snapshot.")
+
+    document.add_heading("Processing history", level=1)
+    for run in content.get("processing_runs", []):
+        document.add_paragraph(
+            f"{run.get('run_id')} · {run.get('profile')} · {run.get('status')} · "
+            f"{run.get('artifact_count')} artifact(s) · {run.get('tool_version')}",
+            style="List Bullet",
+        )
+        for limitation in run.get("limitations", []):
+            document.add_paragraph("Processing limitation: " + limitation, style="List Bullet 2")
+    document.add_heading("Parsed artifact register", level=1)
+    for artifact in content.get("parsed_artifacts", []):
+        document.add_paragraph(
+            f"#{artifact.get('id')} · {artifact.get('type')} · {artifact.get('value')} · "
+            f"Evidence: {artifact.get('evidence_id')} · Run: {artifact.get('run_id')} · "
+            f"Line: {artifact.get('line_no')} · Timestamp: {artifact.get('ts')}",
+            style="List Bullet",
+        )
+    if content.get("artifact_truncated"):
+        document.add_paragraph(
+            f"Artifact register truncated to 1,000 of {content.get('artifact_total')} records."
+        )
+    document.add_heading("Agent task history", level=1)
+    for task in content.get("agent_task_history", []):
+        document.add_paragraph(
+            f"{task.get('task_id')} · {task.get('agent_id')} · {task.get('status')} · "
+            f"{task.get('objective')} · {task.get('summary')} · "
+            f"Observations: {task.get('observation_count')}",
+            style="List Bullet",
+        )
+    document.add_heading("Chain-of-custody history", level=1)
+    for event in content.get("custody_history", []):
+        document.add_paragraph(
+            f"Event {event.get('id')} · {event.get('action')} · {event.get('actor')} · "
+            f"{event.get('ts')} · Evidence: {event.get('evidence_id')} · "
+            f"Event hash: {event.get('event_hash')}",
+            style="List Bullet",
+        )
+    document.add_heading("Historical context references", level=1)
+    for reference in content.get("historical_context", []):
+        document.add_paragraph(
+            f"{reference.get('title')} · {reference.get('jurisdiction')} · "
+            f"{reference.get('case_year')} · {reference.get('review_status')} · "
+            f"{reference.get('rationale')} (context only; not evidence)",
+            style="List Bullet",
+        )
 
     document.add_heading("Methodology note", level=1)
     document.add_paragraph(content.get("methodology_note", "Generated from persisted case records."))
