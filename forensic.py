@@ -16,7 +16,6 @@ import sqlite3
 import zlib
 import uuid
 import tempfile
-import math
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
@@ -353,7 +352,7 @@ def parse_pcapng(path, max_bytes):
             converted.write(struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, MAX_PCAP_PACKET_BYTES, 1))
             block_type = struct.unpack(endian + "I", first[:4])[0]
             block_length = struct.unpack(endian + "I", first[4:8])[0]
-            if block_type != 0x0A0D0D0A or block_length < 28 or block_length > max_bytes:
+            if block_type != 0x0A0D0D0A or block_length < 28 or block_length > max_bytes - 12:
                 return {"artifacts": [], "limitations": ["Invalid or oversized PCAPNG section header block."], "supported": False}
             remainder = source.read(block_length - 12)
             total_read += len(remainder)
@@ -380,7 +379,7 @@ def parse_pcapng(path, max_bytes):
                         limitations.append("Invalid PCAPNG section byte-order magic.")
                         break
                     raw_length = struct.unpack(section_endian + "I", prefix[4:8])[0]
-                    if raw_length < 28 or raw_length > min(max_bytes, 16 * 1024 * 1024):
+                    if raw_length < 28 or raw_length > min(max_bytes - total_read + 8, 16 * 1024 * 1024):
                         limitations.append("Invalid or oversized PCAPNG section block.")
                         break
                     body = bom + source.read(raw_length - 12)
@@ -395,7 +394,7 @@ def parse_pcapng(path, max_bytes):
                         break
                     interfaces = []
                     continue
-                if raw_length < 12 or raw_length > min(max_bytes, 16 * 1024 * 1024) or raw_length % 4:
+                if raw_length < 12 or raw_length > min(max_bytes - total_read + 8, 16 * 1024 * 1024) or raw_length % 4:
                     limitations.append("Invalid or oversized PCAPNG block length.")
                     break
                 body = source.read(raw_length - 8)
@@ -444,14 +443,12 @@ def parse_pcapng(path, max_bytes):
                         limitations.append("Oversized or truncated PCAPNG packet skipped.")
                         continue
                     ticks = (high << 32) | low
-                    timestamp = ticks / interface["ticks_per_second"] + interface["timestamp_offset"]
-                    if not math.isfinite(timestamp) or timestamp < 0 or timestamp > 0xFFFFFFFF + 0.999999:
+                    ticks_per_second = interface["ticks_per_second"]
+                    # Integer arithmetic avoids float overflow/precision loss for legal high-resolution clocks.
+                    seconds = ticks // ticks_per_second + interface["timestamp_offset"]
+                    micros = ((ticks % ticks_per_second) * 1_000_000) // ticks_per_second
+                    if seconds < 0 or seconds > 0xFFFFFFFF or micros < 0 or micros > 999999:
                         limitations.append("PCAPNG timestamp is outside classic-PCAP representable bounds; packet skipped.")
-                        continue
-                    seconds = int(timestamp)
-                    micros = int((timestamp - seconds) * 1_000_000)
-                    if micros < 0 or micros > 999999:
-                        limitations.append("Invalid PCAPNG timestamp fraction; packet skipped.")
                         continue
                     packet = payload[20:20 + captured]
                     converted.write(struct.pack("<IIII", seconds, micros, captured, original))
