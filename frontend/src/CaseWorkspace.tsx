@@ -161,6 +161,38 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     return () => { active = false; };
   }, [caseId, section, session?.mode, session?.api]);
 
+  const extractAgentFinding = (task: Record<string, unknown>) => {
+    const result = task.result && typeof task.result === "object" ? task.result as Record<string, unknown>
+      : task.output && typeof task.output === "object" ? task.output as Record<string, unknown> : {};
+    const raw = Array.isArray(result.suggested_findings) ? result.suggested_findings[0]
+      : result.suggested_finding ?? result.finding ?? (Array.isArray(result.findings) ? result.findings[0] : null);
+    if (!raw || typeof raw !== "object") return null;
+    const finding = raw as Record<string, unknown>;
+    const sources = Array.isArray(finding.sources) ? finding.sources : [];
+    const firstSource = sources.find((source) => source && typeof source === "object") as Record<string, unknown> | undefined;
+    const evidenceId = String(finding.evidence_id ?? finding.source_evidence_id ?? firstSource?.evidence_id ?? "");
+    const title = typeof finding.title === "string" ? finding.title.trim() : "";
+    const statement = typeof finding.statement === "string" ? finding.statement.trim() : typeof finding.description === "string" ? finding.description.trim() : "";
+    const rationale = typeof finding.source_rationale === "string" ? finding.source_rationale.trim()
+      : typeof finding.rationale === "string" ? finding.rationale.trim()
+      : typeof firstSource?.rationale === "string" ? String(firstSource.rationale).trim() : "";
+    if (!title || !statement || !rationale || !apiEvidenceRecords.some((record) => record.id === evidenceId)) return null;
+    const confidence = ["low","moderate","high","undetermined"].includes(String(finding.confidence)) ? String(finding.confidence) as typeof findingConfidence : "undetermined";
+    return { title, statement, rationale, evidenceId, confidence };
+  };
+
+  const prepareFindingFromAgent = (task: Record<string, unknown>) => {
+    const suggestion = extractAgentFinding(task);
+    if (!suggestion) return;
+    setFindingTitle(suggestion.title.slice(0, 200));
+    setFindingStatement(suggestion.statement.slice(0, 10000));
+    setFindingRationale(suggestion.rationale.slice(0, 2000));
+    setFindingSourceId(suggestion.evidenceId);
+    setFindingConfidence(suggestion.confidence);
+    setFindingNotice("Agent suggestion copied into the finding editor. Verify every statement and source against the original evidence before saving.");
+    onNavigate("/cases/" + encodeURIComponent(caseId) + "/findings");
+  };
+
   const executeCaseAgent = async () => {
     if (!session?.api || session.mode !== "api" || agentBusy || !agentObjective.trim()) return;
     if (!apiEvidenceRecords.length) {
@@ -378,14 +410,15 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     if (!session?.api || session.mode !== "api" || findingBusy) return;
     setFindingBusy(true); setFindingError(""); setFindingNotice("");
     try {
-      const created = await session.api.createFinding(caseId, {
+      await session.api.createFinding(caseId, {
         title: findingTitle.trim(), statement: findingStatement.trim(), confidence: findingConfidence,
         sources: [{ evidence_id: findingSourceId, rationale: findingRationale.trim() }],
         limitations: ["Requires independent investigator review against the original source."],
-      }) as typeof findingRecords[number];
-      setFindingRecords((current) => [created, ...current]);
-      setFindingTitle(""); setFindingStatement(""); setFindingRationale("");
-      setFindingNotice("Source-linked finding draft saved by the backend. It has not been approved.");
+      });
+      const latest = await session.api.listFindings(caseId);
+      setFindingRecords(latest.items as typeof findingRecords);
+      setFindingTitle(""); setFindingStatement(""); setFindingRationale(""); setFindingSourceId("");
+      setFindingNotice("Source-linked finding draft saved and reloaded from the backend. It has not been approved.");
     } catch (cause) { setFindingError(cause instanceof Error ? cause.message : "Could not create finding."); }
     finally { setFindingBusy(false); }
   };
@@ -399,10 +432,11 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     setFindingBusy(true); setFindingError(""); setFindingNotice("");
     try {
       const note = reviewerDecisionNote.trim();
-      const updated = await session.api.reviewFinding(findingId, decision, note) as typeof findingRecords[number];
-      setFindingRecords((current) => current.map((item) => item.finding_id === findingId ? updated : item));
+      await session.api.reviewFinding(findingId, decision, note);
+      const latest = await session.api.listFindings(caseId);
+      setFindingRecords(latest.items as typeof findingRecords);
       setReviewerDecisionNote("");
-      setFindingNotice("Reviewer decision and rationale recorded: " + decision.replace("_", " ") + ".");
+      setFindingNotice("Reviewer decision and rationale recorded and confirmed from the backend: " + decision.replace("_", " ") + ".");
     } catch (cause) { setFindingError(cause instanceof Error ? cause.message : "Could not record reviewer decision."); }
     finally { setFindingBusy(false); }
   };
@@ -411,9 +445,10 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     if (!session?.api || findingBusy) return;
     setFindingBusy(true); setFindingError(""); setFindingNotice("");
     try {
-      const updated = await session.api.submitFinding(findingId) as typeof findingRecords[number];
-      setFindingRecords((current) => current.map((item) => item.finding_id === findingId ? updated : item));
-      setFindingNotice("Finding submitted for independent reviewer decision.");
+      await session.api.submitFinding(findingId);
+      const latest = await session.api.listFindings(caseId);
+      setFindingRecords(latest.items as typeof findingRecords);
+      setFindingNotice("Finding submission confirmed by the backend; refreshed reviewer state is displayed.");
     } catch (cause) { setFindingError(cause instanceof Error ? cause.message : "Could not submit finding."); }
     finally { setFindingBusy(false); }
   };
@@ -432,9 +467,11 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     if (!session?.api || session.mode !== "api" || !reportTitle.trim() || reportBusy) return;
     setReportBusy(true); setReportError(""); setReportNotice("");
     try {
-      const created = await session.api.createReport(caseId, reportTitle.trim()) as {report_id:string;title:string;version:number;created_at:string};
-      setServerReports((current) => [created, ...current.filter((report) => report.report_id !== created.report_id)]);
-      setReportNotice("Report snapshot generated from persisted case, evidence and accepted findings. It is unsigned and must be reviewed.");
+      const created = await session.api.createReport(caseId, reportTitle.trim()) as {report_id?:string};
+      const refreshed = await session.api.listReports(caseId);
+      if (!Array.isArray(refreshed.items)) throw new Error("The report was created, but the server returned an invalid report list.");
+      setServerReports(refreshed.items as typeof serverReports);
+      setReportNotice("Report snapshot generated and report history refreshed from the backend. It is unsigned and must be reviewed." + (created.report_id ? " Reference: " + created.report_id : ""));
     } catch (cause) { setReportError(cause instanceof Error ? cause.message : "Could not generate the report."); }
     finally { setReportBusy(false); }
   };
@@ -666,7 +703,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
             <CaseStat label="REGISTERED EVIDENCE" value={String(item.evidence).padStart(2, "0")} note="Case register count · sample" icon={Fingerprint} />
             <CaseStat label="CASE STATUS" value={item.status} note="Illustrative workflow state" icon={Activity} />
             <CaseStat label="RECENT EVENTS" value={String(events.length).padStart(2, "0")} note="Synthetic event fixtures" icon={Clock3} />
-            <CaseStat label="AGENT TASKS" value="00" note="No agent has executed" icon={Workflow} />
+            <CaseStat label="AGENT TASKS" value={String(agentTasks.length).padStart(2,"0")} note="Persisted agent task records" icon={Workflow} />
           </div>
           {session?.mode === "api" && <section className="panel case-overview-panel case-closure-panel">
             <div className="panel-header"><div><div className="panel-kicker">CASE CONTROL <span>01.03</span></div><h2>Closure readiness</h2></div><ShieldCheck size={17}/></div>
@@ -803,7 +840,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
           <div className="module-callout"><Clock3 size={16}/><div><strong>{session?.mode === "api" ? "Parser-derived UTC chronology." : "Timezone reconciliation is not implemented."}</strong><span>{session?.mode === "api" ? "Only log events from each evidence item’s latest completed run are shown. Original timestamp assumptions and source references are retained above." : "All displayed timestamps are static examples; production events must retain source record references and timezone assumptions."}</span></div></div>
         </section>}
 {section === "agents" && <section className="panel case-module-panel">
-          <div className="panel-header"><div><div className="panel-kicker">AI-ASSISTED INVESTIGATION <span>06.01</span></div><h2>Case agent operations</h2></div><span className="module-record-count">0 EXECUTED TASKS</span></div>
+          <div className="panel-header"><div><div className="panel-kicker">AI-ASSISTED INVESTIGATION <span>06.01</span></div><h2>Case agent operations</h2></div><span className="module-record-count">{agentTasks.length} PERSISTED TASKS</span></div>
           {session?.mode === "api" ? <>
             <div className="agent-module-grid">{agentRoles.map(([id,name,role],index)=><article className="agent-module-card" key={id}><div className="agent-module-icon">{index===0?<ScanSearch size={18}/>:index===1?<GitBranch size={18}/>:index===2?<CalendarClock size={18}/>:<Bot size={18}/>}</div><span className="module-kicker">{id}</span><strong>{name}</strong><span>{role}</span><span className="module-tag">SERVER TASK</span></article>)}</div>
             <div className="case-agent-builder">
@@ -818,7 +855,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
             </div>
             <div className="case-agent-builder"><div className="module-panel-head"><div><span className="module-kicker">PERSISTED EXECUTION HISTORY</span><h2>Agent tasks and results</h2></div><span className="module-record-count">{agentTasks.length} TASK(S)</span></div>
               {agentLoading?<div className="module-empty">Loading persisted agent tasks…</div>:agentTasks.length===0?<EmptyCaseState title="No agent tasks recorded" detail="Agent executions submitted for this case will appear here after the backend persists them."/>:
-                <div className="module-record-list">{agentTasks.map((task,index)=>{const taskId=String(task.task_id??task.id??index);const status=String(task.status??"unknown");const output=task.result??task.output??task.artifacts??null;return <article className="module-callout" key={taskId}><Bot size={16}/><div><strong>{String(task.agent_id??task.agent??"Investigation agent")} · {status}</strong><span>{String(task.objective??"No objective returned")}</span><details><summary>Inspect persisted task result and provenance</summary><pre className="agent-result-json">{JSON.stringify({task_id:taskId,status,created_at:task.created_at??task.started_at??null,completed_at:task.completed_at??null,result:output,provenance:task.provenance??task.metadata??null},null,2)}</pre></details></div></article>;})}</div>}
+                <div className="module-record-list">{agentTasks.map((task,index)=>{const taskId=String(task.task_id??task.id??index);const status=String(task.status??"unknown");const output=task.result??task.output??task.artifacts??null;const suggestion=extractAgentFinding(task);return <article className="module-callout" key={taskId}><Bot size={16}/><div><strong>{String(task.agent_id??task.agent??"Investigation agent")} · {status}</strong><span>{String(task.objective??"No objective returned")}</span>{suggestion&&<button type="button" className="secondary-button" onClick={()=>prepareFindingFromAgent(task)}>Prepare source-linked finding draft</button>}<details><summary>Inspect persisted task result and provenance</summary><pre className="agent-result-json">{JSON.stringify({task_id:taskId,status,created_at:task.created_at??task.started_at??null,completed_at:task.completed_at??null,result:output,provenance:task.provenance??task.metadata??null},null,2)}</pre></details></div></article>;})}</div>}
             </div>
           </> : <div className="case-agent-builder"><div className="module-panel-head"><div><span className="module-kicker">DEMO MODE</span><h2>Prepare an agent request</h2></div><span className="module-tag tag-amber">Preview only</span></div><label className="case-agent-objective">Task objective<textarea rows={3} maxLength={600} value={agentObjective} onChange={(event)=>{setAgentObjective(event.target.value);setAgentPreviewReady(false);}} placeholder="Describe a bounded task for this case."/></label><div className="module-callout"><LockKeyhole size={16}/><div><strong>Demo execution is disabled.</strong><span>Connect to the backend to submit agent tasks and retrieve persisted results.</span></div></div><div className="module-modal-actions"><button type="button" className="button-primary" disabled={!agentObjective.trim()} onClick={()=>setAgentPreviewReady(true)}>Build local task specification</button><span className="module-record-count">CASE {item.id}</span></div>{agentPreviewReady&&<div className="agent-task-preview"><p>{agentObjective}</p><span className="module-tag tag-amber">Not executed</span></div>}</div>}
           <div className="module-callout"><Bot size={16}/><div><strong>Investigator oversight remains mandatory.</strong><span>Every result must include task inputs, model/tool provenance, source references and a review decision.</span></div></div>
