@@ -1465,3 +1465,48 @@ def test_llm_synthesis_request_context_has_hard_size_limit(monkeypatch):
     monkeypatch.setenv("TRACE_DF_LLM_BASE_URL", "https://provider.example.test/v1")
     with pytest.raises(RuntimeError, match="256 KiB"):
         llm_agents.synthesize("CASE-1", [{"observations": [{"large": "x" * (300 * 1024)}]}])
+
+
+def _synthetic_pcapng_simple_packet(endian="<", snaplen=65535):
+    import struct
+    pack = lambda fmt, *values: struct.pack(endian + fmt, *values)
+    def block(kind, body):
+        length = 12 + len(body)
+        return pack("II", kind, length) + body + pack("I", length)
+    bom = b"\x4d\x3c\x2b\x1a" if endian == "<" else b"\x1a\x2b\x3c\x4d"
+    section = block(0x0A0D0D0A, bom + pack("HHq", 1, 0, -1))
+    interface = block(1, pack("HHI", 1, 0, snaplen))
+    ethernet = b"\x00" * 12 + b"\x08\x00"
+    ip = bytearray(20)
+    ip[0] = 0x45
+    struct.pack_into("!H", ip, 2, 20)
+    ip[8], ip[9] = 64, 1
+    ip[12:16] = bytes([192, 0, 2, 44])
+    ip[16:20] = bytes([198, 51, 100, 45])
+    packet = ethernet + bytes(ip)
+    simple = block(3, pack("I", len(packet)) + packet + b"\x00" * ((-len(packet)) % 4))
+    return section + interface + simple
+
+
+@pytest.mark.parametrize("endian", ["<", ">"])
+def test_pcapng_simple_packet_block_is_decoded_without_inventing_timestamp(tmp_path, endian):
+    from minor.forensic import parse_pcapng
+
+    path = tmp_path / "simple.pcapng"
+    path.write_bytes(_synthetic_pcapng_simple_packet(endian))
+    result = parse_pcapng(str(path), 1024 * 1024)
+    assert result["supported"] is True
+    packet = next(item for item in result["artifacts"] if item[0] == "network_packet")
+    assert packet[1] == "192.0.2.44 -> 198.51.100.45"
+    assert packet[3] is None
+    assert any("timestamp" in item.lower() and "zero" in item.lower() for item in result["limitations"])
+
+
+def test_pcapng_simple_packet_respects_interface_snaplen(tmp_path):
+    from minor.forensic import parse_pcapng
+
+    path = tmp_path / "simple-short-snaplen.pcapng"
+    path.write_bytes(_synthetic_pcapng_simple_packet(snaplen=16))
+    result = parse_pcapng(str(path), 1024 * 1024)
+    assert result["supported"] is True
+    assert any("truncated" in item.lower() or "oversized" in item.lower() for item in result["limitations"])
