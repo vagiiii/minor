@@ -354,6 +354,15 @@ export class TraceDfApi {
     return this.request("/api/findings/" + encodeURIComponent(findingId) + "/review", { method: "POST", body: JSON.stringify({ decision, note }) });
   }
 
+
+  async runAgent(caseId: string, agentId: "evidence_inventory" | "artifact_review" | "timeline_review" | "correlation_review" | "historical_review", objective: string): Promise<unknown> {
+    return this.request("/api/agents/run", { method: "POST", body: JSON.stringify({ case_id: caseId, agent_id: agentId, objective }) });
+  }
+
+  async listAgentTasks(caseId: string): Promise<{ items: unknown[] }> {
+    return this.request("/api/agents/tasks?case_id=" + encodeURIComponent(caseId));
+  }
+
   async listReports(caseId: string): Promise<{ case_id: string; items: unknown[] }> {
     return this.request("/api/cases/" + encodeURIComponent(caseId) + "/reports");
   }
