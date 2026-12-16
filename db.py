@@ -10,6 +10,15 @@ CREATE TABLE IF NOT EXISTS cases(
   id INTEGER PRIMARY KEY AUTOINCREMENT, case_id TEXT UNIQUE, title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open',
   created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, closed_at TEXT);
+CREATE TABLE IF NOT EXISTS case_members(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  case_id TEXT NOT NULL REFERENCES cases(case_id) ON DELETE CASCADE,
+  username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+  assigned_by TEXT NOT NULL,
+  assigned_at TEXT NOT NULL,
+  UNIQUE(case_id, username)
+);
+CREATE INDEX IF NOT EXISTS ix_case_members_user ON case_members(username, case_id);
 CREATE TABLE IF NOT EXISTS evidence(
   id INTEGER PRIMARY KEY AUTOINCREMENT, evidence_id TEXT UNIQUE,
   case_id TEXT NOT NULL REFERENCES cases(case_id), original_name TEXT NOT NULL, stored_name TEXT,
@@ -126,4 +135,11 @@ def init_db(app):
     with app.app_context():
         db = get_db()
         db.executescript(SCHEMA)
+        # Backfill access for existing cases without broadening access to all users.
+        db.execute(
+            """INSERT OR IGNORE INTO case_members(case_id, username, assigned_by, assigned_at)
+               SELECT c.case_id, c.created_by, c.created_by, c.created_at
+               FROM cases c JOIN users u ON u.username=c.created_by
+               WHERE c.case_id IS NOT NULL"""
+        )
         db.commit()
