@@ -670,6 +670,16 @@ def test_finding_review_and_report_generation_require_sources_and_preserve_audit
     assert evidence_id in exported.get_data(as_text=True)
     assert "unsigned report draft" in exported.get_data(as_text=True)
 
+    json_export = client.get(
+        f"/api/reports/{report_body['report_id']}/export.json",
+        headers=headers(admin_token),
+    )
+    assert json_export.status_code == 200
+    assert json_export.mimetype == "application/json"
+    assert json_export.headers["X-Content-Type-Options"] == "nosniff"
+    assert json_export.headers["Cache-Control"] == "no-store"
+    assert json_export.get_json()["content"]["reviewed_findings"][0]["finding_id"] == finding_id
+
     activity = client.get(f"/api/cases/{case_id}/activity", headers=headers(admin_token))
     actions = [event["action"] for event in activity.get_json()]
     assert "finding_created" in actions
