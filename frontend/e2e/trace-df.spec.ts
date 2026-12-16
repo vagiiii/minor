@@ -135,7 +135,7 @@ test("uses the shared case register to upload synthetic evidence and display the
 
   await page.goto("/");
   await enterConnectedMode(page);
-  await expect(page.getByText("CONNECTED API")).toBeVisible();
+  await expect(page.getByText("CONNECTED API", { exact: true })).toBeVisible();
 
   const storage = await page.evaluate(() => ({
     localStorageLength: window.localStorage.length,
