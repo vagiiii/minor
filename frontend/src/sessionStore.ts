@@ -63,6 +63,7 @@ export async function signInWithApi(
     initials,
     department: "TRACE-DF · Connected workspace",
     roleLabel: roleLabels[identity.role],
+    role: identity.role,
     description: "Identity and role verified by the connected TRACE-DF API.",
   };
   const evidenceCounts = new Map<string, number>();
