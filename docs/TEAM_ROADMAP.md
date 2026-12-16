@@ -32,10 +32,10 @@ The working integration branch is `work/trace-df-auth-and-ux` in PR #4. The back
 
 ### Release gates still open
 - [ ] Obtain a green full CI run for the current branch head.
-- [ ] Finish case closure checklist/sign-off and case-member workflow browser QA.
-- [ ] Complete connected graph/timeline and agent-review end-to-end coverage.
+- [ ] Finish case closure checklist/sign-off; assignment/removal browser test has been added and awaits fresh CI.
+- [x] Connected graph/timeline implementation and E2E tests added; [ ] verify on a fresh green CI run.\n- [ ] Complete agent-review and report browser acceptance coverage.
 - [ ] Finish responsive, keyboard and screen-reader QA.
-- [ ] Resolve branch divergence safely (current observed comparison: 440 commits ahead, 2 behind `main`); inspect both missing commits and merge conflicts before any merge.
+- [ ] Resolve branch divergence safely (current observed comparison: 447 commits ahead, 2 behind `main`); inspect both missing commits and merge conflicts before any merge.
 - [ ] Review parser isolation, encryption/key management, immutable evidence storage, backup/restore, monitoring, deployment and formal security controls.
 - [ ] Review report authenticity/signing and production evidence-handling requirements.
 
