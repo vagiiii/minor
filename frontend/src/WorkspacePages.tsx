@@ -246,6 +246,14 @@ function AgentsPage() {
         <div className="module-modal-actions"><button type="submit" className="button-primary" disabled={!objective.trim()||!selectedCase}>Build task specification <ChevronRight size={14}/></button><button type="button" className="secondary-button" onClick={()=>{setPreview(null);setObjective("");}}>Clear preview</button></div>
       </form>
       {preview&&<div className="agent-task-preview" aria-live="polite"><div className="agent-task-preview-head"><div><span className="module-kicker">LOCAL TASK SPECIFICATION</span><strong>{agentRoles.find((agent)=>agent.id===preview.agentId)?.name}</strong></div><Tag tone="amber">Not executed</Tag></div><dl className="detail-grid-list"><div><dt>Task owner</dt><dd>Investigator review required</dd></div><div><dt>Case context</dt><dd>{preview.caseId} · {previewCase?.name ?? "Case no longer available"}</dd></div><div><dt>Data source</dt><dd>{previewCase?.source === "api" ? "Flask API case" : "Demo case record"}</dd></div><div><dt>Execution status</dt><dd>Not requested</dd></div><div><dt>Output rule</dt><dd>Suggestions with source references only</dd></div></dl><p>{preview.objective}</p></div>}
+      <div className="module-modal-actions">
+        <button type="button" className="button-primary" disabled={!preview || session?.mode !== "api" || executing} onClick={executeAgent}>
+          {executing ? "Running task…" : "Run read-only analyst task"} <ChevronRight size={14}/>
+        </button>
+        <span className="module-muted">{session?.mode !== "api" ? "Connected API sign-in required." : "Execution is recorded in the case audit trail."}</span>
+      </div>
+      {executionError && <div className="module-callout" role="alert"><AlertTriangle size={16}/><div><strong>Task could not run</strong><span>{executionError}</span></div></div>}
+      {execution && <div className="agent-task-preview" aria-live="polite"><div className="agent-task-preview-head"><strong>Completed task result</strong><Tag tone="green">Completed · review required</Tag></div><pre className="agent-result-json">{JSON.stringify(execution, null, 2)}</pre></div>}
     </Panel>
     <div className="module-callout"><BrainCircuit size={17}/><div><strong>Investigator remains the decision-maker.</strong><span>AI outputs must be suggestions, preserve source references and tool/model provenance, and require an explicit review before they can influence a case finding.</span></div></div>
   </>;
