@@ -44,9 +44,11 @@ async function installApiMock(
     }
     authorizationHeaders.push(request.headers().authorization ?? "");
     const requestPath = new URL(request.url()).pathname;
-    const result = requestPath === "/api/me" && request.method() === "GET"
-      ? { body: { username: "e2e-investigator", role: "admin" } }
-      : await respond(requestPath, request.method(), route);
+    const result = requestPath === "/api/auth/login" && request.method() === "POST"
+      ? { body: { access_token: TEST_TOKEN, token_type: "Bearer", expires_at: "2026-12-17T00:00:00Z" } }
+      : requestPath === "/api/me" && request.method() === "GET"
+        ? { body: { username: "e2e-investigator", role: "admin" } }
+        : await respond(requestPath, request.method(), route);
     await route.fulfill({
       status: result.status ?? 200,
       contentType: "application/json",
@@ -58,11 +60,10 @@ async function installApiMock(
 }
 
 async function enterConnectedMode(page: Page) {
-  await page.getByRole("tab", { name: /Connect to API/ }).click();
-  await page.getByLabel("Flask API base URL").fill(API_BASE);
-  await page.getByLabel("Display name").fill("E2E Investigator");
-  await page.getByLabel("Bearer token", { exact: true }).fill(TEST_TOKEN);
-  await page.getByRole("button", { name: /Validate token and enter/ }).click();
+  await page.getByRole("tab", { name: /Investigator sign in/ }).click();
+  await page.getByLabel("Investigator ID").fill("e2e-investigator");
+  await page.getByLabel("Password").fill("synthetic-e2e-password");
+  await page.getByRole("button", { name: /Sign in securely/ }).click();
 }
 
 test("protects a case deep link, supports keyboard login and saves a demo-only evidence draft", async ({ page }) => {
@@ -177,21 +178,20 @@ test("uses the shared case register to upload synthetic evidence and display the
   await expect(page.getByRole("heading", { name: "Welcome back." })).toBeVisible();
 });
 
-test("keeps the investigator on the login page when the Flask API rejects a test token", async ({ page }) => {
-  await installApiMock(page, async (path, method) => {
-    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
-    if ((path === "/api/cases" || path === "/api/evidence") && method === "GET") {
-      return { status: 401, body: { error: "invalid token" } };
-    }
-    return { status: 404, body: { error: "not found" } };
+test("keeps the investigator on the login page when password authentication is rejected", async ({ page }) => {
+  await page.route(API_BASE + "/api/auth/login", async (route) => {
+    await route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "Invalid username or password" }) });
   });
 
   await page.goto("/");
-  await enterConnectedMode(page);
+  await page.getByRole("tab", { name: /Investigator sign in/ }).click();
+  await page.getByLabel("Investigator ID").fill("unknown-investigator");
+  await page.getByLabel("Password").fill("incorrect-password");
+  await page.getByRole("button", { name: /Sign in securely/ }).click();
 
-  await expect(page.getByRole("alert")).toContainText("invalid token");
+  await expect(page.getByRole("alert")).toContainText("Invalid username or password");
   await expect(page.getByRole("heading", { name: "Welcome back." })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Validate token and enter/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Sign in securely/ })).toBeVisible();
 });
 
 test("runs a supported processing profile and inspects its source-linked artifacts", async ({ page }) => {
