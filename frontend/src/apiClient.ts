@@ -273,10 +273,10 @@ export class TraceDfApi {
     });
   }
 
-  async changeCaseStatus(caseId: string, status: "in_progress" | "under_review" | "closed" | "archived"): Promise<CaseRecord> {
+  async changeCaseStatus(caseId: string, status: "in_progress" | "under_review" | "closed" | "archived", acknowledged = false): Promise<CaseRecord> {
     const payload = await this.request<ApiCaseDto>("/api/cases/" + encodeURIComponent(caseId) + "/status", {
       method: "PATCH",
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, acknowledged }),
     });
     return mapCase(payload);
   }
