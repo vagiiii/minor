@@ -51,3 +51,11 @@
 ## 6. Release gate
 
 The current build is a dual-mode academic development interface. Demo mode uses synthetic records; connected mode can read cases/evidence, create cases, upload evidence and request integrity verification through the current Flask API. A real-evidence pilot requires a separate threat model, identity/ACL implementation, backend security review, integration tests, deployment review and explicit project approval.
+
+## 9. Case-level authorization implementation — 16 December 2026
+
+The integration branch now includes a `case_members` relationship. New cases grant membership to their creator. Existing cases are backfilled to their creator where that creator still exists in the users table; no blanket access is granted to all existing users. Administrators can assign and remove members through the case-members API. Non-admin case/evidence/processing/finding/report/historical-link routes resolve the owning case and require membership. Case, evidence and processing collection endpoints are scoped to membership; the global custody-chain verification endpoint is administrator-only.
+
+Regression tests cover an unassigned investigator's inability to read a case, its activity/manifest, evidence, processing runs and artifacts; membership assignment/removal; and role restrictions on membership administration. These tests must pass in CI before this change is accepted.
+
+This is an application-level authorization improvement, not a complete production identity system. Bearer tokens are still provisioned through the CLI, have no expiry/revocation, and are not bound to MFA or a managed identity provider. Database migration/backup and concurrency behaviour still need operational verification.
