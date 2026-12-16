@@ -343,6 +343,21 @@ def _markdown_report(item):
                 lines.append(f"  - Limitation: {limitation}")
     else:
         lines.append("No processing runs were recorded.")
+    lines.extend(["", "## Parsed artifact register", ""])
+    artifacts = content.get("parsed_artifacts", [])
+    if artifacts:
+        for artifact in artifacts:
+            lines.append(
+                f"- Artifact {artifact.get('id')} · {artifact.get('type')} · {artifact.get('value')}"
+            )
+            lines.append(
+                f"  - Evidence: {artifact.get('evidence_id')} ({artifact.get('original_name')}); "
+                f"run: {artifact.get('run_id')}; line: {artifact.get('line_no')}; timestamp: {artifact.get('ts')}"
+            )
+    else:
+        lines.append("No parsed artifacts were recorded.")
+    if content.get("artifact_truncated"):
+        lines.append(f"Artifact list limited to 1,000 of {content.get('artifact_total')} records.")
     lines.extend(["", "## Agent task history", ""])
     tasks = content.get("agent_task_history", [])
     if tasks:
