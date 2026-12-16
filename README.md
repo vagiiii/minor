@@ -42,7 +42,7 @@ The current `main` branch contains an initial Flask backend at the repository ro
 | Evidence intake | Multipart upload to a quarantine directory | Development implementation; security hardening still required |
 | Integrity | SHA-256 acquisition digest and re-verification | Detects changes to stored originals; does not establish authenticity/admissibility |
 | Chain of custody | Hash-linked event records and verification | Application log, not blockchain or digitally signed evidence |
-| Processing | Bounded UTF-8 indicator/timestamp extraction; classic PCAP Ethernet IPv4/IPv6 base-header, VLAN, TCP/UDP metadata and DNS-question extraction; ZIP central-directory and SQLite schema metadata | No PCAPNG, packet reassembly, payload decoding, archive extraction, SQLite row queries, filesystem parsing/recovery, memory image parsing or EWF adapter |
+| Processing | Bounded UTF-8 and JSON/XML/CSV field extraction; classic PCAP and PCAPNG Ethernet IPv4/IPv6 header, VLAN, TCP/UDP metadata and DNS-question extraction; MBR/GPT partition metadata with CRC validation; bounded NTFS/FAT/exFAT/ext superblock geometry; ZIP central-directory and SQLite schema metadata | No filesystem traversal, file recovery, packet reassembly, payload decoding, archive extraction, SQLite row queries, memory image parsing or EWF adapter |
 | Timeline | Events derived from supported completed processing artifacts | Limited to what the current parser extracts |
 | Correlation | Exact indicator type/value matches across evidence items | A match is a lead for review, not proof of a relationship |
 | Graph | Evidence and shared-indicator nodes/edges | No graph database or semantic entity-resolution engine |
@@ -119,9 +119,9 @@ The API enforces a transition table. The frontend prototype currently has its ow
 
 The current deterministic processor can identify a number of file signatures and extract pattern-based indicators and timestamps from supported UTF-8 text.
 
-It can identify formats including common images/documents, ZIP containers, PE/ELF executables, SQLite, gzip, PCAP/PCAPNG and EWF. Bounded adapters now inspect ZIP central-directory metadata without extracting members, SQLite schema metadata using an immutable read-only connection, MBR/GPT partition-table metadata (GPT header and entry CRCs verified, without mounting filesystems), and classic-PCAP Ethernet IPv4/IPv6 base headers, VLAN tags, TCP/UDP metadata and DNS questions. Text extraction includes validated IPv6 and MD5/SHA-1/SHA-256 indicators. Identification does not mean the file is fully parsed.
+It can identify formats including common images/documents, ZIP containers, PE/ELF executables, SQLite, gzip, PCAP/PCAPNG and EWF. Bounded adapters now inspect ZIP central-directory metadata without extracting members, SQLite schema metadata using an immutable read-only connection, MBR/GPT partition-table metadata (GPT header and entry CRCs verified), limited NTFS/FAT12/16/32/exFAT/ext2/3/4 boot/superblock geometry, and classic-PCAP/PCAPNG Ethernet IPv4/IPv6 base headers, VLAN tags, TCP/UDP metadata and DNS questions. Text extraction includes validated IPv6 and MD5/SHA-1/SHA-256 indicators. Identification does not mean the file is fully parsed.
 
-The current source explicitly requires specialist adapters for full EWF/PCAPNG handling. Full disk-image parsing, memory analysis with Volatility 3, packet reassembly, TCP stream reconstruction, payload decoding, broad structured-log support and LLM orchestration are not implemented.
+PCAPNG support is limited to bounded Ethernet Enhanced Packet Blocks and supported interface metadata. Filesystem support is limited to boot/superblock geometry; directory traversal, file recovery, journals and unallocated-space analysis are not implemented. Full EWF parsing, memory analysis with Volatility 3, packet reassembly, TCP stream reconstruction, payload decoding, and autonomous LLM tool orchestration remain unimplemented.
 
 Exact indicator matches and extracted timestamps should be treated as investigative leads. They must retain source references and be reviewed by an investigator.
 
@@ -185,7 +185,7 @@ The working branch has GitHub Actions checks for the Python backend pytest suite
 
 ### Explicitly out of scope for this development build
 
-- Full disk and memory acquisition/parsing, specialist Volatility/The Sleuth Kit adapters, and full PCAP/EWF parsing.
+- Filesystem traversal and recovery, memory analysis with Volatility 3, specialist EWF adapters, packet reassembly, TCP stream reconstruction and payload decoding.
 - Autonomous AI agents. The optional LLM adapter is a constrained synthesis aid, not an autonomous investigator; its suggestions require human review and exact source references.
 - Broad India/world historical case coverage. Historical records require verified sources and curator review; lexical candidate retrieval is not semantic RAG.
 - Production evidence handling, multi-worker custody transaction guarantees, immutable storage, external timestamp/signature anchoring, encryption/key management, monitoring, disaster recovery and deployment security.
