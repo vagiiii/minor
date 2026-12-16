@@ -3,6 +3,7 @@
 This module does not run an LLM or certify forensic conclusions. Findings require
 source references; review decisions are recorded separately and attributed to a reviewer.
 """
+import io
 import json
 import uuid
 
@@ -279,7 +280,7 @@ def _markdown_report(item):
         "before external use. This export does not certify forensic conclusions.",
         "",
     ])
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 @bp.get("/reports/<report_id>/export.md")
@@ -329,3 +330,234 @@ def read_report(report_id):
     item = dict(row)
     item["content"] = json.loads(item.pop("content_json"))
     return jsonify(item)
+
+
+
+def _report_export_item(report_id):
+    row = get_db().execute("SELECT * FROM reports WHERE report_id=?", (report_id,)).fetchone()
+    if row is None:
+        return None
+    item = dict(row)
+    item["content"] = json.loads(item.pop("content_json"))
+    return item
+
+
+def _report_sections(item):
+    content = item["content"]
+    case = content.get("case", {})
+    return content, case, content.get("evidence_register", []), content.get("reviewed_findings", [])
+
+
+@bp.get("/reports/<report_id>/export.pdf")
+@require_role()
+def export_report_pdf(report_id):
+    from flask import Response
+    from reportlab.lib import colors
+    from reportlab.lib.enums import TA_CENTER
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+
+    item = _report_export_item(report_id)
+    if item is None:
+        return err("report not found", 404)
+    content, case, evidence, findings = _report_sections(item)
+    output = io.BytesIO()
+    styles = getSampleStyleSheet()
+    styles.add(ParagraphStyle(name="ReportSubtitle", parent=styles["Normal"], alignment=TA_CENTER, spaceAfter=10))
+    styles.add(ParagraphStyle(name="SmallCell", parent=styles["BodyText"], fontSize=7, leading=9))
+    story = [
+        Paragraph(_pdf_safe(item["title"]), styles["Title"]),
+        Paragraph("TRACE-DF · Unsigned forensic report draft", styles["ReportSubtitle"]),
+        Paragraph(
+            f"Report ID: {_pdf_safe(item['report_id'])} · Version: {item['version']} · "
+            f"Generated: {_pdf_safe(content.get('generated_at', item.get('created_at', 'Unknown')))}",
+            styles["Normal"],
+        ),
+        Spacer(1, 5 * mm),
+        Paragraph("Case details", styles["Heading2"]),
+        Paragraph(f"Case: {_pdf_safe(case.get('title', case.get('case_id', 'Unknown')))}", styles["BodyText"]),
+        Paragraph(f"Case ID: {_pdf_safe(case.get('case_id', 'Unknown'))} · Status: {_pdf_safe(case.get('status', 'Unknown'))}", styles["BodyText"]),
+        Paragraph(f"Created by: {_pdf_safe(case.get('created_by', 'Unknown'))}", styles["BodyText"]),
+        Spacer(1, 4 * mm),
+        Paragraph("Evidence register", styles["Heading2"]),
+    ]
+    if evidence:
+        rows = [[Paragraph(x, styles["SmallCell"]) for x in ("Evidence ID", "Original name", "SHA-256", "Status")]]
+        for record_item in evidence:
+            rows.append([Paragraph(_pdf_safe(record_item.get(k, "")), styles["SmallCell"])
+                         for k in ("evidence_id", "original_name", "sha256", "status")])
+        table = Table(rows, colWidths=[27 * mm, 48 * mm, 90 * mm, 25 * mm], repeatRows=1, hAlign="LEFT")
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E8EDF3")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#172033")),
+            ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#AAB4C0")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 4),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ]))
+        story.append(table)
+    else:
+        story.append(Paragraph("No evidence items were registered in this report snapshot.", styles["BodyText"]))
+    story.extend([Spacer(1, 4 * mm), Paragraph("Accepted findings", styles["Heading2"])])
+    if findings:
+        for finding in findings:
+            story.extend([
+                Paragraph(_pdf_safe(finding.get("title", "Untitled finding")), styles["Heading3"]),
+                Paragraph(_pdf_safe(finding.get("statement", "")), styles["BodyText"]),
+                Paragraph(
+                    f"Status: {_pdf_safe(finding.get('status', 'Unknown'))} · "
+                    f"Confidence: {_pdf_safe(finding.get('confidence', 'Undetermined'))}",
+                    styles["BodyText"],
+                ),
+            ])
+            for limitation in finding.get("limitations", []):
+                story.append(Paragraph("Limitation: " + _pdf_safe(limitation), styles["BodyText"]))
+            for source in finding.get("sources", []):
+                story.append(Paragraph(
+                    "Source: " + _pdf_safe(source.get("evidence_id", "Unknown")) + " · " +
+                    _pdf_safe(source.get("original_name", "unknown file")) + " — " +
+                    _pdf_safe(source.get("rationale", "")), styles["BodyText"]))
+            for review in finding.get("reviews", []):
+                story.append(Paragraph(
+                    "Review: " + _pdf_safe(review.get("decision", "Unknown")) + " by " +
+                    _pdf_safe(review.get("reviewer", "Unknown")) + " · " +
+                    _pdf_safe(review.get("created_at", "")) + " — " +
+                    _pdf_safe(review.get("note", "")), styles["BodyText"]))
+            story.append(Spacer(1, 3 * mm))
+    else:
+        story.append(Paragraph("No accepted findings were included in this report snapshot.", styles["BodyText"]))
+    story.extend([
+        Spacer(1, 3 * mm),
+        Paragraph("Methodology note", styles["Heading2"]),
+        Paragraph(_pdf_safe(content.get("methodology_note", "Generated from persisted case records.")), styles["BodyText"]),
+        Paragraph("Limitations", styles["Heading2"]),
+    ])
+    for limitation in content.get("limitations", []):
+        story.append(Paragraph("• " + _pdf_safe(limitation), styles["BodyText"]))
+    story.extend([
+        Spacer(1, 4 * mm),
+        Paragraph(
+            "UNSIGNED DRAFT — Review source material and report content before external use. "
+            "This export does not certify forensic conclusions or establish admissibility.",
+            styles["Italic"],
+        ),
+    ])
+
+    def footer(canvas, doc):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 8)
+        canvas.setFillColor(colors.HexColor("#596579"))
+        canvas.drawString(18 * mm, 12 * mm, "TRACE-DF · Academic development build · Unsigned")
+        canvas.drawRightString(A4[0] - 18 * mm, 12 * mm, f"Page {doc.page}")
+        canvas.restoreState()
+
+    SimpleDocTemplate(
+        output, pagesize=A4, rightMargin=18 * mm, leftMargin=18 * mm,
+        topMargin=18 * mm, bottomMargin=20 * mm,
+        title=item["title"], author="TRACE-DF",
+    ).build(story, onFirstPage=footer, onLaterPages=footer)
+    response = Response(output.getvalue(), content_type="application/pdf")
+    response.headers["Content-Disposition"] = f'attachment; filename="{report_id}.pdf"'
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _pdf_safe(value):
+    from xml.sax.saxutils import escape
+    # ReportLab's built-in Helvetica font is WinAnsi; replace unsupported glyphs
+    # rather than allowing one unusual source character to break the whole export.
+    text = str(value if value is not None else "").encode("latin-1", "replace").decode("latin-1")
+    return escape(text).replace("\\n", "<br/>")
+
+
+@bp.get("/reports/<report_id>/export.docx")
+@require_role()
+def export_report_docx(report_id):
+    from flask import Response
+    from docx import Document
+    from docx.shared import Inches, Pt
+
+    item = _report_export_item(report_id)
+    if item is None:
+        return err("report not found", 404)
+    content, case, evidence, findings = _report_sections(item)
+    document = Document()
+    document.core_properties.title = item["title"]
+    document.core_properties.author = "TRACE-DF"
+    document.add_heading(item["title"], 0)
+    subtitle = document.add_paragraph("TRACE-DF · Unsigned forensic report draft")
+    subtitle.style = "Subtitle"
+    document.add_paragraph(
+        f"Report ID: {item['report_id']} | Version: {item['version']} | "
+        f"Generated: {content.get('generated_at', item.get('created_at', 'Unknown'))}"
+    )
+    document.add_heading("Case details", level=1)
+    document.add_paragraph(f"Case: {case.get('title', case.get('case_id', 'Unknown'))}")
+    document.add_paragraph(f"Case ID: {case.get('case_id', 'Unknown')} | Status: {case.get('status', 'Unknown')}")
+    document.add_paragraph(f"Created by: {case.get('created_by', 'Unknown')}")
+
+    document.add_heading("Evidence register", level=1)
+    if evidence:
+        table = document.add_table(rows=1, cols=4)
+        table.style = "Light Shading Accent 1"
+        for cell, heading in zip(table.rows[0].cells, ("Evidence ID", "Original name", "SHA-256", "Status")):
+            cell.text = heading
+        for record_item in evidence:
+            cells = table.add_row().cells
+            for cell, key in zip(cells, ("evidence_id", "original_name", "sha256", "status")):
+                cell.text = str(record_item.get(key, ""))
+    else:
+        document.add_paragraph("No evidence items were registered in this report snapshot.")
+
+    document.add_heading("Accepted findings", level=1)
+    if findings:
+        for finding in findings:
+            document.add_heading(finding.get("title", "Untitled finding"), level=2)
+            document.add_paragraph(finding.get("statement", ""))
+            document.add_paragraph(
+                f"Status: {finding.get('status', 'Unknown')} | "
+                f"Confidence: {finding.get('confidence', 'Undetermined')}"
+            )
+            for limitation in finding.get("limitations", []):
+                document.add_paragraph("Limitation: " + limitation, style="List Bullet")
+            for source in finding.get("sources", []):
+                document.add_paragraph(
+                    f"Source: {source.get('evidence_id', 'Unknown')} · "
+                    f"{source.get('original_name', 'unknown file')} — {source.get('rationale', '')}",
+                    style="List Bullet",
+                )
+            for review in finding.get("reviews", []):
+                document.add_paragraph(
+                    f"Review: {review.get('decision', 'Unknown')} by {review.get('reviewer', 'Unknown')} "
+                    f"at {review.get('created_at', '')}: {review.get('note', '')}",
+                    style="List Bullet",
+                )
+    else:
+        document.add_paragraph("No accepted findings were included in this report snapshot.")
+
+    document.add_heading("Methodology note", level=1)
+    document.add_paragraph(content.get("methodology_note", "Generated from persisted case records."))
+    document.add_heading("Limitations", level=1)
+    for limitation in content.get("limitations", []):
+        document.add_paragraph(limitation, style="List Bullet")
+    warning = document.add_paragraph()
+    run = warning.add_run(
+        "UNSIGNED DRAFT — Review source material and report content before external use. "
+        "This export does not certify forensic conclusions or establish admissibility."
+    )
+    run.bold = True
+    run.font.size = Pt(9)
+
+    output = io.BytesIO()
+    document.save(output)
+    response = Response(
+        output.getvalue(),
+        content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
+    response.headers["Content-Disposition"] = f'attachment; filename="{report_id}.docx"'
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cache-Control"] = "no-store"
+    return response
