@@ -86,6 +86,12 @@ def test_health_is_public_and_case_routes_require_auth(client):
 
 def test_case_lifecycle_and_role_restrictions(client, admin_token, reviewer_token):
     case_id = create_case(client, admin_token)
+    assigned_reviewer = client.post(
+        f"/api/cases/{case_id}/members",
+        json={"username": "test-reviewer"},
+        headers=headers(admin_token),
+    )
+    assert assigned_reviewer.status_code == 201
 
     assert client.get(f"/api/cases/{case_id}", headers=headers(reviewer_token)).status_code == 200
 
