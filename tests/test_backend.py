@@ -635,6 +635,14 @@ def test_finding_review_and_report_generation_require_sources_and_preserve_audit
     assert read_back.status_code == 200
     assert read_back.get_json()["content"]["case"]["case_id"] == case_id
 
+    exported = client.get(f"/api/reports/{report_body['report_id']}/export.md", headers=headers(admin_token))
+    assert exported.status_code == 200
+    assert exported.mimetype == "text/markdown"
+    assert report_body["report_id"] in exported.headers["Content-Disposition"]
+    assert "Observed synthetic indicator" in exported.get_data(as_text=True)
+    assert evidence_id in exported.get_data(as_text=True)
+    assert "unsigned report draft" in exported.get_data(as_text=True)
+
     activity = client.get(f"/api/cases/{case_id}/activity", headers=headers(admin_token))
     actions = [event["action"] for event in activity.get_json()]
     assert "finding_created" in actions
