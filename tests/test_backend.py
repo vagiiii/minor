@@ -564,3 +564,81 @@ def test_password_hashing_rejects_short_passwords_and_wrong_hashes():
     assert verify_password(hashed, "a sufficiently long test password")
     assert not verify_password(hashed, "incorrect password")
     assert not verify_password("not-an-argon2-hash", "a sufficiently long test password")
+
+def test_finding_review_and_report_generation_require_sources_and_preserve_audit(client, app, admin_token, reviewer_token):
+    case_id = create_case(client, admin_token, "Synthetic report workflow case")
+    reviewer_assigned = client.post(
+        f"/api/cases/{case_id}/members",
+        json={"username": "test-reviewer"},
+        headers=headers(admin_token),
+    )
+    assert reviewer_assigned.status_code == 201
+
+    evidence_response = upload_text(
+        client, admin_token, case_id,
+        b"2026-01-01T10:00:00Z synthetic indicator 198.51.100.42\\n",
+    )
+    assert evidence_response.status_code == 201
+    evidence_id = evidence_response.get_json()["evidence_id"]
+
+    missing_source = client.post(
+        f"/api/cases/{case_id}/findings",
+        json={"title": "Unsupported claim", "statement": "No provenance", "sources": []},
+        headers=headers(admin_token),
+    )
+    assert missing_source.status_code == 400
+
+    created = client.post(
+        f"/api/cases/{case_id}/findings",
+        json={
+            "title": "Observed synthetic indicator",
+            "statement": "A synthetic test indicator was observed in the uploaded training log.",
+            "confidence": "moderate",
+            "limitations": ["Synthetic fixture only."],
+            "sources": [{
+                "evidence_id": evidence_id,
+                "rationale": "Directly observed in the uploaded synthetic training file.",
+            }],
+        },
+        headers=headers(admin_token),
+    )
+    assert created.status_code == 201, created.get_json()
+    finding_id = created.get_json()["finding_id"]
+
+    submitted = client.post(f"/api/findings/{finding_id}/submit", headers=headers(admin_token))
+    assert submitted.status_code == 200
+    assert submitted.get_json()["status"] == "submitted"
+
+    reviewed = client.post(
+        f"/api/findings/{finding_id}/review",
+        json={"decision": "accepted", "note": "Source reference checked against the synthetic fixture."},
+        headers=headers(reviewer_token),
+    )
+    assert reviewed.status_code == 200
+    assert reviewed.get_json()["status"] == "accepted"
+    assert reviewed.get_json()["reviews"][-1]["reviewer"] == "test-reviewer"
+
+    report = client.post(
+        f"/api/cases/{case_id}/reports",
+        json={"title": "Synthetic investigation report"},
+        headers=headers(admin_token),
+    )
+    assert report.status_code == 201, report.get_json()
+    report_body = report.get_json()
+    assert report_body["content"]["reviewed_findings"][0]["finding_id"] == finding_id
+    assert report_body["content"]["evidence_register"][0]["evidence_id"] == evidence_id
+
+    read_back = client.get(
+        f"/api/reports/{report_body['report_id']}",
+        headers=headers(admin_token),
+    )
+    assert read_back.status_code == 200
+    assert read_back.get_json()["content"]["case"]["case_id"] == case_id
+
+    activity = client.get(f"/api/cases/{case_id}/activity", headers=headers(admin_token))
+    actions = [event["action"] for event in activity.get_json()]
+    assert "finding_created" in actions
+    assert "finding_submitted" in actions
+    assert "finding_reviewed" in actions
+    assert "report_generated" in actions
+\n
