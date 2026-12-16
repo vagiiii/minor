@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timezone
 
 import click
 from flask import Flask, g, jsonify
@@ -54,7 +55,7 @@ def create_app(config=None):
         if app.config["CORS_ORIGIN"]:
             resp.headers["Access-Control-Allow-Origin"] = app.config["CORS_ORIGIN"]
             resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
-            resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, OPTIONS"
+            resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, DELETE, OPTIONS"
         return resp
 
     @app.cli.command("create-user")
@@ -72,7 +73,7 @@ def create_app(config=None):
         db = dbm.get_db()
         cursor = db.execute(
             "UPDATE users SET revoked_at=? WHERE username=? AND revoked_at IS NULL",
-            (__import__("datetime").datetime.now(__import__("datetime").timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"), username),
+            (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"), username),
         )
         db.commit()
         click.echo(f"Revoked {cursor.rowcount} token(s) for {username}.")
