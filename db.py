@@ -117,6 +117,18 @@ CREATE TABLE IF NOT EXISTS reports(
 );
 CREATE INDEX IF NOT EXISTS ix_findings_case ON findings(case_id);
 CREATE INDEX IF NOT EXISTS ix_reports_case ON reports(case_id);
+CREATE TABLE IF NOT EXISTS agent_tasks(
+  task_id TEXT PRIMARY KEY,
+  case_id TEXT NOT NULL REFERENCES cases(case_id),
+  agent_id TEXT NOT NULL,
+  objective TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('completed','failed')),
+  result_json TEXT NOT NULL,
+  limitations_json TEXT NOT NULL DEFAULT '[]',
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_agent_tasks_case ON agent_tasks(case_id, created_at);
 
 """
 
