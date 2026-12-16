@@ -256,46 +256,50 @@ Vaidika does not own the browser UI, React design system, page animations, or fr
 
 ---
 
-## 4. Master feature checklist — do not drop these
+## 4. Master feature checklist — implementation status (17 December 2026)
+
+Status key: **[x]** implemented in the current development branch; **[~]** partially implemented or development-only; **[ ]** not implemented. These statuses describe source-backed scope, not production certification.
 
 ### Platform and cases
-- [ ] Authentication and session handling
-- [ ] Roles/permissions
-- [ ] Case creation, editing, assignment, status, history, and closure
-- [ ] Search, filters, sorting, and pagination
-- [ ] Audit history
+- [x] Authentication and session handling — password login, expiring bearer tokens, protected identity endpoint, logout/revocation; frontend connected-session support.
+- [x] Roles/permissions — admin, investigator and reviewer roles; case-membership checks and role-gated operations.
+- [~] Case creation, editing, assignment, status, history, and closure — core API lifecycle, membership administration, activity history and frontend create/edit/status flows exist; complete assignment UX and formal closure checklist remain.
+- [~] Search, filters, sorting, and pagination — search/filter/sort UI exists; consistent server-side pagination is not implemented.
+- [x] Audit history — persisted case activity, custody history, processing/task/review records and audit views.
 
 ### Evidence lifecycle
-- [ ] Evidence registration and source details
-- [ ] Secure upload and storage reference
-- [ ] Server-side SHA-256 calculation
-- [ ] Integrity re-checks and history
-- [ ] Chain-of-custody events
-- [ ] Evidence preview/metadata and artifact links
-- [ ] Derived artifact vs original evidence distinction
+- [x] Evidence registration and source details.
+- [~] Secure upload and storage reference — streamed upload, quarantine, generated storage names, size limit and read-only files; production immutable storage, encryption and full threat review remain.
+- [x] Server-side SHA-256 calculation.
+- [x] Integrity re-checks and history.
+- [x] Chain-of-custody events — hash-linked application ledger; not blockchain, signed evidence or externally anchored timestamps.
+- [x] Evidence preview/metadata and artifact links within the supported UI/API scope.
+- [x] Derived artifact vs original evidence distinction — original evidence remains separately stored; processing artifacts reference evidence and run identifiers.
 
 ### Forensic processing
-- [ ] Processing jobs and real statuses
-- [ ] Metadata extraction
-- [ ] Artifact parsing/normalisation
-- [ ] Parser provenance/version and warnings
-- [ ] Error/timeout/partial-result handling
+- [x] Processing jobs and persisted queued/running/completed/failed states with a separate worker and interrupted-job recovery.
+- [x] Metadata extraction for documented supported formats.
+- [~] Artifact parsing/normalisation — bounded text/JSON/XML/CSV, classic PCAP/PCAPNG metadata, partition/superblock, ZIP directory and SQLite schema metadata; specialist parsing remains limited.
+- [x] Parser provenance/version and warnings/limitations recorded on processing runs.
+- [~] Error/timeout/partial-result handling — failures and unsupported content are represented; isolated parser sandbox, hard execution timeouts and cancellation/retry policy remain.
 
 ### Intelligence
-- [ ] Agent definitions and task contracts
-- [ ] Agent execution status, inputs, outputs, errors, and traceability
-- [ ] Investigator review of AI suggestions
-- [ ] Entity identification
-- [ ] Relationship graph and provenance
-- [ ] Timeline reconstruction and event correlation
-- [ ] Findings linked to evidence
+- [x] Agent definitions and task contracts for deterministic read-only analyst-assist workflows.
+- [x] Agent execution status, inputs, outputs, errors, persistence and source traceability.
+- [~] Investigator review of AI suggestions — human review is mandatory and finding review exists; full agent-output approval/annotation workflow and autonomous orchestration are not implemented.
+- [~] Entity identification — supported indicators and bounded protocol metadata, not broad semantic entity resolution.
+- [~] Relationship graph and provenance — exact cross-evidence indicator relationships with source links; no semantic graph database.
+- [x] Timeline reconstruction and exact-match event/indicator correlation within parser limits.
+- [x] Findings linked to evidence and review decisions persisted.
 
 ### Reporting and operations
-- [ ] Report composition/preview/export
-- [ ] Report version/history
-- [ ] Case closure workflow
-- [ ] Administration/preferences
-- [ ] Security, audit, accessibility, responsiveness, and performance
+- [x] Report composition/preview/export — persisted report snapshots and Markdown/JSON/PDF/DOCX exports.
+- [x] Report version/history — persisted snapshots with version metadata.
+- [~] Case closure workflow — backend status transitions and read-only closed/archived restrictions; formal checklist/sign-off UX remains.
+- [~] Administration/preferences — role and user provisioning CLI plus frontend preferences; no complete admin console or institutional account lifecycle.
+- [~] Security, audit, accessibility, responsiveness, and performance — meaningful baseline and automated checks exist; production threat model, parser isolation, encryption/key management, backup/restore, formal accessibility and load testing remain.
+
+**Do not mark the project production-ready.** The supported academic workflow is substantially implemented, but the remaining [~] items are explicit scope boundaries and release gates, not invisible TODOs. Use synthetic training evidence only.
 
 ---
 
@@ -340,6 +344,8 @@ For the exact clone, branch, push, pull-request, update and conflict-resolution 
 - [ ] Pull request reviewed and CI passed.
 
 ## 8. Immediate next actions
+
+> **Current-state correction (17 December 2026):** The historical action list below describes the earlier pre-integration baseline and is superseded by the implementation status in Section 4 and the dated updates in FRONTEND_IMPLEMENTATION_PLAN.md. The current development branch contains the connected React/Flask application, evidence upload/integrity, processing worker, analysis, analyst-assist, findings and report flows. Do not restart the old initial setup tasks or treat the backend as Java/Spring Boot; the implemented backend is Python/Flask.
 
 ### Vagisha — frontend work remaining
 
