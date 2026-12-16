@@ -1067,3 +1067,38 @@ def test_zip_processing_rejects_invalid_archive_without_crashing(tmp_path):
     assert result["supported"] is False
     assert result["artifacts"] == []
     assert any("failed safely" in item for item in result["limitations"])
+
+
+def test_sqlite_processing_extracts_schema_only_and_never_queries_rows(tmp_path):
+    import sqlite3
+    from minor.forensic import parse_sqlite_metadata
+
+    path = tmp_path / "synthetic.sqlite3"
+    connection = sqlite3.connect(path)
+    connection.executescript(
+        "CREATE TABLE evidence_records(id INTEGER PRIMARY KEY, digest TEXT NOT NULL);"
+        "CREATE INDEX ix_evidence_digest ON evidence_records(digest);"
+        "INSERT INTO evidence_records(digest) VALUES('synthetic-secret-row-value');"
+    )
+    connection.commit()
+    connection.close()
+
+    result = parse_sqlite_metadata(str(path))
+    assert result["supported"] is True
+    assert any(item[0] == "sqlite_table" and item[1] == "evidence_records"
+               for item in result["artifacts"])
+    assert any(item[0] == "sqlite_index" and item[1] == "ix_evidence_digest"
+               for item in result["artifacts"])
+    assert not any("synthetic-secret-row-value" in str(item) for item in result["artifacts"])
+    assert any("schema metadata only" in item for item in result["limitations"])
+
+
+def test_sqlite_processing_rejects_invalid_database_safely(tmp_path):
+    from minor.forensic import parse_sqlite_metadata
+
+    path = tmp_path / "invalid.sqlite3"
+    path.write_bytes(b"not a sqlite database")
+    result = parse_sqlite_metadata(str(path))
+    assert result["supported"] is False
+    assert result["artifacts"] == []
+    assert any("failed safely" in item for item in result["limitations"])
