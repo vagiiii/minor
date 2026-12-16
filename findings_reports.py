@@ -130,8 +130,8 @@ def review_finding(finding_id):
     decision, note = body.get("decision"), body.get("note", "")
     if decision not in ("accepted", "rejected", "needs_revision"):
         return err("decision must be accepted, rejected or needs_revision")
-    if not isinstance(note, str) or len(note) > 3000:
-        return err("review note must be a string up to 3000 characters")
+    if not isinstance(note, str) or len(note.strip()) < 12 or len(note) > 3000:
+        return err("review note must contain at least 12 characters and no more than 3000 characters")
     now = now_iso()
     db.execute(
         "INSERT INTO finding_reviews(finding_id,decision,reviewer,note,created_at) VALUES(?,?,?,?,?)",
@@ -173,12 +173,63 @@ def create_report(case_id):
         (case_id,))]
     findings = [_finding(row, db) for row in db.execute(
         "SELECT * FROM findings WHERE case_id=? AND status='accepted' ORDER BY id", (case_id,))]
+    processing = []
+    for row in db.execute(
+        """SELECT r.run_id, r.evidence_id, e.original_name, r.profile, r.tool_version,
+                  r.status, r.config_hash, r.started_at, r.finished_at, r.started_by,
+                  r.limitations_json, COUNT(a.id) AS artifact_count
+           FROM processing_runs r JOIN evidence e ON e.evidence_id=r.evidence_id
+           LEFT JOIN artifacts a ON a.run_id=r.run_id
+           WHERE e.case_id=? GROUP BY r.id ORDER BY r.id""", (case_id,)):
+        item = dict(row)
+        item["limitations"] = json.loads(item.pop("limitations_json"))
+        processing.append(item)
+    agent_tasks = []
+    for row in db.execute(
+        """SELECT task_id, agent_id, objective, status, result_json, limitations_json,
+                  created_by, created_at FROM agent_tasks
+           WHERE case_id=? ORDER BY created_at, rowid""", (case_id,)):
+        task = dict(row)
+        result = json.loads(task.pop("result_json"))
+        task["limitations"] = json.loads(task.pop("limitations_json"))
+        task["summary"] = result.get("summary", "")
+        task["observation_count"] = len(result.get("observations", []))
+        task["warning"] = result.get("warning")
+        task["execution_mode"] = result.get("execution_mode")
+        agent_tasks.append(task)
+    custody = []
+    for row in db.execute(
+        """SELECT id, evidence_id, action, actor, details_json, ts, prev_hash, event_hash
+           FROM custody_events WHERE case_id=? ORDER BY id""", (case_id,)):
+        event = dict(row)
+        event["details"] = json.loads(event.pop("details_json"))
+        custody.append(event)
+    historical = []
+    for row in db.execute(
+        """SELECT h.id, h.title, h.jurisdiction, h.case_year, h.category,
+                  h.procedural_status, l.relevance, l.rationale, l.review_status,
+                  l.linked_by, l.linked_at, l.reviewed_by, l.reviewed_at, l.review_note,
+                  h.source_refs_json
+           FROM case_historical_links l JOIN historical_cases h ON h.id=l.historical_case_id
+           WHERE l.case_id=? ORDER BY l.id""", (case_id,)):
+        item = dict(row)
+        item["source_refs"] = json.loads(item.pop("source_refs_json"))
+        historical.append(item)
     content = {
         "case": case,
         "evidence_register": evidence,
+        "processing_runs": processing,
+        "agent_task_history": agent_tasks,
+        "custody_history": custody,
+        "historical_context": historical,
         "reviewed_findings": findings,
-        "methodology_note": "Generated from persisted TRACE-DF records. Review before external use.",
-        "limitations": ["Only accepted findings are included.", "This draft is not a signed forensic expert report."],
+        "methodology_note": "Generated from persisted TRACE-DF case, evidence, processing, agent, custody, historical-context and reviewer records. Review before external use.",
+        "limitations": [
+            "Only accepted findings are presented as findings; agent observations remain investigative leads.",
+            "Historical references are context, not evidence in this case.",
+            "Processing results depend on supported parsers, configuration and recorded limitations.",
+            "This draft is not a signed forensic expert report.",
+        ],
         "generated_at": now_iso(),
     }
     version = db.execute("SELECT COALESCE(MAX(version),0)+1 FROM reports WHERE case_id=?", (case_id,)).fetchone()[0]
@@ -263,6 +314,57 @@ def _markdown_report(item):
             lines.append("")
     else:
         lines.append("No accepted findings were included in this report snapshot.")
+    lines.extend(["", "## Processing history", ""])
+    runs = content.get("processing_runs", [])
+    if runs:
+        for run in runs:
+            lines.extend([
+                f"- {run.get('run_id', 'Unknown run')} · {run.get('profile', 'Unknown profile')} · {run.get('status', 'Unknown status')}",
+                f"  - Evidence: {run.get('evidence_id', '')} ({run.get('original_name', '')})",
+                f"  - Tool: {run.get('tool_version', '')}; artifacts: {run.get('artifact_count', 0)}",
+                f"  - Started: {run.get('started_at', '')}; finished: {run.get('finished_at', '')}",
+            ])
+            for limitation in run.get("limitations", []):
+                lines.append(f"  - Limitation: {limitation}")
+    else:
+        lines.append("No processing runs were recorded.")
+    lines.extend(["", "## Agent task history", ""])
+    tasks = content.get("agent_task_history", [])
+    if tasks:
+        for task in tasks:
+            lines.extend([
+                f"- {task.get('task_id', '')} · {task.get('agent_id', '')} · {task.get('status', '')}",
+                f"  - Objective: {task.get('objective', '')}",
+                f"  - Summary: {task.get('summary', '')}",
+                f"  - Observations: {task.get('observation_count', 0)}; execution: {task.get('execution_mode', 'not specified')}",
+            ])
+            if task.get("warning"):
+                lines.append(f"  - Warning: {task['warning']}")
+    else:
+        lines.append("No agent tasks were recorded.")
+    lines.extend(["", "## Chain-of-custody history", ""])
+    custody = content.get("custody_history", [])
+    if custody:
+        for event in custody:
+            lines.append(
+                f"- Event {event.get('id')} · {event.get('action')} · {event.get('actor')} · "
+                f"{event.get('ts')} · evidence {event.get('evidence_id') or 'case-level'} · "
+                f"hash {event.get('event_hash')}"
+            )
+    else:
+        lines.append("No custody events were recorded.")
+    lines.extend(["", "## Historical context references", ""])
+    historical = content.get("historical_context", [])
+    if historical:
+        for item in historical:
+            lines.extend([
+                f"- {item.get('title', '')} ({item.get('jurisdiction', '')}, {item.get('case_year', 'year unknown')})",
+                f"  - Relationship: {item.get('relevance', '')}; review: {item.get('review_status', '')}",
+                f"  - Rationale: {item.get('rationale', '')}",
+                "  - Context only; not evidence in this investigation.",
+            ])
+    else:
+        lines.append("No historical context links were recorded.")
     lines.extend([
         "",
         "## Methodology note",
