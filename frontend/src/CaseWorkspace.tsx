@@ -11,6 +11,7 @@ import { useEvidenceRecords, nextEvidenceDraftId, saveCaseEvidenceDraft, type Lo
 import { useInvestigatorSession, refreshSessionData } from "./sessionStore";
 import { useInvestigationActivity } from "./activityStore";
 import { graphEdges, graphNodes } from "./data";
+import type { ApiArtifactDto, ApiProcessingRunDto } from "./apiClient";
 
 type EvidenceListItem = import("./models").EvidenceRecord & { isDraft: boolean };
 
@@ -92,6 +93,120 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [selectedAuditId, setSelectedAuditId] = useState<string | null>(null);
   const [eventsRevision, setEventsRevision] = useState(0);
   const { events, loading: eventsLoading, error: eventsError } = useInvestigationActivity(caseId, eventsRevision);
+  const [processingProfile, setProcessingProfile] = useState<"identify" | "indicators" | "full">("full");
+  const [processingEvidenceId, setProcessingEvidenceId] = useState("");
+  const [processingRuns, setProcessingRuns] = useState<ApiProcessingRunDto[]>([]);
+  const [selectedProcessingRunId, setSelectedProcessingRunId] = useState("");
+  const [processingArtifacts, setProcessingArtifacts] = useState<ApiArtifactDto[]>([]);
+  const [processingLoading, setProcessingLoading] = useState(false);
+  const [artifactsLoading, setArtifactsLoading] = useState(false);
+  const [processingBusy, setProcessingBusy] = useState(false);
+  const [processingError, setProcessingError] = useState("");
+  const [processingNotice, setProcessingNotice] = useState("");
+  const apiEvidenceRecords = useMemo(
+    () => evidenceRecords.filter((record) => record.origin === "api"),
+    [evidenceRecords],
+  );
+  const apiEvidenceKey = apiEvidenceRecords.map((record) => record.id).join("|");
+  const selectedProcessingRun = processingRuns.find((run) => run.run_id === selectedProcessingRunId) ?? null;
+
+  useEffect(() => {
+    if (section !== "analysis" || session?.mode !== "api" || !session.api) return;
+    const evidenceIds = apiEvidenceKey ? apiEvidenceKey.split("|") : [];
+    let active = true;
+    setProcessingError("");
+    setProcessingNotice("");
+    setSelectedProcessingRunId("");
+    setProcessingArtifacts([]);
+    if (!evidenceIds.length) {
+      setProcessingRuns([]);
+      setProcessingEvidenceId("");
+      setProcessingLoading(false);
+      return;
+    }
+    setProcessingEvidenceId((current) => evidenceIds.includes(current) ? current : evidenceIds[0]);
+    setProcessingLoading(true);
+    Promise.all(evidenceIds.map((id) => session.api!.listProcessingRuns(id)))
+      .then((groups) => {
+        if (!active) return;
+        const runs = groups.flat().sort((left, right) =>
+          Date.parse(right.started_at) - Date.parse(left.started_at),
+        );
+        setProcessingRuns(runs);
+        setSelectedProcessingRunId(runs[0]?.run_id ?? "");
+      })
+      .catch((cause: unknown) => {
+        if (!active) return;
+        setProcessingRuns([]);
+        setProcessingError(cause instanceof Error ? cause.message : "Could not load processing history.");
+      })
+      .finally(() => {
+        if (active) setProcessingLoading(false);
+      });
+    return () => { active = false; };
+  }, [caseId, section, session?.mode, session?.api, apiEvidenceKey]);
+
+  useEffect(() => {
+    if (section !== "analysis" || session?.mode !== "api" || !session.api || !selectedProcessingRunId) {
+      setProcessingArtifacts([]);
+      setArtifactsLoading(false);
+      return;
+    }
+    let active = true;
+    setArtifactsLoading(true);
+    setProcessingError("");
+    session.api.listArtifacts(selectedProcessingRunId)
+      .then((artifacts) => {
+        if (active) setProcessingArtifacts(artifacts);
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setProcessingArtifacts([]);
+          setProcessingError(cause instanceof Error ? cause.message : "Could not load artifacts for this run.");
+        }
+      })
+      .finally(() => {
+        if (active) setArtifactsLoading(false);
+      });
+    return () => { active = false; };
+  }, [section, session?.mode, session?.api, selectedProcessingRunId]);
+
+  const executeProcessing = async () => {
+    if (session?.mode !== "api" || !session.api || !apiEvidenceRecords.some((record) => record.id === processingEvidenceId)) {
+      setProcessingError("Select evidence acquired by the connected Flask API.");
+      return;
+    }
+    setProcessingBusy(true);
+    setProcessingError("");
+    setProcessingNotice("");
+    try {
+      const run = await session.api.runProcessing(processingEvidenceId, processingProfile);
+      setProcessingRuns((current) => [run, ...current.filter((item) => item.run_id !== run.run_id)]
+        .sort((left, right) => Date.parse(right.started_at) - Date.parse(left.started_at)));
+      setSelectedProcessingRunId(run.run_id);
+      setProcessingNotice(
+        run.status === "completed"
+          ? "Processing completed. Review every extracted artifact against its source before using it in a finding."
+          : run.status === "unsupported_content"
+            ? "The file was identified but its content was not supported by the configured parser. No forensic interpretation was produced."
+            : "Processing returned status: " + run.status + ". Inspect the run and limitations below.",
+      );
+      setEventsRevision((value) => value + 1);
+    } catch (cause) {
+      setProcessingError(cause instanceof Error ? cause.message : "The processing request failed.");
+      try {
+        const latestRuns = await session.api.listProcessingRuns(processingEvidenceId);
+        setProcessingRuns((current) => [
+          ...latestRuns,
+          ...current.filter((item) => !latestRuns.some((latest) => latest.run_id === item.run_id)),
+        ].sort((left, right) => Date.parse(right.started_at) - Date.parse(left.started_at)));
+      } catch {
+        // Preserve the original processing error; history can be refreshed when the panel is reopened.
+      }
+    } finally {
+      setProcessingBusy(false);
+    }
+  };
   const visibleTimelineEvents = events.filter((event) =>
     (timelineFilter === "All" || event.kind === timelineFilter) &&
     (event.id + " " + event.title + " " + event.source + " " + event.date).toLowerCase().includes(timelineQuery.trim().toLowerCase()),
@@ -258,7 +373,81 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
           </article>)}</div> : <EmptyCaseState title="No evidence registered in this case" detail="Use the evidence intake form to upload to the connected Flask API or prepare a metadata-only demo draft."/>}
           <div className="module-callout"><ShieldCheck size={16}/><div><strong>{session?.mode==="api"?"Server-side integrity verification":"Demo evidence is not integrity verified"}</strong><span>{session?.mode==="api"?"SHA-256 is calculated by the backend at acquisition and rechecked against the stored original. A mismatch, missing original or failed request must be investigated.":"No file is uploaded, hashed or stored by this demo preview. Never enter real evidence in demo mode."}</span></div></div>
         </section>}
-{section === "analysis" && <section className="panel case-module-panel"><div className="panel-header"><div><div className="panel-kicker">FORENSIC PROCESSING <span>03.01</span></div><h2>Artifact examination</h2></div><TagLabel>PROCESSING SERVICE PENDING</TagLabel></div><div className="case-pipeline">{[["01","Acquire","Register source material"],["02","Preserve","Record hash and custody"],["03","Extract","Parse supported artifacts"],["04","Normalise","Create structured records"],["05","Review","Investigator validates output"]].map(([n,title,desc],index)=><div className={"case-pipeline-step " + (index===0 && evidenceRecords.length ? "step-ready" : "")} key={n}><span>{n}</span><strong>{title}</strong><small>{desc}</small></div>)}</div><EmptyCaseState title="No processing jobs" detail="A real processing job will be created by the backend after evidence registration. This is a workflow blueprint, not an execution result." /></section>}
+{section === "analysis" && <section className="panel case-module-panel">
+          <div className="panel-header">
+            <div><div className="panel-kicker">FORENSIC PROCESSING <span>03.01</span></div><h2>Artifact examination</h2></div>
+            <span className="module-tag">{session?.mode === "api" ? "FLASK PROCESSOR" : "PREVIEW ONLY"}</span>
+          </div>
+          <div className="case-pipeline">
+            {[
+              ["01", "Acquire", "Register source material"],
+              ["02", "Preserve", "Verify the acquisition digest"],
+              ["03", "Extract", "Run a supported deterministic profile"],
+              ["04", "Normalise", "Store source-linked artifacts"],
+              ["05", "Review", "Investigator validates output"],
+            ].map(([number, title, description], index) => (
+              <div className={"case-pipeline-step " + (index < 2 && evidenceRecords.length ? "step-ready" : "")} key={number}>
+                <span>{number}</span><strong>{title}</strong><small>{description}</small>
+              </div>
+            ))}
+          </div>
+          {session?.mode === "api" && session.api ? <>
+            <div className="processing-controls">
+              <label>
+                **Evidence item**
+                <select aria-label="Evidence to process" value={processingEvidenceId} onChange={(event) => setProcessingEvidenceId(event.target.value)} disabled={!apiEvidenceRecords.length || processingBusy}>
+                  {apiEvidenceRecords.map((record) => <option key={record.id} value={record.id}>{record.id} · {record.name}</option>)}
+                </select>
+              </label>
+              <label>
+                **Processing profile**
+                <select aria-label="Processing profile" value={processingProfile} onChange={(event) => setProcessingProfile(event.target.value as "identify" | "indicators" | "full")} disabled={processingBusy}>
+                  <option value="identify">Identify file</option>
+                  <option value="indicators">Extract indicators</option>
+                  <option value="full">Full supported profile</option>
+                </select>
+              </label>
+              <button type="button" className="button-primary" onClick={() => void executeProcessing()} disabled={!apiEvidenceRecords.length || !processingEvidenceId || processingBusy}>
+                {processingBusy ? "Processing…" : "Run forensic processing"}
+              </button>
+            </div>
+            {processingLoading && <div className="module-empty">Loading saved processing runs…</div>}
+            {!processingLoading && !apiEvidenceRecords.length && <EmptyCaseState title="No server-acquired evidence" detail="Upload synthetic training evidence through the Evidence tab before starting a processing run." />}
+            {processingError && <p className="login-error" role="alert">{processingError}</p>}
+            {processingNotice && <div className="module-callout" role="status"><ShieldCheck size={16}/><div><strong>Processing service response</strong><span>{processingNotice}</span></div></div>}
+            <div className="processing-history">
+              <div className="panel-header"><div><div className="panel-kicker">PERSISTED RUN HISTORY</div><h3>Processing runs</h3></div><span className="module-record-count">{processingRuns.length} RUNS</span></div>
+              {processingRuns.length ? <div className="processing-run-list">
+                {processingRuns.map((run) => <button type="button" key={run.run_id} className={"processing-run-row " + (selectedProcessingRunId === run.run_id ? "processing-run-selected" : "")} aria-pressed={selectedProcessingRunId === run.run_id} onClick={() => setSelectedProcessingRunId(run.run_id)}>
+                  <span><strong>{run.run_id}</strong><small>{run.evidence_id} · {run.profile} · {run.started_at ? new Date(run.started_at).toLocaleString() : "Time unavailable"}</small></span>
+                  <span className="module-tag">{run.status.replace(/_/g, " ")}</span>
+                  <span className="module-record-count">{run.artifact_count ?? "—"} ARTIFACTS</span>
+                </button>)}
+              </div> : !processingLoading && <div className="module-empty">No processing runs have been recorded for this case.</div>}
+            </div>
+            {selectedProcessingRun && <div className="processing-results">
+              <div className="panel-header"><div><div className="panel-kicker">RUN DETAIL / {selectedProcessingRun.run_id}</div><h3>Extracted artifacts</h3></div><span className="module-tag">{selectedProcessingRun.status.replace(/_/g, " ")}</span></div>
+              <dl className="detail-grid-list">
+                <div><dt>Evidence</dt><dd>{selectedProcessingRun.evidence_id}</dd></div>
+                <div><dt>Profile</dt><dd>{selectedProcessingRun.profile}</dd></div>
+                <div><dt>Processor version</dt><dd>{selectedProcessingRun.tool_version}</dd></div>
+                <div><dt>Started by</dt><dd>{selectedProcessingRun.started_by}</dd></div>
+                <div><dt>Started</dt><dd>{selectedProcessingRun.started_at ? new Date(selectedProcessingRun.started_at).toLocaleString() : "—"}</dd></div>
+                <div><dt>Finished</dt><dd>{selectedProcessingRun.finished_at ? new Date(selectedProcessingRun.finished_at).toLocaleString() : "—"}</dd></div>
+              </dl>
+              {artifactsLoading ? <div className="module-empty">Loading source-linked artifacts…</div> : processingArtifacts.length ? <div className="processing-artifact-list">
+                {processingArtifacts.map((artifact) => <article className="processing-artifact-row" key={artifact.id}>
+                  <div><span className="module-tag">{artifact.type.replace(/_/g, " ")}</span><strong>{artifact.value}</strong><small>{artifact.evidence_id} · {artifact.ts || "No parsed timestamp"}{artifact.line_no !== null ? " · line " + artifact.line_no : ""}</small></div>
+                  <details><summary>Artifact data</summary><pre>{JSON.stringify(artifact.data, null, 2)}</pre></details>
+                </article>)}
+              </div> : !artifactsLoading && <div className="module-empty">This run returned no artifacts.</div>}
+              {selectedProcessingRun.limitations.length > 0 && <div className="module-callout"><AlertTriangle size={16}/><div><strong>Parser limitations</strong><span>{selectedProcessingRun.limitations.join(" ")}</span></div></div>}
+            </div>}
+          </> : <>
+            <EmptyCaseState title="Processing is available in connected API mode" detail="Demo records cannot be submitted to the forensic processor. Connect to a local Flask API and use synthetic training evidence to exercise this workflow." />
+          </>}
+          <div className="module-callout"><ShieldCheck size={16}/><div><strong>Investigative aid — not an automated conclusion.</strong><span>The current backend performs deterministic identification and limited text extraction. File identification is not proof that a format is parsed. Unsupported binary formats remain unsupported; review every output and its source reference. No AI agent runs from this panel.</span></div></div>
+        </section>}
         {section === "graph" && <section className="panel case-module-panel"><div className="panel-header"><div><div className="panel-kicker">RELATIONSHIP INTELLIGENCE <span>04.01</span></div><h2>Case relationship map</h2></div><span className="module-record-count">{graphActive ? visibleGraphNodes.length + " / 6 SYNTHETIC NODES" : "NO CASE GRAPH"}</span></div>{graphActive ? <><div className="case-graph-toolbar"><label className="module-search"><Search size={14}/><input aria-label="Search graph nodes" placeholder="Find a node or entity" value={graphQuery} onChange={(event)=>setGraphQuery(event.target.value)}/></label><label className="module-select"><span className="module-kicker">TYPE</span><select aria-label="Filter graph node type" value={graphFilter} onChange={(event)=>setGraphFilter(event.target.value)}><option>All</option><option value="core">Case</option><option value="entity">Entity</option><option value="evidence">Evidence</option><option value="event">Event</option><option value="verified">Integrity</option></select></label><div className="case-graph-controls"><button className="icon-button" aria-label="Zoom out" onClick={()=>setGraphZoom((value)=>Math.max(.65,Number((value-.15).toFixed(2))))} disabled={graphZoom<=.65}><Minus size={15}/></button><span>{Math.round(graphZoom*100)}%</span><button className="icon-button" aria-label="Zoom in" onClick={()=>setGraphZoom((value)=>Math.min(1.6,Number((value+.15).toFixed(2))))} disabled={graphZoom>=1.6}><Plus size={15}/></button><button className="icon-button" aria-label="Reset zoom" onClick={()=>setGraphZoom(1)}><RotateCcw size={14}/></button></div></div><div className="case-graph-explorer"><div className="case-graph-stage"><div className="network-grid"/><div className="case-graph-viewport" style={{transform:"scale("+graphZoom+")"}}><svg viewBox="0 0 100 100" preserveAspectRatio="none">{graphEdges.filter(([from,to])=>visibleNodeIds.has(from)&&visibleNodeIds.has(to)).map(([from,to])=>{const a=graphNodes.find((node)=>node.id===from);const b=graphNodes.find((node)=>node.id===to);return a&&b?<line key={from+"-"+to} x1={a.x} y1={a.y} x2={b.x} y2={b.y}/>:null;})}</svg>{visibleGraphNodes.map((node,index)=><motion.button type="button" key={node.id} className={"case-graph-node graph-node-"+node.kind+(selectedNodeId===node.id?" graph-node-selected":"")} style={{left:node.x+"%",top:node.y+"%"}} onClick={()=>setSelectedNodeId(node.id)} initial={reducedMotion?false:{opacity:0,scale:.4}} animate={{opacity:1,scale:1}} transition={{delay:reducedMotion?0:index*.06,type:"spring",stiffness:150}} aria-pressed={selectedNodeId===node.id}><i/><span>{node.label}</span></motion.button>)}</div>{visibleGraphNodes.length===0&&<div className="case-graph-empty">No nodes match this filter.</div>}<span className="graph-canvas-caption">SAMPLE CASE GRAPH · SELECT A NODE</span></div><aside className="case-graph-inspector"><span className="module-kicker">NODE INSPECTOR</span><div className={"case-graph-inspector-icon graph-node-"+selectedGraphNode.kind}><Network size={18}/></div><strong>{selectedGraphNode.label}</strong><small>NODE / {selectedGraphNode.id.toUpperCase()}</small><dl className="detail-grid-list"><div><dt>Type</dt><dd>{selectedGraphNode.kind}</dd></div><div><dt>Position</dt><dd>{selectedGraphNode.x}, {selectedGraphNode.y}</dd></div><div><dt>Source reference</dt><dd>Not available in this fixture</dd></div><div><dt>Provenance</dt><dd>Synthetic relationship fixture</dd></div></dl><p>Sample relationship data only. A production node must link to the source evidence/artifact and the processing operation that created it.</p></aside></div></> : <EmptyCaseState title="No relationship graph for this case" detail="Graph nodes will be created from normalised artifacts and must retain source provenance."/>}<div className="module-callout"><Network size={16}/><div><strong>Graph is a visual fixture.</strong><span>It is not generated from evidence and does not establish a real relationship.</span></div></div></section>}
         {section === "timeline" && <section className="panel case-module-panel">
           <div className="panel-header"><div><div className="panel-kicker">CHRONOLOGY <span>05.01</span></div><h2>Case event timeline</h2></div><span className="module-record-count">{visibleTimelineEvents.length} / {events.length} {session?.mode === "api" ? "EVENTS" : "SAMPLE EVENTS"}</span></div>
