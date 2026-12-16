@@ -318,7 +318,7 @@ def test_binary_capture_is_identified_but_not_parsed(client, admin_token):
     assert run.status_code == 201
     result = run.get_json()
     assert result["status"] == "unsupported_content"
-    assert any("truncated" in limitation.lower() for limitation in result["limitations"])
+    assert any("version" in limitation.lower() for limitation in result["limitations"])
 
 
 
