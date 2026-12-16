@@ -46,8 +46,7 @@ export function signInDemo(profileId: string): InvestigatorSession {
 
 export async function signInWithApi(
   api: TraceDfApi,
-  displayName: string,
-  roleLabel = "Authenticated investigator",
+
 ): Promise<InvestigatorSession> {
   // The API identity endpoint is authoritative; user-entered display names never confer roles.
   const [identity, cases, evidence] = await Promise.all([api.currentIdentity(), api.listCases(), api.listEvidence()]);
