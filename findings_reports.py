@@ -99,6 +99,76 @@ def create_finding(case_id):
     return jsonify(_finding(db.execute("SELECT * FROM findings WHERE finding_id=?", (finding_id,)).fetchone(), db)), 201
 
 
+@bp.patch("/findings/<finding_id>")
+@require_role(*WRITE)
+def revise_finding(finding_id):
+    db = get_db()
+    row = db.execute("SELECT * FROM findings WHERE finding_id=?", (finding_id,)).fetchone()
+    if not row:
+        return err("finding not found", 404)
+    if row["status"] != "needs_revision":
+        return err("only findings marked needs_revision can be revised", 409)
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return err("JSON request body is required")
+    allowed = {"title", "statement", "confidence", "limitations", "sources"}
+    if set(body) - allowed:
+        return err("unsupported finding fields", 400, fields=sorted(set(body) - allowed))
+    title = body.get("title", row["title"])
+    statement = body.get("statement", row["statement"])
+    confidence = body.get("confidence", row["confidence"])
+    limitations = body.get("limitations", json.loads(row["limitations_json"]))
+    sources = body.get("sources")
+    if not isinstance(title, str) or not title.strip() or len(title) > 200:
+        return err("title is required (max 200 characters)")
+    if not isinstance(statement, str) or not statement.strip() or len(statement) > 10000:
+        return err("statement is required (max 10000 characters)")
+    if confidence not in ("low", "moderate", "high", "undetermined"):
+        return err("invalid confidence value")
+    if not isinstance(limitations, list) or any(not isinstance(value, str) or len(value) > 1000 for value in limitations):
+        return err("limitations must be a list of strings up to 1000 characters each")
+    if sources is None:
+        sources = [dict(item) for item in db.execute(
+            "SELECT evidence_id, artifact_id, rationale FROM finding_sources WHERE finding_id=? ORDER BY id",
+            (finding_id,))]
+    if not isinstance(sources, list) or not sources:
+        return err("at least one evidence source reference is required")
+    for source in sources:
+        if not isinstance(source, dict) or not isinstance(source.get("evidence_id"), str):
+            return err("each source requires an evidence_id")
+        if not db.execute(
+            "SELECT 1 FROM evidence WHERE evidence_id=? AND case_id=?",
+            (source["evidence_id"], row["case_id"]),
+        ).fetchone():
+            return err("source evidence must belong to this case", 400)
+        artifact_id = source.get("artifact_id")
+        if artifact_id is not None and not db.execute(
+            """SELECT 1 FROM artifacts a JOIN evidence e ON e.evidence_id=a.evidence_id
+               WHERE a.id=? AND a.evidence_id=? AND e.case_id=?""",
+            (artifact_id, source["evidence_id"], row["case_id"]),
+        ).fetchone():
+            return err("artifact must belong to the referenced evidence and case")
+        if not isinstance(source.get("rationale"), str) or not source["rationale"].strip() or len(source["rationale"]) > 2000:
+            return err("each source requires a rationale up to 2000 characters")
+    now = now_iso()
+    db.execute(
+        """UPDATE findings SET title=?, statement=?, confidence=?, limitations_json=?,
+           status='draft', updated_at=? WHERE finding_id=?""",
+        (title.strip(), statement.strip(), confidence, json.dumps(limitations), now, finding_id),
+    )
+    db.execute("DELETE FROM finding_sources WHERE finding_id=?", (finding_id,))
+    for source in sources:
+        db.execute(
+            "INSERT INTO finding_sources(finding_id,evidence_id,artifact_id,rationale) VALUES(?,?,?,?)",
+            (finding_id, source["evidence_id"], source.get("artifact_id"), source["rationale"].strip()),
+        )
+    record(db, row["case_id"], None, "finding_revised", g.user, {
+        "finding_id": finding_id, "previous_status": "needs_revision", "source_count": len(sources)
+    })
+    db.commit()
+    return jsonify(_finding(db.execute("SELECT * FROM findings WHERE finding_id=?", (finding_id,)).fetchone(), db))
+
+
 @bp.post("/findings/<finding_id>/submit")
 @require_role(*WRITE)
 def submit_finding(finding_id):
