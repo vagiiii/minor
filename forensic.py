@@ -31,8 +31,11 @@ ADAPTER_REQUIRED = {"application/x-ewf", "application/vnd.tcpdump.pcap", "applic
 
 INDICATOR_PATTERNS = {
     "ipv4": re.compile(r"\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b"),
+    "ipv6_candidate": re.compile(r"(?<![A-Fa-f0-9:])(?:[A-Fa-f0-9]{0,4}:){2,7}[A-Fa-f0-9]{0,4}(?![A-Fa-f0-9:])"),
     "url": re.compile(r"https?://[^\s\"'<>]+"),
     "email": re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"),
+    "md5": re.compile(r"\b[a-fA-F0-9]{32}\b"),
+    "sha1": re.compile(r"\b[a-fA-F0-9]{40}\b"),
     "sha256": re.compile(r"\b[a-fA-F0-9]{64}\b"),
 }
 
@@ -321,7 +324,13 @@ def process_file(path, ident, modules, tz, year, max_bytes):
                     for kind, rx in INDICATOR_PATTERNS.items():
                         for hit in rx.findall(line):
                             val = hit.rstrip(".,;)") if kind == "url" else hit
-                            if kind in ("email", "sha256"):
+                            if kind == "ipv6_candidate":
+                                try:
+                                    val = str(ipaddress.IPv6Address(val))
+                                except ValueError:
+                                    continue
+                                kind = "ipv6"
+                            if kind in ("email", "md5", "sha1", "sha256"):
                                 val = val.lower()
                             rec = found.setdefault((kind, val), [0, line_no])
                             rec[0] += 1
