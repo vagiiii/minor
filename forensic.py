@@ -567,8 +567,13 @@ def parse_disk_partition_metadata(path, max_bytes=4 * 1024 * 1024, max_entries=4
                         raise ValueError("GPT partition entry table is outside image bounds")
                     image.seek(entries_lba * 512)
                     table = image.read(table_bytes)
-                    if len(table) != table_bytes or (zlib.crc32(table) & 0xFFFFFFFF) != entries_crc:
-                        limitations.append("GPT partition entry table CRC verification failed; entries were not trusted.")
+                    actual_entries_crc = zlib.crc32(table) & 0xFFFFFFFF
+                    if len(table) != table_bytes or actual_entries_crc != entries_crc:
+                        limitations.append(
+                            "GPT partition entry table CRC verification failed; entries were not trusted "
+                            f"(expected {entries_crc:08x}, observed {actual_entries_crc:08x}, "
+                            f"bytes read {len(table)} of {table_bytes})."
+                        )
                         return {"artifacts": [], "limitations": limitations, "supported": False}
                     artifacts.append(("disk_summary", "GUID Partition Table", None, None,
                                       {"disk_guid": disk_guid, "revision": revision, "header_crc_valid": True,
