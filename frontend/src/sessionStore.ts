@@ -52,13 +52,18 @@ export async function signInWithApi(
   const [identity, cases, evidence] = await Promise.all([api.currentIdentity(), api.listCases(), api.listEvidence()]);
   const cleanName = identity.username;
   const initials = cleanName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("") || "IN";
+  const roleLabels: Record<typeof identity.role, string> = {
+    admin: "Administrator",
+    investigator: "Investigator",
+    reviewer: "Reviewer",
+  };
   const profile: InvestigatorProfile = {
     id: "api-investigator",
     displayName: cleanName,
     initials,
     department: "TRACE-DF · Connected workspace",
-    roleLabel,
-    description: "Display name supplied at sign-in; the current API does not expose an identity profile.",
+    roleLabel: roleLabels[identity.role],
+    description: "Identity and role verified by the connected TRACE-DF API.",
   };
   const evidenceCounts = new Map<string, number>();
   evidence.forEach((record) => evidenceCounts.set(record.caseId, (evidenceCounts.get(record.caseId) ?? 0) + 1));
