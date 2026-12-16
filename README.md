@@ -27,7 +27,7 @@ TRACE-DF is intended to support this workflow:
 7. Record investigator decisions and findings.
 8. Prepare structured reports and maintain case history.
 
-The connected development branch implements the core case/evidence/processing/review workflow. Specialist forensic adapters, agent orchestration, production deployment and independently verified historical-source ingestion remain bounded future work.
+The connected development branch implements the core case/evidence/processing/review workflow, curated historical-reference records with lexical candidate retrieval, and deterministic read-only analyst-assist tasks. Specialist forensic adapters, LLM orchestration, verified historical-source ingestion and production deployment remain bounded future work.
 
 ## 2. Current repository state
 
@@ -46,8 +46,8 @@ The current `main` branch contains an initial Flask backend at the repository ro
 | Timeline | Events derived from supported completed processing artifacts | Limited to what the current parser extracts |
 | Correlation | Exact indicator type/value matches across evidence items | A match is a lead for review, not proof of a relationship |
 | Graph | Evidence and shared-indicator nodes/edges | No graph database or semantic entity-resolution engine |
-| AI agents | Not implemented | No agent orchestration or model execution |
-| Findings and reports | Source-linked finding drafts, submit/review decisions, reviewer attribution and persisted report drafts | No signed expert report, PDF/DOCX export or external digital signature |
+| Analyst-assist workflows | Five persisted, audited, deterministic read-only workflows (inventory, artifact, timeline, correlation, historical review) | Not LLM-driven; cannot approve findings or modify evidence |
+| Findings and reports | Source-linked finding drafts, submit/review decisions, reviewer attribution, persisted report snapshots and Markdown export | Unsigned draft only; no PDF/DOCX export or external digital signature |
 | Frontend | React/TypeScript connected workspace with password sign-in, cases, evidence upload/verification, processing, timeline, graph, findings and report workflows | Demo mode remains explicitly separate; not yet merged into `main` |
 
 ## 3. Technology stack
@@ -91,7 +91,7 @@ The Flask application factory is `create_app` in the repository-root Python pack
 | GET | `/api/timeline?case_id=...` | Build a timeline from extracted events |
 | GET | `/api/correlation?case_id=...` | Return exact cross-evidence indicator matches |
 | GET | `/api/graph?case_id=...` | Return evidence/indicator nodes and edges |
-| GET | `/api/custody/verify` | Verify the hash-linked custody sequence |
+| GET | `/api/custody/verify` | Verify the hash-linked custody sequence |\n| GET | `/api/agents/catalogue` | List deterministic read-only analyst-assist workflows |\n| POST | `/api/agents/run` | Execute and persist a case-scoped analyst-assist task |\n| GET | `/api/agents/tasks?case_id=...` | List case-scoped analyst-assist task history |\n| GET | `/api/cases/{case_id}/historical-candidates` | Rank curated historical references using lexical overlap |\n| GET | `/api/cases/{case_id}/historical-graph` | Project investigator-linked historical context separately from active evidence |\n| GET | `/api/cases/{case_id}/reports` | List persisted case report snapshots |\n| GET | `/api/reports/{report_id}/export.md` | Export a persisted report snapshot as Markdown |
 
 All routes except `GET /api/health` and `POST /api/auth/login` require a bearer token. User roles are `admin`, `investigator` and `reviewer`. Password login issues an expiring bearer token; `/api/me` returns the server-verified identity and role. Admins can provision users through the Flask CLI, set passwords and revoke tokens. Tokens are held in frontend memory and are cleared on sign-out/reload.
 
