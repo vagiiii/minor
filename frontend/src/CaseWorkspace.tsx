@@ -89,6 +89,11 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [reportSections, setReportSections] = useState<string[]>(["Case scope", "Evidence register", "Analysis and timeline", "Investigator-reviewed findings"]);
   const [reportNote, setReportNote] = useState("");
   const [reportPreviewReady, setReportPreviewReady] = useState(false);
+  const [serverReports, setServerReports] = useState<Array<{report_id:string;title:string;version:number;created_at:string}>>([]);
+  const [reportTitle, setReportTitle] = useState(item?.name ? item.name + " — investigation report" : "Investigation report");
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportError, setReportError] = useState("");
+  const [reportNotice, setReportNotice] = useState("");
   const [auditQuery, setAuditQuery] = useState("");
   const [selectedAuditId, setSelectedAuditId] = useState<string | null>(null);
   const [eventsRevision, setEventsRevision] = useState(0);
@@ -170,6 +175,42 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
       });
     return () => { active = false; };
   }, [section, session?.mode, session?.api, selectedProcessingRunId]);
+
+  useEffect(() => {
+    if (section !== "reports" || session?.mode !== "api" || !session.api) return;
+    let active = true;
+    setReportError("");
+    session.api.listReports(caseId)
+      .then((payload) => { if (active) setServerReports(payload.items as typeof serverReports); })
+      .catch((cause: unknown) => { if (active) setReportError(cause instanceof Error ? cause.message : "Could not load reports."); });
+    return () => { active = false; };
+  }, [caseId, section, session?.mode, session?.api]);
+
+  const generateServerReport = async () => {
+    if (!session?.api || session.mode !== "api" || !reportTitle.trim() || reportBusy) return;
+    setReportBusy(true); setReportError(""); setReportNotice("");
+    try {
+      const created = await session.api.createReport(caseId, reportTitle.trim()) as {report_id:string;title:string;version:number;created_at:string};
+      setServerReports((current) => [created, ...current.filter((report) => report.report_id !== created.report_id)]);
+      setReportNotice("Report snapshot generated from persisted case, evidence and accepted findings. It is unsigned and must be reviewed.");
+    } catch (cause) { setReportError(cause instanceof Error ? cause.message : "Could not generate the report."); }
+    finally { setReportBusy(false); }
+  };
+
+  const downloadServerReport = async (reportId: string, format: "md" | "json" | "pdf" | "docx") => {
+    if (!session?.api || reportBusy) return;
+    setReportBusy(true); setReportError(""); setReportNotice("");
+    try {
+      const blob = await session.api.exportReport(reportId, format);
+      const url = window.URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url; anchor.download = reportId + "." + format;
+      document.body.appendChild(anchor); anchor.click(); anchor.remove();
+      window.URL.revokeObjectURL(url);
+      setReportNotice(format.toUpperCase() + " export downloaded.");
+    } catch (cause) { setReportError(cause instanceof Error ? cause.message : "Could not export report."); }
+    finally { setReportBusy(false); }
+  };
 
   const executeProcessing = async () => {
     if (session?.mode !== "api" || !session.api || !apiEvidenceRecords.some((record) => record.id === processingEvidenceId)) {
@@ -494,22 +535,29 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
           <div className="module-callout"><LockKeyhole size={16}/><div><strong>Formal review controls are unavailable.</strong><span>Approval, rejection, reviewer identity and immutable review history must come from the authenticated backend.</span></div></div>
         </section>}
 {section === "reports" && <section className="panel case-module-panel">
-          <div className="panel-header"><div><div className="panel-kicker">CASE DOCUMENTS <span>08.01</span></div><h2>Investigation reports</h2></div><span className="module-record-count">EXPORT PENDING</span></div>
-          {caseId==="TRC-2026-001" ? <>
-            <article className="case-record-placeholder"><span className="module-kicker">RPT-004 · DRAFT OUTLINE</span><strong>Northstar — preliminary review</strong><p>Sample report outline only. No official report has been generated, signed or exported.</p></article>
+          <div className="panel-header"><div><div className="panel-kicker">CASE DOCUMENTS <span>08.01</span></div><h2>Investigation reports</h2></div><span className="module-record-count">{session?.mode === "api" ? "SERVER REPORTS" : "DEMO OUTLINE"}</span></div>
+          {session?.mode === "api" && session.api ? <>
+            <p className="case-module-intro">Generate an immutable report snapshot from persisted case metadata, the evidence register and reviewer-accepted findings. Drafts are unsigned and do not certify forensic conclusions.</p>
+            <label className="report-preparation-note">Report title<input value={reportTitle} maxLength={200} onChange={(event)=>setReportTitle(event.target.value)} /></label>
+            <div className="module-modal-actions"><button type="button" className="button-primary" disabled={reportBusy || !reportTitle.trim()} onClick={()=>void generateServerReport()}>{reportBusy?"Working…":"Generate server report snapshot"}</button><span className="module-record-count">{serverReports.length} SAVED REPORTS</span></div>
+            {reportError&&<p className="login-error" role="alert">{reportError}</p>}
+            {reportNotice&&<p className="report-preview-status" role="status">{reportNotice}</p>}
+            {serverReports.length ? <div className="module-record-list">{serverReports.map((report)=><article className="case-record-placeholder" key={report.report_id}><span className="module-kicker">{report.report_id} · VERSION {report.version}</span><strong>{report.title}</strong><p>Generated {report.created_at} · Unsigned snapshot</p><div className="module-modal-actions">{(["pdf","docx","md","json"] as const).map((format)=><button type="button" className="secondary-button" key={format} disabled={reportBusy} onClick={()=>void downloadServerReport(report.report_id,format)}>Export {format.toUpperCase()}</button>)}</div></article>)}</div> : <EmptyCaseState title="No server reports yet" detail="Generate a snapshot after reviewing the evidence register and accepted findings."/>}
+          </> : <>
+            <article className="case-record-placeholder"><span className="module-kicker">LOCAL DEMO · DRAFT OUTLINE</span><strong>Sample report outline</strong><p>No official report has been generated, signed or exported from demo data.</p></article>
             <div className="case-report-builder">
               <span className="module-kicker">REPORT OUTLINE CONTENTS</span>
               <div className="report-section-checks">{["Case scope","Evidence register","Analysis and timeline","Investigator-reviewed findings","Methodology and limitations","Source reference appendix"].map((label)=><label key={label}><input type="checkbox" checked={reportSections.includes(label)} onChange={(event)=>{setReportSections((current)=>event.target.checked?[...current,label]:current.filter((value)=>value!==label));setReportPreviewReady(false);}}/><span>{label}</span></label>)}</div>
               <label className="report-preparation-note">Preparation note<textarea rows={3} maxLength={500} value={reportNote} onChange={(event)=>{setReportNote(event.target.value);setReportPreviewReady(false);}} placeholder="Add a note for the eventual report author."/></label>
               <div className="module-modal-actions"><button type="button" className="button-primary" disabled={!reportSections.length} onClick={()=>setReportPreviewReady(true)}>Build local draft preview</button><button type="button" className="secondary-button" disabled={!reportPreviewReady} onClick={()=>{
-                const preview=["TRACE-DF · DRAFT REPORT PREVIEW","Report: Northstar — preliminary review","Case: "+item.id,"","INCLUDED SECTIONS",...reportSections.map((value,index)=>String(index+1).padStart(2,"0")+" / "+value),"","PREPARATION NOTE",reportNote.trim()||"None supplied.","","DRAFT ONLY — NOT GENERATED FROM CASE EVIDENCE OR AN OFFICIAL FORENSIC REPORT."].join("\n");
+                const preview=["TRACE-DF · DRAFT REPORT PREVIEW","Case: "+item.id,"","INCLUDED SECTIONS",...reportSections.map((value,index)=>String(index+1).padStart(2,"0")+" / "+value),"","PREPARATION NOTE",reportNote.trim()||"None supplied.","","DRAFT ONLY — NOT GENERATED FROM CASE EVIDENCE OR AN OFFICIAL FORENSIC REPORT."].join("\\n");
                 const blob=new Blob([preview],{type:"text/plain;charset=utf-8"});
                 const url=window.URL.createObjectURL(blob);
                 const anchor=document.createElement("a");anchor.href=url;anchor.download=item.id.toLowerCase()+"-trace-df-draft-preview.txt";document.body.appendChild(anchor);anchor.click();anchor.remove();window.URL.revokeObjectURL(url);
-              }}><FileText size={14}/> Export text preview</button></div>
-              {reportPreviewReady&&<p className="report-preview-status" role="status">A sample outline has been assembled locally. It contains no verified evidence or findings.</p>}
+              }}>Export text preview</button></div>
+              {reportPreviewReady&&<p className="report-preview-status" role="status">Local sample outline only. It contains no verified evidence or findings.</p>}
             </div>
-          </> : <EmptyCaseState title="No reports created for this case" detail="Reports will be composed from approved findings, evidence references and case metadata."/>}
+          </>}
         </section>}
 {section === "custody" && <section className="panel case-module-panel"><div className="panel-header"><div><div className="panel-kicker">EVIDENCE PROVENANCE <span>09.01</span></div><h2>Chain of custody</h2></div><ShieldCheck size={18}/></div><EmptyCaseState title="No authoritative custody events" detail="Custody records must be appended by the backend with actor, timestamp, action and evidence reference. No such service exists yet." /></section>}
         {section === "audit" && <section className="panel case-module-panel">
