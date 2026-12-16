@@ -113,7 +113,7 @@ GitHub Actions runs the backend tests, frontend type-check/build, Playwright bro
 
 ## Current development boundary
 
-This branch is a working academic development build, not a production forensic deployment. Specialist disk/memory/network parser integrations, fully orchestrated AI agents, large-scale verified historical-source ingestion, production security controls and specialist forensic adapters still require implementation and validation. Do not use live sensitive evidence or deploy this build before the project security review.
+This branch is a working academic development build, not a production forensic deployment. Filesystem-aware disk forensics, memory analysis (Volatility 3), PCAPNG and packet reassembly, full LLM tool orchestration, large-scale verified historical-source ingestion, production security controls and specialist forensic adapters still require implementation and validation. Do not use live sensitive evidence or deploy this build before the project security review.
 
 
 ## Report export validation
