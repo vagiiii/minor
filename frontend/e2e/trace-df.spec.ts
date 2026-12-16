@@ -428,20 +428,26 @@ test("creates, submits and reviews an evidence-linked finding before generating 
 });
 
 
-test("allows an administrator to assign an existing investigator to a case", async ({ page }) => {
+test("allows an administrator to assign and remove an investigator from a case", async ({ page }) => {
   let assignment: { case_id: string; username: string } | null = null;
+  let members: Array<{ username: string; assigned_by: string; assigned_at: string }> = [];
+  let removed = false;
   const authorizationHeaders = await installApiMock(page, async (path, method, route) => {
     if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
     if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
     if (path === "/api/evidence" && method === "GET") return { body: [] };
     if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
-    if (path === "/api/cases/CASE-001/members" && method === "GET") return { body: { case_id: "CASE-001", items: [] } };
+    if (path === "/api/cases/CASE-001/members" && method === "GET") return { body: { case_id: "CASE-001", items: members } };
     if (path === "/api/cases/CASE-001/members" && method === "POST") {
       assignment = route.request().postDataJSON() as { case_id: string; username: string };
-      return { status: 201, body: {
-        case_id: "CASE-001", username: assignment.username,
-        assigned_by: "e2e-investigator", assigned_at: "2026-12-17T08:00:00Z",
-      } };
+      const member = { username: assignment.username, assigned_by: "e2e-investigator", assigned_at: "2026-12-17T08:00:00Z" };
+      members = [member];
+      return { status: 201, body: { case_id: "CASE-001", ...member } };
+    }
+    if (path === "/api/cases/CASE-001/members/vaidika-investigator" && method === "DELETE") {
+      members = [];
+      removed = true;
+      return { body: { case_id: "CASE-001", username: "vaidika-investigator", removed: true } };
     }
     return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
   });
@@ -454,7 +460,10 @@ test("allows an administrator to assign an existing investigator to a case", asy
   await page.getByRole("button", { name: "Assign", exact: true }).click();
 
   await expect.poll(() => assignment?.username).toBe("vaidika-investigator");
-  await expect(page.getByRole("form", { name: "Assign investigator to API Training Investigation" })).toHaveCount(0);
+  await expect(page.getByText("vaidika-investigator", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Remove vaidika-investigator" }).click();
+  await expect.poll(() => removed).toBe(true);
+  await expect(page.getByText("No investigators assigned yet.")).toBeVisible();
   expect(authorizationHeaders.length).toBeGreaterThan(0);
   expect(authorizationHeaders.every((header) => header === "Bearer " + TEST_TOKEN)).toBe(true);
 });
