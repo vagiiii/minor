@@ -1388,7 +1388,7 @@ def test_disk_filesystem_boot_metadata_is_bounded_and_read_only(tmp_path, filesy
         image[510:512] = b"\\x55\\xaa"
     else:
         struct.pack_into("<I", image, 1024, 100)
-        struct.pack_into("<I", image, 1028, 50)
+        struct.pack_into("<I", image, 1028, 2)
         struct.pack_into("<I", image, 1048, 0)
         image[1024 + 56:1024 + 58] = b"\\x53\\xef"
         struct.pack_into("<I", image, 1024 + 32, 10)
