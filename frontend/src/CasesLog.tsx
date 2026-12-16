@@ -34,7 +34,7 @@ export function CasesLog({ onNavigate, reducedMotion }: {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [actionError, setActionError] = useState("");
-  const [transitioningId, setTransitioningId] = useState<string | null>(null);
+  const [transitioningId, setTransitioningId] = useState<string | null>(null);\n  const [assigningCaseId, setAssigningCaseId] = useState<string | null>(null);\n  const [assignedUsername, setAssignedUsername] = useState("");\n  const [assignmentBusy, setAssignmentBusy] = useState(false);\n  const [assignmentError, setAssignmentError] = useState("");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -149,6 +149,24 @@ export function CasesLog({ onNavigate, reducedMotion }: {
     }
   };
 
+  const assignCase = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const username = assignedUsername.trim();
+    if (!session?.api || session.profile.role !== "admin" || !assigningCaseId || !username || assignmentBusy) return;
+    setAssignmentBusy(true);
+    setAssignmentError("");
+    try {
+      await session.api.assignCaseMember(assigningCaseId, username);
+      await refreshSessionData();
+      setAssigningCaseId(null);
+      setAssignedUsername("");
+    } catch (error) {
+      setAssignmentError(error instanceof Error ? error.message : "The investigator could not be assigned.");
+    } finally {
+      setAssignmentBusy(false);
+    }
+  };
+
   const statusClass = (value: CaseStatus) => "case-status-chip case-status-" + value.toLowerCase();
 
   return (
@@ -158,7 +176,7 @@ export function CasesLog({ onNavigate, reducedMotion }: {
         <div className="heading-actions"><span className="sync-label"><span className="sync-dot" /> {sourceIsApi ? "CONNECTED API · SERVER RECORDS" : "LOCAL DEMO DATA"}</span><button className="button-primary" onClick={openCreate}><Plus size={16} /> New case <span className="button-shortcut">↗</span></button></div>
       </header>
 
-      <div className="investigator-banner cases-log-banner"><div className="investigator-banner-mark"><FolderKanban size={18} /></div><div><strong>Multi-case register</strong><span>{sourceIsApi ? "Cases are loaded from the authenticated Flask API. Create, edit metadata and permitted lifecycle transitions are server-backed; investigator assignment remains unavailable." : "Case records are shared across the demo dashboard, case log and workspaces in this browser session."}</span></div><span className="investigator-banner-code">REGISTER / ALL</span></div>
+      <div className="investigator-banner cases-log-banner"><div className="investigator-banner-mark"><FolderKanban size={18} /></div><div><strong>Multi-case register</strong><span>{sourceIsApi ? "Cases are loaded from the authenticated Flask API. Create, edit metadata, permitted lifecycle transitions and administrator-controlled investigator assignment are server-backed." : "Case records are shared across the demo dashboard, case log and workspaces in this browser session."}</span></div><span className="investigator-banner-code">REGISTER / ALL</span></div>
 
       <section className="investigator-metrics cases-summary" aria-label="Case register summary">
         <article className="investigator-metric metric-cyan"><div><span>TOTAL CASES</span><FolderKanban size={16}/></div><strong>{String(cases.length).padStart(2,"0")}</strong><small>{sourceIsApi ? "Server records" : "Local demo records"}</small></article>
@@ -186,7 +204,8 @@ export function CasesLog({ onNavigate, reducedMotion }: {
                 <span className={statusClass(item.status)}>{item.status}</span>
                 <ChevronRight size={16}/>
               </button>
-              {sourceIsApi ? <><button className="cases-directory-edit" onClick={()=>openEdit(item)} aria-label={`Edit ${item.name}`} title="Edit case metadata"><Pencil size={14}/></button>{(() => { const next = nextApiCaseStatus(item.status); return next ? <button className="cases-directory-edit" disabled={transitioningId !== null} onClick={() => void transitionCase(item)} aria-label={"Move " + item.name + " to " + next.label} title={"Move to " + next.label}>{transitioningId === item.id ? "…" : <ArrowUpRight size={14}/>}</button> : null; })()}</> : <button className="cases-directory-edit" onClick={()=>openEdit(item)} aria-label={`Edit ${item.name}`} title="Edit demo case"><Pencil size={14}/></button>}
+              {sourceIsApi ? <><button className="cases-directory-edit" onClick={()=>openEdit(item)} aria-label={`Edit ${item.name}`} title="Edit case metadata"><Pencil size={14}/></button>{(() => { const next = nextApiCaseStatus(item.status); return next ? <button className="cases-directory-edit" disabled={transitioningId !== null} onClick={() => void transitionCase(item)} aria-label={"Move " + item.name + " to " + next.label} title={"Move to " + next.label}>{transitioningId === item.id ? "…" : <ArrowUpRight size={14}/>}</button> : null; })()}{session?.profile.role === "admin" && <button className="cases-directory-edit" onClick={()=>{setAssigningCaseId(assigningCaseId===item.id?null:item.id);setAssignmentError("");setAssignedUsername("");}} aria-label={`Assign investigator to ${item.name}`} title="Assign investigator">+</button>}</> : <button className="cases-directory-edit" onClick={()=>openEdit(item)} aria-label={`Edit ${item.name}`} title="Edit demo case"><Pencil size={14}/></button>}
+              {assigningCaseId === item.id && sourceIsApi && session?.profile.role === "admin" && <form onSubmit={assignCase} aria-label={`Assign investigator to ${item.name}`} style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",padding:"10px 14px",width:"100%"}}><label style={{display:"flex",gap:8,alignItems:"center",flex:"1 1 220px"}}><span>Username</span><input aria-label="Investigator username" autoComplete="off" maxLength={80} required value={assignedUsername} onChange={event=>setAssignedUsername(event.target.value)} placeholder="Existing TRACE-DF username"/></label><button type="submit" className="secondary-button" disabled={assignmentBusy}>{assignmentBusy?"Assigning…":"Assign"}</button><button type="button" className="secondary-button" disabled={assignmentBusy} onClick={()=>setAssigningCaseId(null)}>Cancel</button>{assignmentError && <p role="alert" className="login-error" style={{width:"100%"}}>{assignmentError}</p>}</form>}
             </motion.article>
           ))}
           {!filtered.length && <div className="cases-directory-empty"><FolderKanban size={22}/><strong>No cases found</strong><span>Try another search or remove the status filter.</span><button className="secondary-button" onClick={()=>{setQuery("");setStatus("All");}}>Clear filters</button></div>}
