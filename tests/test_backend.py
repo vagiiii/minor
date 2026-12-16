@@ -1008,3 +1008,33 @@ def test_classic_pcap_does_not_decode_ipv4_fragments(tmp_path):
     assert result["supported"] is True
     assert not any(item[0] == "network_packet" for item in result["artifacts"])
     assert any("fragments" in item.lower() for item in result["limitations"])
+
+
+def test_text_processing_extracts_validated_ipv6_and_common_hashes(client, admin_token):
+    case_id = create_case(client, admin_token, "Synthetic indicator extraction")
+    sha256 = "a" * 64
+    sha1 = "b" * 40
+    md5 = "c" * 32
+    uploaded = upload_text(
+        client, admin_token, case_id,
+        (f"IPv6 2001:0db8:0000:0000:0000:0000:0000:0001 "
+         f"SHA256 {sha256} SHA1 {sha1} MD5 {md5} invalid 999.999.999.999\n").encode(),
+    )
+    assert uploaded.status_code == 201
+    run = client.post(
+        "/api/processing",
+        json={"evidence_id": uploaded.get_json()["evidence_id"], "profile": "indicators"},
+        headers=headers(admin_token),
+    )
+    assert run.status_code == 201
+    artifacts = client.get(
+        f"/api/artifacts?run_id={run.get_json()['run_id']}",
+        headers=headers(admin_token),
+    ).get_json()
+    pairs = {(item["data"].get("indicator_type"), item["value"]) for item in artifacts
+             if item["type"] == "indicator"}
+    assert ("ipv6", "2001:db8::1") in pairs
+    assert ("sha256", sha256) in pairs
+    assert ("sha1", sha1) in pairs
+    assert ("md5", md5) in pairs
+    assert not any(value == "999.999.999.999" for _kind, value in pairs)
