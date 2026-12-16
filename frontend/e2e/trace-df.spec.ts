@@ -43,7 +43,10 @@ async function installApiMock(
       return;
     }
     authorizationHeaders.push(request.headers().authorization ?? "");
-    const result = await respond(new URL(request.url()).pathname, request.method(), route);
+    const requestPath = new URL(request.url()).pathname;
+    const result = requestPath === "/api/me" && request.method() === "GET"
+      ? { body: { username: "e2e-investigator", role: "admin" } }
+      : await respond(requestPath, request.method(), route);
     await route.fulfill({
       status: result.status ?? 200,
       contentType: "application/json",
