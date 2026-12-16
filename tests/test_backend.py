@@ -175,10 +175,10 @@ def test_case_metadata_update_is_validated_persisted_and_audited(client, admin_t
     assert under_review.status_code == 200
     closed = client.patch(
         f"/api/cases/{case_id}/status",
-        json={"status": "closed"},
+        json={"status": "closed", "acknowledged": True},
         headers=headers(admin_token),
     )
-    assert closed.status_code == 200
+    assert closed.status_code == 409
     immutable = client.patch(
         f"/api/cases/{case_id}",
         json={"description": "Must remain read-only"},
@@ -702,6 +702,13 @@ def test_finding_review_and_report_generation_require_sources_and_preserve_audit
     assert submitted.status_code == 200
     assert submitted.get_json()["status"] == "submitted"
 
+    not_yet_accepted_closure = client.patch(
+        f"/api/cases/{case_id}/status",
+        json={"status": "closed", "acknowledged": True},
+        headers=headers(admin_token),
+    )
+    assert not_yet_accepted_closure.status_code == 409
+
     missing_review_rationale = client.post(
         f"/api/findings/{finding_id}/review",
         json={"decision": "accepted", "note": "   "},
@@ -747,6 +754,7 @@ def test_finding_review_and_report_generation_require_sources_and_preserve_audit
     assert "Observed synthetic indicator" in exported.get_data(as_text=True)
     assert evidence_id in exported.get_data(as_text=True)
     assert "unsigned report draft" in exported.get_data(as_text=True)
+    assert "Parsed artifact register" in exported.get_data(as_text=True)
 
     json_export = client.get(
         f"/api/reports/{report_body['report_id']}/export.json",
