@@ -873,3 +873,25 @@ def test_classic_pcap_parser_skips_ipv6_extension_header_with_limitation(tmp_pat
     assert result["supported"] is True
     assert not result["artifacts"]
     assert any("extension headers" in item for item in result["limitations"])
+
+
+def test_authenticated_logout_revokes_only_current_bearer_token(client, app):
+    runner = app.test_cli_runner()
+    first = runner.invoke(args=["create-user", "logout-user", "investigator"])
+    second = runner.invoke(args=["create-user", "other-user", "investigator"])
+    assert first.exit_code == 0 and second.exit_code == 0
+    token_a, token_b = first.output.strip(), second.output.strip()
+
+    identity = client.get("/api/me", headers=headers(token_a))
+    assert identity.status_code == 200
+    logged_out = client.post("/api/auth/logout", headers=headers(token_a))
+    assert logged_out.status_code == 200
+    assert logged_out.get_json()["status"] == "revoked"
+
+    rejected = client.get("/api/me", headers=headers(token_a))
+    assert rejected.status_code == 401
+    other_identity = client.get("/api/me", headers=headers(token_b))
+    assert other_identity.status_code == 200
+
+    repeated = client.post("/api/auth/logout", headers=headers(token_a))
+    assert repeated.status_code == 401
