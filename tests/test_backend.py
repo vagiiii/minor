@@ -1267,6 +1267,59 @@ def test_mbr_disk_parser_rejects_out_of_bounds_partitions(tmp_path):
     assert any("exceeds image bounds" in item for item in result["limitations"])
 
 
+
+
+def test_mbr_extended_partition_traverses_logical_partition_ebr_chain(tmp_path):
+    import struct
+    from minor.forensic import parse_disk_partition_metadata
+
+    image = bytearray(8 * 1024 * 1024)
+    def partition_entry(kind, start, count, boot=0):
+        return struct.pack("<B3sB3sII", boot, b"\\x00\\x02\\x00", kind,
+                           b"\\xfe\\xff\\xff", start, count)
+
+    # Primary extended container occupies LBAs 100..999.
+    image[446:462] = partition_entry(0x0F, 100, 900)
+    image[510:512] = b"\\x55\\xaa"
+    # First EBR: logical data starts 1 sector after this EBR.
+    image[100 * 512 + 446:100 * 512 + 462] = partition_entry(0x83, 1, 100)
+    image[100 * 512 + 510:100 * 512 + 512] = b"\\x55\\xaa"
+    # Second EBR is 200 sectors from the extended base.
+    image[100 * 512 + 462:100 * 512 + 478] = partition_entry(0x0F, 200, 700)
+    image[300 * 512 + 446:300 * 512 + 462] = partition_entry(0x83, 1, 120)
+    image[300 * 512 + 510:300 * 512 + 512] = b"\\x55\\xaa"
+
+    path = tmp_path / "extended-mbr.img"
+    path.write_bytes(image)
+    result = parse_disk_partition_metadata(str(path))
+    assert result["supported"] is True, result["limitations"]
+    logical = [item for item in result["artifacts"]
+               if item[0] == "disk_partition" and item[4].get("logical_partition")]
+    assert [(item[4]["start_lba"], item[4]["sector_count"]) for item in logical] == [
+        (101, 100), (301, 120)
+    ]
+    summary = next(item[4] for item in result["artifacts"] if item[0] == "disk_summary")
+    assert summary["logical_partition_count"] == 2
+
+
+def test_mbr_extended_partition_rejects_cyclic_ebr_chain(tmp_path):
+    import struct
+    from minor.forensic import parse_disk_partition_metadata
+
+    image = bytearray(2 * 1024 * 1024)
+    def entry(kind, start, count):
+        return struct.pack("<B3sB3sII", 0, b"\\x00\\x02\\x00", kind,
+                           b"\\xfe\\xff\\xff", start, count)
+    image[446:462] = entry(0x05, 10, 500)
+    image[510:512] = b"\\x55\\xaa"
+    image[10 * 512 + 462:10 * 512 + 478] = entry(0x05, 0, 500)
+    image[10 * 512 + 510:10 * 512 + 512] = b"\\x55\\xaa"
+    path = tmp_path / "cyclic-ebr.img"
+    path.write_bytes(image)
+    result = parse_disk_partition_metadata(str(path))
+    assert result["supported"] is True
+    assert any("loop" in item.lower() for item in result["limitations"])
+
 def test_gpt_disk_parser_checks_header_and_entry_crcs(tmp_path):
     import struct
     import uuid
