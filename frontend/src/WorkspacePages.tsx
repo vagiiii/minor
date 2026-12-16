@@ -671,12 +671,16 @@ function ConnectedReportsPage({ initialCaseId }: { initialCaseId?: string } = {}
     catch(cause){setError(cause instanceof Error?cause.message:"Report generation failed.");}
     finally{setBusy(false);}
   };
-  const exportReport=(item:Record<string,unknown>)=>{
-    const content=JSON.stringify(item.content??item,null,2);
-    const blob=new Blob([content],{type:"application/json;charset=utf-8"});
-    const url=window.URL.createObjectURL(blob);const anchor=document.createElement("a");
-    anchor.href=url;anchor.download=String(item.report_id??"trace-df-report")+".json";
-    document.body.appendChild(anchor);anchor.click();anchor.remove();window.URL.revokeObjectURL(url);
+  const exportReport=async(item:Record<string,unknown>)=>{
+    if(!session?.api)return;
+    setError("");
+    try{
+      const markdown=await session.api.exportReportMarkdown(String(item.report_id??""));
+      const blob=new Blob([markdown],{type:"text/markdown;charset=utf-8"});
+      const url=window.URL.createObjectURL(blob);const anchor=document.createElement("a");
+      anchor.href=url;anchor.download=String(item.report_id??"trace-df-report")+".md";
+      document.body.appendChild(anchor);anchor.click();anchor.remove();window.URL.revokeObjectURL(url);
+    }catch(cause){setError(cause instanceof Error?cause.message:"Markdown export failed.");}
   };
   return <>
     <ModuleHeader number="08" title="Reports and documentation" description="Generate versioned report snapshots from persisted case data." action={<Tag>Connected API</Tag>} />
@@ -684,7 +688,7 @@ function ConnectedReportsPage({ initialCaseId }: { initialCaseId?: string } = {}
       <label>Case<select aria-label="Reports case" value={caseId} onChange={(event)=>setCaseId(event.target.value)}>{cases.map((item)=><option key={item.id} value={item.id}>{item.id} · {item.name}</option>)}</select></label>
       <label>Report title<input value={title} maxLength={200} onChange={(event)=>setTitle(event.target.value)} /></label>
       <button className="button-primary" disabled={busy||!caseId||!title.trim()} onClick={()=>void generate()}>{busy?"Generating…":"Generate report snapshot"}</button>
-      {loading?<div className="module-empty">Loading reports…</div>:items.map((item)=><article className="report-row" key={String(item.report_id)}><div><strong>{String(item.title)}</strong><small>{String(item.report_id)} · version {String(item.version)} · {String(item.status)}</small><small>Created by {String(item.created_by)} · {String(item.created_at)}</small></div><button className="secondary-button" onClick={()=>exportReport(item)}>Export JSON</button></article>)}
+      {loading?<div className="module-empty">Loading reports…</div>:items.map((item)=><article className="report-row" key={String(item.report_id)}><div><strong>{String(item.title)}</strong><small>{String(item.report_id)} · version {String(item.version)} · {String(item.status)}</small><small>Created by {String(item.created_by)} · {String(item.created_at)}</small></div><button className="secondary-button" onClick={()=>void exportReport(item)}>Export Markdown</button></article>)}
       {!loading&&!items.length&&<div className="module-empty">No generated reports for this case yet.</div>}
       {error&&<p role="alert" className="login-error">{error}</p>}{notice&&<p role="status" className="report-preview-status">{notice}</p>}
       <div className="module-callout"><ShieldCheck size={16}/><div><strong>Report limitations</strong><span>The backend currently includes case metadata, evidence register and accepted findings. This JSON export is a persisted report snapshot, not a signed expert report or PDF.</span></div></div>
