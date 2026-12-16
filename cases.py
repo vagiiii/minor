@@ -65,10 +65,9 @@ def list_cases():
 
     query = (request.args.get("q") or "").strip()[:200]
     if query:
-        pattern = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        base += " AND (c.case_id LIKE ? ESCAPE '\\\\' OR c.title LIKE ? ESCAPE '\\\\' "
-        base += "OR c.description LIKE ? ESCAPE '\\\\' OR c.created_by LIKE ? ESCAPE '\\\\')"
-        params.extend([pattern] * 4)
+        base += " AND (instr(lower(c.case_id), lower(?)) > 0 OR instr(lower(c.title), lower(?)) > 0 "
+        base += "OR instr(lower(c.description), lower(?)) > 0 OR instr(lower(c.created_by), lower(?)) > 0)"
+        params.extend([query] * 4)
 
     status = (request.args.get("status") or "").strip()
     if status and status not in {"open", "in_progress", "under_review", "closed", "archived"}:
