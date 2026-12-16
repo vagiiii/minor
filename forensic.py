@@ -560,6 +560,98 @@ def parse_disk_partition_metadata(path, max_bytes=4 * 1024 * 1024, max_entries=4
     return {"artifacts": artifacts, "limitations": limitations, "supported": bool(artifacts)}
 
 
+def parse_filesystem_boot_metadata(path, partition_offset, partition_length):
+    """Read filesystem superblock/boot-sector geometry only; never traverse files or recover data."""
+    try:
+        with open(path, "rb") as image:
+            image.seek(partition_offset)
+            boot = image.read(512)
+            if len(boot) < 512:
+                return None, "Partition boot sector is truncated."
+            if boot[3:11] == b"EXFAT   ":
+                sector_shift, cluster_shift = boot[108], boot[109]
+                if sector_shift < 9 or sector_shift > 12 or cluster_shift > 25:
+                    return None, "Invalid exFAT sector or cluster geometry."
+                sector_size, cluster_size = 1 << sector_shift, 1 << (sector_shift + cluster_shift)
+                volume_sectors = struct.unpack("<Q", boot[72:80])[0]
+                if volume_sectors * sector_size > partition_length:
+                    return None, "exFAT declared volume exceeds partition bounds."
+                return {"filesystem": "exFAT", "bytes_per_sector": sector_size,
+                        "sectors_per_cluster": 1 << cluster_shift, "cluster_size_bytes": cluster_size,
+                        "volume_sectors": volume_sectors, "fat_offset_sectors": struct.unpack("<I", boot[80:84])[0],
+                        "fat_length_sectors": struct.unpack("<I", boot[84:88])[0],
+                        "cluster_heap_offset": struct.unpack("<I", boot[88:92])[0],
+                        "cluster_count": struct.unpack("<I", boot[92:96])[0],
+                        "root_cluster": struct.unpack("<I", boot[96:100])[0],
+                        "metadata_only": True}, None
+            if boot[510:512] == b"\x55\xaa":
+                bytes_per_sector = struct.unpack("<H", boot[11:13])[0]
+                sectors_per_cluster = boot[13]
+                if bytes_per_sector in (512, 1024, 2048, 4096) and sectors_per_cluster and not (sectors_per_cluster & (sectors_per_cluster - 1)):
+                    total_sectors = struct.unpack("<I", boot[32:36])[0] or struct.unpack("<H", boot[19:21])[0]
+                    if total_sectors * bytes_per_sector <= partition_length:
+                        if boot[3:11] == b"NTFS    ":
+                            cluster_size = bytes_per_sector * sectors_per_cluster
+                            mft_cluster = struct.unpack("<q", boot[48:56])[0]
+                            return {"filesystem": "NTFS", "bytes_per_sector": bytes_per_sector,
+                                    "sectors_per_cluster": sectors_per_cluster, "cluster_size_bytes": cluster_size,
+                                    "total_sectors": total_sectors, "mft_cluster": mft_cluster,
+                                    "volume_serial": boot[72:80].hex(), "metadata_only": True}, None
+                        reserved = struct.unpack("<H", boot[14:16])[0]
+                        fats = boot[16]
+                        fat16_size = struct.unpack("<H", boot[22:24])[0]
+                        fat32_size = struct.unpack("<I", boot[36:40])[0]
+                        fat_type = "FAT32" if fat32_size else ("FAT16" if fat16_size else "FAT12")
+                        return {"filesystem": fat_type, "bytes_per_sector": bytes_per_sector,
+                                "sectors_per_cluster": sectors_per_cluster,
+                                "cluster_size_bytes": bytes_per_sector * sectors_per_cluster,
+                                "reserved_sectors": reserved, "fat_count": fats,
+                                "total_sectors": total_sectors,
+                                "fat_size_sectors": fat32_size or fat16_size,
+                                "metadata_only": True}, None
+            image.seek(partition_offset + 1024)
+            superblock = image.read(1024)
+            if len(superblock) == 1024 and superblock[56:58] == b"\x53\xef":
+                inodes = struct.unpack("<I", superblock[0:4])[0]
+                blocks = struct.unpack("<I", superblock[4:8])[0]
+                log_block_size = struct.unpack("<I", superblock[24:28])[0]
+                if log_block_size > 6:
+                    return None, "Invalid ext filesystem block-size exponent."
+                block_size = 1024 << log_block_size
+                if blocks * block_size > partition_length:
+                    return None, "ext filesystem declared size exceeds partition bounds."
+                return {"filesystem": "ext2/ext3/ext4", "inodes_count": inodes,
+                        "blocks_count_low": blocks, "block_size_bytes": block_size,
+                        "blocks_per_group": struct.unpack("<I", superblock[32:36])[0],
+                        "inode_size": struct.unpack("<H", superblock[88:90])[0],
+                        "feature_compat": struct.unpack("<I", superblock[92:96])[0],
+                        "feature_incompat": struct.unpack("<I", superblock[96:100])[0],
+                        "feature_ro_compat": struct.unpack("<I", superblock[100:104])[0],
+                        "metadata_only": True}, None
+    except (OSError, ValueError, struct.error, OverflowError):
+        return None, "Filesystem boot metadata could not be read safely."
+    return None, None
+
+
+def enrich_disk_filesystem_metadata(path, result):
+    """Add bounded filesystem geometry for partition entries without reading file contents."""
+    extra, limitations = [], []
+    for kind, value, line_no, timestamp, metadata in result.get("artifacts", []):
+        if kind != "disk_partition":
+            continue
+        info, warning = parse_filesystem_boot_metadata(
+            path, metadata["byte_offset_512"], metadata["byte_length_512"])
+        if info:
+            extra.append(("filesystem_metadata", info["filesystem"], None, None,
+                          {"partition": value, **info}))
+        elif warning:
+            limitations.append(f"{value}: {warning}")
+    result["artifacts"].extend(extra)
+    result["limitations"].extend(limitations)
+    result["limitations"].append("Filesystem support is limited to bounded NTFS, FAT12/16/32, exFAT and ext2/3/4 boot/superblock geometry. Directory traversal, file extraction, deleted-file recovery, journals and unallocated-space analysis are not implemented.")
+    return result
+
+
 def parse_sqlite_metadata(path):
     """Read bounded SQLite schema metadata only using an immutable read-only connection."""
     artifacts, limitations = [], []
@@ -753,6 +845,7 @@ def process_file(path, ident, modules, tz, year, max_bytes):
         return result
     if ident.get("mime") == "application/x-disk-image" and "identify" in modules:
         result = parse_disk_partition_metadata(path, max_bytes=max_bytes)
+        result = enrich_disk_filesystem_metadata(path, result)
         result["artifacts"].insert(0, ("file_identification", ident["label"], None, None,
                                       {"mime": ident["mime"], "basis": ident["basis"]}))
         return result
