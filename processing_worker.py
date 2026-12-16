@@ -1,0 +1,118 @@
+"""Durable SQLite-backed processing worker.
+
+Run with: flask --app minor:create_app worker
+The API only enqueues jobs; this process claims and executes them.
+"""
+import json
+import time
+
+from . import forensic
+from .custody import record
+from .db import get_db
+from .evidence import check_integrity, evidence_path, get_evidence
+from .util import canon, now_iso, sha256_hex
+
+
+def process_next_job(app):
+    """Claim and execute one queued job. Returns True if a job was claimed."""
+    with app.app_context():
+        db = get_db()
+        db.execute("BEGIN IMMEDIATE")
+        job = db.execute(
+            "SELECT * FROM processing_jobs WHERE status='queued' ORDER BY created_at, job_id LIMIT 1"
+        ).fetchone()
+        if job is None:
+            db.commit()
+            return False
+        claimed_at = now_iso()
+        changed = db.execute(
+            "UPDATE processing_jobs SET status='running', started_at=?, attempts=attempts+1 "
+            "WHERE job_id=? AND status='queued'",
+            (claimed_at, job["job_id"]),
+        ).rowcount
+        db.commit()
+        if changed != 1:
+            return False
+
+        run_id = None
+        try:
+            ev = get_evidence(db, job["evidence_id"])
+            if not ev:
+                raise RuntimeError("Evidence record no longer exists.")
+            integrity = check_integrity(db, ev, job["created_by"])
+            if not integrity["match"]:
+                record(db, ev["case_id"], ev["evidence_id"], "processing_refused",
+                       job["created_by"], {"reason": integrity["status"], "job_id": job["job_id"]})
+                raise RuntimeError("Evidence integrity check failed; processing refused.")
+
+            options = json.loads(job["options_json"])
+            tz = forensic.parse_tz(options.get("assume_timezone", "UTC"))
+            year = int(options.get("syslog_year", ev["added_at"][:4]))
+            max_bytes = app.config["MAX_TEXT_BYTES"]
+            config = {
+                "profile": job["profile"],
+                "assume_timezone": options.get("assume_timezone", "UTC"),
+                "syslog_year": year,
+                "tool_version": forensic.TOOL_VERSION,
+                "max_text_bytes": max_bytes,
+                "queued_job_id": job["job_id"],
+            }
+            cur = db.execute(
+                "INSERT INTO processing_runs(evidence_id, profile, tool_version, config_json, config_hash, status, "
+                "started_at, started_by) VALUES(?,?,?,?,?,?,?,?)",
+                (ev["evidence_id"], job["profile"], forensic.TOOL_VERSION, canon(config),
+                 sha256_hex(canon(config).encode()), "running", now_iso(), job["created_by"]),
+            )
+            run_id = f"RUN-{cur.lastrowid:03d}"
+            db.execute("UPDATE processing_runs SET run_id=? WHERE id=?", (run_id, cur.lastrowid))
+            db.commit()
+
+            metadata = json.loads(ev["metadata_json"])
+            ident = {"mime": ev["mime"], "is_text": metadata["is_text"],
+                     "label": metadata["type_label"], "basis": metadata["identified_by"]}
+            modules = list(forensic.PROFILES[job["profile"]])
+            if ev["mime"] == "application/zip" and job["profile"] == "identify":
+                modules = ["identify", "archive_metadata"]
+            result = forensic.process_file(evidence_path(ev), ident, modules, tz, year, max_bytes)
+            db.executemany(
+                "INSERT INTO artifacts(run_id, evidence_id, type, value, line_no, ts, data_json) VALUES(?,?,?,?,?,?,?)",
+                [(run_id, ev["evidence_id"], kind, value, line_no, timestamp, json.dumps(data))
+                 for kind, value, line_no, timestamp, data in result["artifacts"]],
+            )
+            status = "completed" if result["supported"] else "unsupported_content"
+            db.execute(
+                "UPDATE processing_runs SET status=?, limitations_json=?, finished_at=? WHERE run_id=?",
+                (status, json.dumps(result["limitations"]), now_iso(), run_id),
+            )
+            record(db, ev["case_id"], ev["evidence_id"], "processed", job["created_by"],
+                   {"run_id": run_id, "job_id": job["job_id"], "profile": job["profile"],
+                    "status": status, "artifacts": len(result["artifacts"])})
+            db.execute(
+                "UPDATE processing_jobs SET status='completed', run_id=?, finished_at=?, error=NULL WHERE job_id=?",
+                (run_id, now_iso(), job["job_id"]),
+            )
+            db.commit()
+        except Exception as exc:
+            if run_id:
+                db.execute(
+                    "UPDATE processing_runs SET status='failed', error=?, finished_at=? WHERE run_id=?",
+                    (str(exc)[:1000], now_iso(), run_id),
+                )
+            db.execute(
+                "UPDATE processing_jobs SET status='failed', error=?, finished_at=? WHERE job_id=?",
+                (str(exc)[:1000], now_iso(), job["job_id"]),
+            )
+            try:
+                record(db, None, job["evidence_id"], "processing_job_failed", job["created_by"],
+                       {"job_id": job["job_id"], "run_id": run_id, "error": str(exc)[:500]})
+            except Exception:
+                pass
+            db.commit()
+        return True
+
+
+def run_worker(app, poll_seconds=2):
+    """Continuously drain the durable queue; stop cleanly on process interruption."""
+    while True:
+        if not process_next_job(app):
+            time.sleep(poll_seconds)
