@@ -28,7 +28,7 @@ const TEST_EVIDENCE = {
 const CORS_HEADERS = {
   "access-control-allow-origin": "http://127.0.0.1:5173",
   "access-control-allow-headers": "Authorization, Content-Type",
-  "access-control-allow-methods": "GET, POST, PATCH, OPTIONS",
+  "access-control-allow-methods": "GET, POST, PATCH, DELETE, OPTIONS",
 };
 
 async function installApiMock(
@@ -403,4 +403,35 @@ test("creates, submits and reviews an evidence-linked finding before generating 
   expect(download.suggestedFilename()).toBe("RPT-0001.md");
   expect(auth.length).toBeGreaterThan(0);
   expect(auth.every((value) => value === "Bearer " + TEST_TOKEN)).toBe(true);
+});
+
+
+test("allows an administrator to assign an existing investigator to a case", async ({ page }) => {
+  let assignment: { case_id: string; username: string } | null = null;
+  const authorizationHeaders = await installApiMock(page, async (path, method, route) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
+    if (path === "/api/evidence" && method === "GET") return { body: [] };
+    if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
+    if (path === "/api/cases/CASE-001/members" && method === "POST") {
+      assignment = route.request().postDataJSON() as { case_id: string; username: string };
+      return { status: 201, body: {
+        case_id: "CASE-001", username: assignment.username,
+        assigned_by: "e2e-investigator", assigned_at: "2026-12-17T08:00:00Z",
+      } };
+    }
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
+
+  await page.goto("/");
+  await enterConnectedMode(page);
+  await page.getByRole("button", { name: "Cases log" }).click();
+  await page.getByRole("button", { name: "Assign investigator to API Training Investigation" }).click();
+  await page.getByLabel("Investigator username").fill("vaidika-investigator");
+  await page.getByRole("button", { name: "Assign", exact: true }).click();
+
+  await expect.poll(() => assignment?.username).toBe("vaidika-investigator");
+  await expect(page.getByRole("form", { name: "Assign investigator to API Training Investigation" })).toHaveCount(0);
+  expect(authorizationHeaders.length).toBeGreaterThan(0);
+  expect(authorizationHeaders.every((header) => header === "Bearer " + TEST_TOKEN)).toBe(true);
 });
