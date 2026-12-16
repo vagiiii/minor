@@ -107,10 +107,15 @@ GitHub Actions runs the backend tests, frontend type-check/build, Playwright bro
 - Keep `data/`, secrets, access tokens and original evidence out of Git.
 - Use synthetic or explicitly authorized sample material only.
 - Never alter original evidence in place. Work on verified copies and preserve acquisition hashes and provenance.
-- The existing parser supports a limited set of text/indicator workflows. Unsupported files must be reported as unsupported, not silently treated as parsed.
+- The existing parser supports bounded UTF-8 text/indicator/timestamp extraction and a limited classic-PCAP Ethernet IPv4/IPv6 header and TCP/UDP port workflow. Unsupported files must be reported as unsupported, not silently treated as parsed.
 - Historical matches are contextual leads, not case evidence. An investigator must review and explicitly link any relevant source.
 - AI-generated content must be marked as machine-assisted, source-linked and pending human review. No autonomous approval of findings.
 
 ## Current development boundary
 
-This branch is a working academic development build, not a production forensic deployment. Specialist disk/memory/network parser integrations, fully orchestrated AI agents, large-scale verified historical-source ingestion, robust PDF/DOCX report exports and production security controls still require implementation and validation. Do not use live sensitive evidence or deploy this build before the project security review.
+This branch is a working academic development build, not a production forensic deployment. Specialist disk/memory/network parser integrations, fully orchestrated AI agents, large-scale verified historical-source ingestion, production security controls and specialist forensic adapters still require implementation and validation. Do not use live sensitive evidence or deploy this build before the project security review.
+
+
+## Report export validation
+
+Authenticated report snapshots can be exported as Markdown, JSON, PDF and DOCX. The export routes require the same bearer token and case membership checks as report reads. Every format is explicitly an unsigned draft; it does not certify findings or establish admissibility. The PDF and DOCX renderers use ReportLab and python-docx, installed from `requirements.txt`.
