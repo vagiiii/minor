@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { graphEdges, graphNodes } from "./data";
-import { useCaseRecords, saveCases, type CaseRecord as CaseItem } from "./caseStore";
+import { useCaseRecords, saveCases, setApiCases, type CaseRecord as CaseItem } from "./caseStore";
 import { useEvidenceRecords } from "./evidenceStore";
 import { useInvestigationActivity } from "./activityStore";
 import { useInvestigatorSession } from "./sessionStore";
@@ -88,7 +88,6 @@ function CasesPage({ onNavigate }: { onNavigate: (path: string) => void }) {
         const counts = new Map<string, number>();
         evidence.forEach((record) => counts.set(record.caseId, (counts.get(record.caseId) ?? 0) + 1));
         const records = latest.map((record) => ({ ...record, evidence: counts.get(record.id) ?? 0 }));
-        const { setApiCases } = await import("./caseStore");
         setApiCases(records);
         setSelected(created);
         setNotice("Case " + created.id + " was created by the Flask API.");
@@ -118,7 +117,6 @@ function CasesPage({ onNavigate }: { onNavigate: (path: string) => void }) {
       const counts = new Map<string, number>();
       evidence.forEach((record) => counts.set(record.caseId, (counts.get(record.caseId) ?? 0) + 1));
       const records = latest.map((record) => ({ ...record, evidence: counts.get(record.id) ?? 0 }));
-      const { setApiCases } = await import("./caseStore");
       setApiCases(records);
       setSelected(records.find((record) => record.id === selected.id) ?? null);
       setNotice("Case lifecycle updated by the Flask API.");
