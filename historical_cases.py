@@ -149,7 +149,8 @@ def review_historical_link(case_id, reference_id):
         return err("historical link not found", 404)
     db.commit()
     row = db.execute(
-        """SELECT review_status, relevance, rationale, linked_by, linked_at
+        """SELECT review_status, relevance, rationale, linked_by, linked_at,
+                  reviewed_by, reviewed_at, review_note
            FROM case_historical_links
            WHERE case_id=? AND historical_case_id=?""",
         (case_id, reference_id),
