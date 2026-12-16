@@ -70,6 +70,9 @@ def process_next_job(app):
             metadata = json.loads(ev["metadata_json"])
             ident = {"mime": ev["mime"], "is_text": metadata["is_text"],
                      "label": metadata["type_label"], "basis": metadata["identified_by"]}
+            if job["profile"] == "memory":
+                ident.update({"memory_platform": options.get("memory_platform", "windows"),
+                              "memory_plugins": options.get("memory_plugins", ["windows.info"])})
             modules = list(forensic.PROFILES[job["profile"]])
             if ev["mime"] == "application/zip" and job["profile"] == "identify":
                 modules = ["identify", "archive_metadata"]
