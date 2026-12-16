@@ -83,9 +83,6 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [selectedTimelineId, setSelectedTimelineId] = useState<string | null>(null);
   const [agentObjective, setAgentObjective] = useState("Review this case's training context and identify questions the investigator should verify.");
   const [agentPreviewReady, setAgentPreviewReady] = useState(false);
-  const [findingChecks, setFindingChecks] = useState<string[]>([]);
-  const [findingNote, setFindingNote] = useState("");
-  const [findingPrepared, setFindingPrepared] = useState(false);
   const [reportSections, setReportSections] = useState<string[]>(["Case scope", "Evidence register", "Analysis and timeline", "Investigator-reviewed findings"]);
   const [reportNote, setReportNote] = useState("");
   const [reportPreviewReady, setReportPreviewReady] = useState(false);
