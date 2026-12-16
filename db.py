@@ -68,6 +68,9 @@ CREATE TABLE IF NOT EXISTS case_historical_links(
   linked_by TEXT NOT NULL,
   linked_at TEXT NOT NULL,
   review_status TEXT NOT NULL DEFAULT 'pending',
+  reviewed_by TEXT,
+  reviewed_at TEXT,
+  review_note TEXT NOT NULL DEFAULT '',
   UNIQUE(case_id, historical_case_id)
 );
 CREATE INDEX IF NOT EXISTS ix_case_historical_links_case ON case_historical_links(case_id);
@@ -143,6 +146,14 @@ def init_db(app):
             db.execute("ALTER TABLE users ADD COLUMN revoked_at TEXT")
         if "password_hash" not in user_columns:
             db.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
+        link_columns = {row["name"] for row in db.execute("PRAGMA table_info(case_historical_links)")}
+        for column, definition in (
+            ("reviewed_by", "TEXT"),
+            ("reviewed_at", "TEXT"),
+            ("review_note", "TEXT NOT NULL DEFAULT ''"),
+        ):
+            if column not in link_columns:
+                db.execute(f"ALTER TABLE case_historical_links ADD COLUMN {column} {definition}")
         # Existing legacy tokens receive a bounded lifetime from their original creation time.
         db.execute(
             "UPDATE users SET expires_at=strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+12 hours') "
