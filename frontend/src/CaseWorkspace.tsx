@@ -105,6 +105,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [reportNotice, setReportNotice] = useState("");
   const [findingRecords, setFindingRecords] = useState<Array<{finding_id:string;title:string;statement:string;status:string;confidence:string;sources:Array<{evidence_id:string;rationale:string}>}>>([]);
   const [findingTitle, setFindingTitle] = useState("");
+  const [editingFindingId, setEditingFindingId] = useState<string | null>(null);
   const [findingStatement, setFindingStatement] = useState("");
   const [findingConfidence, setFindingConfidence] = useState<"low"|"moderate"|"high"|"undetermined">("undetermined");
   const [findingSourceId, setFindingSourceId] = useState("");
@@ -430,6 +431,39 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
       setFindingTitle(""); setFindingStatement(""); setFindingRationale(""); setFindingSourceId(""); setFindingLimitations("Requires independent investigator review against the original source.");
       setFindingNotice("Source-linked finding draft saved and reloaded from the backend. It has not been approved.");
     } catch (cause) { setFindingError(cause instanceof Error ? cause.message : "Could not create finding."); }
+    finally { setFindingBusy(false); }
+  };
+
+  const beginFindingRevision = (finding: typeof findingRecords[number]) => {
+    const source = finding.sources[0];
+    if (!source) { setFindingError("This finding has no source record and cannot be revised."); return; }
+    setEditingFindingId(finding.finding_id);
+    setFindingTitle(finding.title);
+    setFindingStatement(finding.statement);
+    setFindingConfidence(finding.confidence as typeof findingConfidence);
+    setFindingSourceId(source.evidence_id);
+    setFindingRationale(source.rationale);
+    setFindingLimitations(Array.isArray((finding as {limitations?:string[]}).limitations)
+      ? (finding as {limitations:string[]}).limitations.join("\n") : "");
+    setFindingNotice("Revision editor loaded. Update the finding and source rationale, then save it as a new draft for resubmission.");
+  };
+
+  const saveFindingRevision = async () => {
+    if (!session?.api || !editingFindingId || findingBusy) return;
+    setFindingBusy(true); setFindingError(""); setFindingNotice("");
+    try {
+      await session.api.reviseFinding(editingFindingId, {
+        title: findingTitle.trim(), statement: findingStatement.trim(),
+        confidence: findingConfidence,
+        limitations: findingLimitations.split("\n").map((value)=>value.trim()).filter(Boolean),
+        sources: [{ evidence_id: findingSourceId, rationale: findingRationale.trim() }],
+      });
+      const latest = await session.api.listFindings(caseId);
+      setFindingRecords(latest.items as typeof findingRecords);
+      setEditingFindingId(null); setFindingTitle(""); setFindingStatement("");
+      setFindingRationale(""); setFindingSourceId("");
+      setFindingNotice("Revised finding saved as a draft. It must be submitted and independently reviewed again.");
+    } catch(cause) { setFindingError(cause instanceof Error ? cause.message : "Could not save finding revision."); }
     finally { setFindingBusy(false); }
   };
 
@@ -881,11 +915,11 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
               <label className="report-preparation-note">Source evidence<select value={findingSourceId} onChange={(event)=>setFindingSourceId(event.target.value)}><option value="">Select evidence…</option>{apiEvidenceRecords.map((record)=><option key={record.id} value={record.id}>{record.id} · {record.name}</option>)}</select></label>
               <label className="report-preparation-note">Source rationale<input maxLength={2000} value={findingRationale} onChange={(event)=>setFindingRationale(event.target.value)} placeholder="Explain exactly what this source supports."/></label>
               <label className="report-preparation-note">Limitations (one per line)<textarea rows={3} maxLength={4000} value={findingLimitations} onChange={(event)=>setFindingLimitations(event.target.value)} placeholder="Record uncertainty, gaps, alternative explanations and verification still required."/></label>
-              <button type="button" className="button-primary" disabled={findingBusy||!findingTitle.trim()||!findingStatement.trim()||!findingSourceId||!findingRationale.trim()} onClick={()=>void createServerFinding()}>{findingBusy?"Saving…":"Save source-linked finding draft"}</button>
+              <div className="module-modal-actions">{editingFindingId&&<button type="button" className="secondary-button" disabled={findingBusy} onClick={()=>{setEditingFindingId(null);setFindingTitle("");setFindingStatement("");setFindingRationale("");setFindingSourceId("");}}>Cancel revision</button>}<button type="button" className="button-primary" disabled={findingBusy||!findingTitle.trim()||!findingStatement.trim()||!findingSourceId||!findingRationale.trim()} onClick={()=>void (editingFindingId?saveFindingRevision():createServerFinding())}>{findingBusy?"Saving…":editingFindingId?"Save revised draft":"Save source-linked finding draft"}</button></div>
             </div>
             {findingError&&<p className="login-error" role="alert">{findingError}</p>}
             {findingNotice&&<p className="report-preview-status" role="status">{findingNotice}</p>}
-            {findingRecords.length ? <div className="module-record-list">{findingRecords.map((finding)=><article className="case-record-placeholder" key={finding.finding_id}><span className="module-kicker">{finding.finding_id} · {finding.status.toUpperCase()}</span><strong>{finding.title}</strong><p>{finding.statement}</p><p>Confidence: {finding.confidence} · Sources: {finding.sources.map((source)=>source.evidence_id).join(", ")}</p>{finding.status==="draft"&&(session.profile.role==="investigator"||session.profile.role==="admin")&&<button type="button" className="secondary-button" disabled={findingBusy} onClick={()=>void submitServerFinding(finding.finding_id)}>Submit for reviewer decision</button>}{finding.status==="submitted"&&(session.profile.role==="reviewer"||session.profile.role==="admin")&&<><label className="report-preparation-note">Reviewer rationale (required)<textarea rows={3} maxLength={1200} value={reviewerDecisionNote} onChange={(event)=>setReviewerDecisionNote(event.target.value)} placeholder="Explain the source checks, reasoning, limitations or required corrections."/><span className="module-footnote">{reviewerDecisionNote.trim().length}/1200 characters · minimum 12</span></label><div className="module-modal-actions"><button type="button" className="secondary-button" disabled={findingBusy||reviewerDecisionNote.trim().length<12} onClick={()=>void reviewServerFinding(finding.finding_id,"accepted")}>Accept</button><button type="button" className="secondary-button" disabled={findingBusy||reviewerDecisionNote.trim().length<12} onClick={()=>void reviewServerFinding(finding.finding_id,"needs_revision")}>Needs revision</button><button type="button" className="secondary-button" disabled={findingBusy||reviewerDecisionNote.trim().length<12} onClick={()=>void reviewServerFinding(finding.finding_id,"rejected")}>Reject</button></div></>}</article>)}</div> : <EmptyCaseState title="No persisted findings" detail="Create a source-linked draft above. Accepted findings can be included in generated report snapshots."/>}
+            {findingRecords.length ? <div className="module-record-list">{findingRecords.map((finding)=><article className="case-record-placeholder" key={finding.finding_id}><span className="module-kicker">{finding.finding_id} · {finding.status.toUpperCase()}</span><strong>{finding.title}</strong><p>{finding.statement}</p><p>Confidence: {finding.confidence} · Sources: {finding.sources.map((source)=>source.evidence_id).join(", ")}</p>{finding.status==="draft"&&(session.profile.role==="investigator"||session.profile.role==="admin")&&<button type="button" className="secondary-button" disabled={findingBusy} onClick={()=>void submitServerFinding(finding.finding_id)}>Submit for reviewer decision</button>}{finding.status==="needs_revision"&&(session.profile.role==="investigator"||session.profile.role==="admin")&&<button type="button" className="secondary-button" disabled={findingBusy} onClick={()=>beginFindingRevision(finding)}>Revise finding</button>}{finding.status==="submitted"&&(session.profile.role==="reviewer"||session.profile.role==="admin")&&<><label className="report-preparation-note">Reviewer rationale (required)<textarea rows={3} maxLength={1200} value={reviewerDecisionNote} onChange={(event)=>setReviewerDecisionNote(event.target.value)} placeholder="Explain the source checks, reasoning, limitations or required corrections."/><span className="module-footnote">{reviewerDecisionNote.trim().length}/1200 characters · minimum 12</span></label><div className="module-modal-actions"><button type="button" className="secondary-button" disabled={findingBusy||reviewerDecisionNote.trim().length<12} onClick={()=>void reviewServerFinding(finding.finding_id,"accepted")}>Accept</button><button type="button" className="secondary-button" disabled={findingBusy||reviewerDecisionNote.trim().length<12} onClick={()=>void reviewServerFinding(finding.finding_id,"needs_revision")}>Needs revision</button><button type="button" className="secondary-button" disabled={findingBusy||reviewerDecisionNote.trim().length<12} onClick={()=>void reviewServerFinding(finding.finding_id,"rejected")}>Reject</button></div></>}</article>)}</div> : <EmptyCaseState title="No persisted findings" detail="Create a source-linked draft above. Accepted findings can be included in generated report snapshots."/>}
           </> : <div className="module-callout"><LockKeyhole size={16}/><div><strong>Demo records are not findings.</strong><span>Sign in to the Flask API to create persisted, source-linked drafts and submit them for reviewer decisions. Demo preparation does not create approvals or audit events.</span></div></div>}
         </section>}
 {section === "reports" && <section className="panel case-module-panel">
