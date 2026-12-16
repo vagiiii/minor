@@ -235,6 +235,27 @@ export class TraceDfApi {
     return payload.map((item) => mapCase(item as ApiCaseDto));
   }
 
+  async listCasesPage(input: { page: number; perPage: number; query: string; status: string; sort: "updated" | "name" | "evidence" }): Promise<{
+    items: CaseRecord[];
+    pagination: { page: number; per_page: number; total: number; pages: number; has_previous: boolean; has_next: boolean };
+  }> {
+    const params = new URLSearchParams({
+      page: String(input.page),
+      per_page: String(input.perPage),
+      q: input.query,
+      sort: input.sort,
+    });
+    if (input.status) params.set("status", input.status);
+    const payload = await this.request<{
+      items: ApiCaseDto[];
+      pagination: { page: number; per_page: number; total: number; pages: number; has_previous: boolean; has_next: boolean };
+    }>("/api/cases?" + params.toString());
+    if (!payload || !Array.isArray(payload.items) || !payload.pagination) {
+      throw new Error("The API returned an unexpected paginated case-list response.");
+    }
+    return { items: payload.items.map(mapCase), pagination: payload.pagination };
+  }
+
   async assignCaseMember(caseId: string, username: string): Promise<{ case_id: string; username: string; assigned_by: string; assigned_at: string }> {
     return this.request("/api/cases/" + encodeURIComponent(caseId) + "/members", {
       method: "POST",
