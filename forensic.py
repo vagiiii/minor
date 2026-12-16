@@ -412,8 +412,14 @@ def parse_pcapng(path, max_bytes):
                     value = resolution[0]
                     base = 2 if value & 0x80 else 10
                     exponent = value & 0x7F
+                    offset_raw = options.get(14, [b"\\x00" * 8])[0]
+                    if len(offset_raw) != 8:
+                        limitations.append("Invalid PCAPNG timestamp offset; interface skipped.")
+                        continue
+                    timestamp_offset = struct.unpack(endian + "q", offset_raw)[0]
                     interfaces.append({"linktype": linktype, "snaplen": snaplen,
-                                       "ticks_per_second": base ** exponent})
+                                       "ticks_per_second": base ** exponent,
+                                       "timestamp_offset": timestamp_offset})
                 elif raw_type == 6:  # Enhanced Packet Block
                     if len(payload) < 20:
                         limitations.append("Truncated PCAPNG enhanced packet block.")
@@ -426,11 +432,11 @@ def parse_pcapng(path, max_bytes):
                     if interface["linktype"] != 1:
                         limitations.append(f"PCAPNG interface link type {interface['linktype']} skipped; Ethernet is required.")
                         continue
-                    if captured > MAX_PCAP_PACKET_BYTES or captured > interface["snaplen"] or len(payload) < 20 + ((captured + 3) & ~3):
+                    if captured > original or captured > MAX_PCAP_PACKET_BYTES or captured > interface["snaplen"] or len(payload) < 20 + ((captured + 3) & ~3):
                         limitations.append("Oversized or truncated PCAPNG packet skipped.")
                         continue
                     ticks = (high << 32) | low
-                    timestamp = ticks / interface["ticks_per_second"]
+                    timestamp = ticks / interface["ticks_per_second"] + interface["timestamp_offset"]
                     seconds = int(timestamp)
                     micros = int((timestamp - seconds) * 1_000_000)
                     packet = payload[20:20 + captured]
