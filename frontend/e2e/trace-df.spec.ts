@@ -435,6 +435,7 @@ test("allows an administrator to assign an existing investigator to a case", asy
     if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
     if (path === "/api/evidence" && method === "GET") return { body: [] };
     if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
+    if (path === "/api/cases/CASE-001/members" && method === "GET") return { body: { case_id: "CASE-001", items: [] } };
     if (path === "/api/cases/CASE-001/members" && method === "POST") {
       assignment = route.request().postDataJSON() as { case_id: string; username: string };
       return { status: 201, body: {
