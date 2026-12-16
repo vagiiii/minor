@@ -113,7 +113,7 @@ GitHub Actions runs the backend tests, frontend type-check/build, Playwright bro
 
 ## Current development boundary
 
-This branch is a working academic development build, not a production forensic deployment. Filesystem-aware disk forensics, memory analysis (Volatility 3), PCAPNG and packet reassembly, full LLM tool orchestration, large-scale verified historical-source ingestion, production security controls and specialist forensic adapters still require implementation and validation. Do not use live sensitive evidence or deploy this build before the project security review.
+This branch is a working academic development build, not a production forensic deployment. Disk support currently validates MBR/GPT partition tables and reads bounded NTFS/FAT/exFAT/ext boot/superblock geometry only; it does not traverse directories or recover files. PCAPNG support currently decodes bounded Ethernet Enhanced Packet Blocks only, without stream reassembly or payload decoding. Memory analysis (Volatility 3), EWF, full LLM tool orchestration, large-scale verified historical-source ingestion, background processing, parser isolation and production security controls still require implementation and validation. Do not use live sensitive evidence or deploy this build before the project security review.
 
 
 ## Report export validation
