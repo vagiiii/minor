@@ -225,6 +225,76 @@ export class TraceDfApi {
   async getCaseActivity(caseId: string): Promise<unknown[]> {
     return this.request("/api/cases/" + encodeURIComponent(caseId) + "/activity");
   }
+
+  async getTimeline(caseId: string): Promise<unknown> {
+    return this.request("/api/timeline?case_id=" + encodeURIComponent(caseId));
+  }
+
+  async getCorrelation(caseId: string): Promise<unknown> {
+    return this.request("/api/correlation?case_id=" + encodeURIComponent(caseId));
+  }
+
+  async getGraph(caseId: string): Promise<unknown> {
+    return this.request("/api/graph?case_id=" + encodeURIComponent(caseId));
+  }
+
+  async listProcessingRuns(evidenceId?: string): Promise<unknown[]> {
+    const query = evidenceId ? "?evidence_id=" + encodeURIComponent(evidenceId) : "";
+    return this.request("/api/processing" + query);
+  }
+
+  async runProcessing(evidenceId: string, profile: "identify" | "indicators" | "full" = "full"): Promise<unknown> {
+    return this.request("/api/processing", { method: "POST", body: JSON.stringify({ evidence_id: evidenceId, profile }) });
+  }
+
+  async listArtifacts(runId: string): Promise<unknown[]> {
+    return this.request("/api/artifacts?run_id=" + encodeURIComponent(runId));
+  }
+
+  async getEvidenceCustody(evidenceId: string): Promise<unknown[]> {
+    return this.request("/api/evidence/" + encodeURIComponent(evidenceId) + "/custody");
+  }
+
+  async verifyCustodyChain(): Promise<{ valid: boolean; events_checked: number; first_invalid_event_id: number | null }> {
+    return this.request("/api/custody/verify");
+  }
+
+  async listHistoricalCases(query = ""): Promise<{ count: number; items: unknown[] }> {
+    const suffix = query ? "?q=" + encodeURIComponent(query) : "";
+    return this.request("/api/historical-cases" + suffix);
+  }
+
+  async getHistoricalCandidates(caseId: string): Promise<unknown> {
+    return this.request("/api/cases/" + encodeURIComponent(caseId) + "/historical-candidates");
+  }
+
+  async getHistoricalGraph(caseId: string): Promise<unknown> {
+    return this.request("/api/cases/" + encodeURIComponent(caseId) + "/historical-graph");
+  }
+
+  async listFindings(caseId: string): Promise<{ case_id: string; items: unknown[] }> {
+    return this.request("/api/cases/" + encodeURIComponent(caseId) + "/findings");
+  }
+
+  async createFinding(caseId: string, input: { title: string; statement: string; confidence?: string; limitations?: string[]; sources: Array<{ evidence_id: string; artifact_id?: number; rationale: string }> }): Promise<unknown> {
+    return this.request("/api/cases/" + encodeURIComponent(caseId) + "/findings", { method: "POST", body: JSON.stringify(input) });
+  }
+
+  async submitFinding(findingId: string): Promise<unknown> {
+    return this.request("/api/findings/" + encodeURIComponent(findingId) + "/submit", { method: "POST" });
+  }
+
+  async reviewFinding(findingId: string, decision: "accepted" | "rejected" | "needs_revision", note = ""): Promise<unknown> {
+    return this.request("/api/findings/" + encodeURIComponent(findingId) + "/review", { method: "POST", body: JSON.stringify({ decision, note }) });
+  }
+
+  async listReports(caseId: string): Promise<{ case_id: string; items: unknown[] }> {
+    return this.request("/api/cases/" + encodeURIComponent(caseId) + "/reports");
+  }
+
+  async createReport(caseId: string, title: string): Promise<unknown> {
+    return this.request("/api/cases/" + encodeURIComponent(caseId) + "/reports", { method: "POST", body: JSON.stringify({ title }) });
+  }
 }
 
 export function configuredApiBaseUrl(): string {
