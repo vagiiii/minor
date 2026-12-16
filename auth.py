@@ -27,6 +27,24 @@ def create_user(db, username, role):
     return token
 
 
+
+def has_case_access(db, username, role, case_id):
+    if role == "admin":
+        return True
+    return db.execute(
+        "SELECT 1 FROM case_members WHERE case_id=? AND username=?",
+        (case_id, username),
+    ).fetchone() is not None
+
+
+def require_case_access(case_id):
+    """Return False for non-members without disclosing whether a case exists."""
+    from .cases import get_case
+    if not case_id or not get_case(get_db(), case_id):
+        return False
+    return has_case_access(get_db(), g.user, g.role, case_id)
+
+
 def require_role(*roles):
     """Bearer-token auth. No roles given = any authenticated user."""
     def deco(fn):
@@ -44,6 +62,40 @@ def require_role(*roles):
             if roles and row["role"] not in roles:
                 return err("insufficient role", 403)
             g.user, g.role = row["username"], row["role"]
+            # Resolve resource identifiers consistently across nested and direct API routes.
+            db = get_db()
+            case_id = kwargs.get("case_id") or request.args.get("case_id")
+            evidence_id = kwargs.get("evidence_id") or request.args.get("evidence_id")
+            run_id = kwargs.get("run_id") or request.args.get("run_id")
+            finding_id = kwargs.get("finding_id")
+            report_id = kwargs.get("report_id")
+            body = request.get_json(silent=True) or {}
+            evidence_id = evidence_id or body.get("evidence_id")
+            if not case_id and evidence_id:
+                resource = db.execute("SELECT case_id FROM evidence WHERE evidence_id=?", (evidence_id,)).fetchone()
+                case_id = resource["case_id"] if resource else None
+                if resource is None:
+                    return err("resource not found", 404)
+            if not case_id and run_id:
+                resource = db.execute(
+                    "SELECT e.case_id FROM processing_runs r JOIN evidence e ON e.evidence_id=r.evidence_id WHERE r.run_id=?",
+                    (run_id,),
+                ).fetchone()
+                case_id = resource["case_id"] if resource else None
+                if resource is None:
+                    return err("resource not found", 404)
+            if not case_id and finding_id:
+                resource = db.execute("SELECT case_id FROM findings WHERE finding_id=?", (finding_id,)).fetchone()
+                case_id = resource["case_id"] if resource else None
+                if resource is None:
+                    return err("resource not found", 404)
+            if not case_id and report_id:
+                resource = db.execute("SELECT case_id FROM reports WHERE report_id=?", (report_id,)).fetchone()
+                case_id = resource["case_id"] if resource else None
+                if resource is None:
+                    return err("resource not found", 404)
+            if case_id and not has_case_access(db, g.user, g.role, case_id):
+                return err("resource not found", 404)
             return fn(*args, **kwargs)
         return wrapper
     return deco
