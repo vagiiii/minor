@@ -1743,3 +1743,38 @@ def test_upload_empty_file_leaves_no_temporary_file_or_record(client, admin_toke
         assert db.execute("SELECT COUNT(*) FROM evidence").fetchone()[0] == 0
         assert db.execute("SELECT COUNT(*) FROM custody_events").fetchone()[0] == baseline_custody
     assert not list(Path(app.config["QUARANTINE_DIR"]).glob(".incoming-*"))
+
+
+def test_case_list_pagination_search_sort_and_membership_scope(client, admin_token, reviewer_token):
+    case_ids = [
+        create_case(client, admin_token, "Alpha synthetic case"),
+        create_case(client, admin_token, "Bravo synthetic case"),
+        create_case(client, admin_token, "Charlie synthetic case"),
+    ]
+    client.post(f"/api/cases/{case_ids[1]}/members", json={"username": "test-reviewer"}, headers=headers(admin_token))
+    client.post(f"/api/cases/{case_ids[2]}/members", json={"username": "test-reviewer"}, headers=headers(admin_token))
+
+    first = client.get("/api/cases?page=1&per_page=1&sort=name", headers=headers(admin_token))
+    assert first.status_code == 200
+    payload = first.get_json()
+    assert payload["pagination"] == {
+        "page": 1, "per_page": 1, "total": 3, "pages": 3,
+        "has_previous": False, "has_next": True,
+    }
+    assert payload["items"][0]["title"] == "Alpha synthetic case"
+
+    second = client.get("/api/cases?page=2&per_page=1&sort=name", headers=headers(admin_token))
+    assert second.get_json()["items"][0]["title"] == "Bravo synthetic case"
+
+    searched = client.get("/api/cases?page=1&per_page=10&q=Charlie", headers=headers(admin_token))
+    assert searched.get_json()["pagination"]["total"] == 1
+    assert searched.get_json()["items"][0]["case_id"] == case_ids[2]
+
+    scoped = client.get("/api/cases?page=1&per_page=10", headers=headers(reviewer_token))
+    assert scoped.status_code == 200
+    assert {row["case_id"] for row in scoped.get_json()["items"]} == {case_ids[1], case_ids[2]}
+
+    invalid = client.get("/api/cases?page=0&per_page=10", headers=headers(admin_token))
+    assert invalid.status_code == 400
+    too_large = client.get("/api/cases?page=1&per_page=1000", headers=headers(admin_token))
+    assert too_large.status_code == 400
