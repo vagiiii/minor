@@ -438,7 +438,7 @@ def test_historical_graph_requires_explicit_investigator_link(client, admin_toke
     reviewed = client.post(
         f"/api/cases/{case_id}/historical-links/{reference_id}/review",
         json={"decision": "accepted", "note": "Synthetic test review; investigator confirmed relevance."},
-        headers=headers(reviewer_token),
+        headers=headers(admin_token),
     )
     assert reviewed.status_code == 200
     assert reviewed.get_json()["review_status"] == "accepted"
