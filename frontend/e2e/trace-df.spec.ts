@@ -250,7 +250,7 @@ test("runs a supported processing profile and inspects its source-linked artifac
   await page.getByLabel("Processing profile").selectOption("indicators");
   await page.getByRole("button", { name: "Run forensic processing" }).click();
 
-  await expect(page.getByText("RUN-001")).toBeVisible();
+  await expect(page.getByText("RUN-001", { exact: true })).toBeVisible();
   await expect(page.getByText("completed", { exact: true })).toBeVisible();
   await expect(page.getByText("198.51.100.25")).toBeVisible();
   await expect(page.getByText("indicator", { exact: true })).toBeVisible();
