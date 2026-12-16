@@ -54,13 +54,63 @@ def create_case():
 @require_role()
 def list_cases():
     db = get_db()
-    if g.role == "admin":
-        rows = db.execute("SELECT * FROM cases ORDER BY id")
+    paginated = any(key in request.args for key in ("page", "per_page", "q", "status", "sort"))
+    base = " FROM cases c"
+    params = []
+    if g.role != "admin":
+        base += " JOIN case_members m ON m.case_id=c.case_id WHERE m.username=?"
+        params.append(g.user)
     else:
-        rows = db.execute(
-            "SELECT c.* FROM cases c JOIN case_members m ON m.case_id=c.case_id "
-            "WHERE m.username=? ORDER BY c.id", (g.user,))
-    return jsonify([case_dict(db, r) for r in rows])
+        base += " WHERE 1=1"
+
+    query = (request.args.get("q") or "").strip()[:200]
+    if query:
+        pattern = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        base += " AND (c.case_id LIKE ? ESCAPE '\\\\' OR c.title LIKE ? ESCAPE '\\\\' "
+        base += "OR c.description LIKE ? ESCAPE '\\\\' OR c.created_by LIKE ? ESCAPE '\\\\')"
+        params.extend([pattern] * 4)
+
+    status = (request.args.get("status") or "").strip()
+    if status and status not in {"open", "in_progress", "under_review", "closed", "archived"}:
+        return err("invalid status filter", 400)
+    if status:
+        base += " AND c.status=?"
+        params.append(status)
+
+    sort_columns = {
+        "updated": "c.updated_at DESC, c.id DESC",
+        "created": "c.created_at DESC, c.id DESC",
+        "name": "c.title COLLATE NOCASE ASC, c.id ASC",
+        "evidence": "(SELECT COUNT(*) FROM evidence e WHERE e.case_id=c.case_id) DESC, c.id DESC",
+    }
+    sort = request.args.get("sort", "updated")
+    if sort not in sort_columns:
+        return err("invalid sort order", 400)
+
+    if not paginated:
+        rows = db.execute("SELECT c.*" + base + " ORDER BY c.id", params)
+        return jsonify([case_dict(db, row) for row in rows])
+
+    try:
+        page = int(request.args.get("page", "1"))
+        per_page = int(request.args.get("per_page", "25"))
+    except (TypeError, ValueError):
+        return err("page and per_page must be integers", 400)
+    if page < 1 or per_page < 1 or per_page > 100:
+        return err("page must be positive and per_page must be between 1 and 100", 400)
+
+    total = db.execute("SELECT COUNT(*)" + base, params).fetchone()[0]
+    rows = db.execute(
+        "SELECT c.*" + base + " ORDER BY " + sort_columns[sort] + " LIMIT ? OFFSET ?",
+        [*params, per_page, (page - 1) * per_page],
+    )
+    pages = (total + per_page - 1) // per_page
+    return jsonify({
+        "items": [case_dict(db, row) for row in rows],
+        "pagination": {"page": page, "per_page": per_page, "total": total, "pages": pages,
+                       "has_previous": page > 1, "has_next": page < pages},
+        "filters": {"q": query, "status": status or None, "sort": sort},
+    })
 
 
 @bp.get("/<case_id>")
