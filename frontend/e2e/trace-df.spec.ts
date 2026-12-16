@@ -727,3 +727,38 @@ test("submits evidence-scoped agent tasks and reloads persisted task results", a
   expect(agentRuns).toBe(1);
   expect(taskReads).toBeGreaterThanOrEqual(2);
 });
+
+
+test("promotes a source-grounded agent suggestion into an editable finding draft", async ({ page }) => {
+  await installApiMock(page, async (path, method) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
+    if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
+    if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
+    if (path === "/api/agents/tasks?case_id=CASE-001" && method === "GET") return { body: { items: [{
+      task_id: "TASK-SUGGESTION-001", agent_id: "artifact_review", status: "completed",
+      objective: "Review synthetic evidence",
+      result: { suggested_finding: {
+        title: "Suspicious marker observed",
+        statement: "The source contains a marker requiring investigator interpretation.",
+        confidence: "moderate",
+        evidence_id: "EVD-001",
+        source_rationale: "Marker is present in the original registered text file.",
+      } },
+      provenance: { source: "synthetic-e2e" },
+    }] } };
+    if (path === "/api/cases/CASE-001/findings" && method === "GET") return { body: { case_id: "CASE-001", items: [] } };
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
+  await page.goto("/");
+  await enterConnectedMode(page);
+  await page.getByRole("button", { name: "Cases log" }).click();
+  await page.getByRole("button", { name: /Open API Training Investigation, case CASE-001/ }).click();
+  await page.getByRole("navigation", { name: "Case workspace sections" }).getByRole("button", { name: "AI operations" }).click();
+  await page.getByRole("button", { name: "Prepare source-linked finding draft" }).click();
+  await expect(page.getByRole("heading", { name: "Investigator findings" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Finding title" })).toHaveValue("Suspicious marker observed");
+  await expect(page.getByRole("textbox", { name: "Statement" })).toHaveValue("The source contains a marker requiring investigator interpretation.");
+  await expect(page.getByRole("combobox", { name: "Source evidence" })).toHaveValue("EVD-001");
+  await expect(page.getByRole("textbox", { name: "Source rationale" })).toHaveValue("Marker is present in the original registered text file.");
+});
