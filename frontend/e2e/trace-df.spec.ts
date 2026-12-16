@@ -45,11 +45,33 @@ async function installApiMock(
     const authorization = request.headers().authorization;
     if (authorization) authorizationHeaders.push(authorization);
     const requestPath = new URL(request.url()).pathname;
-    const result = requestPath === "/api/auth/login" && request.method() === "POST"
+    let result = requestPath === "/api/auth/login" && request.method() === "POST"
       ? { body: { access_token: TEST_TOKEN, token_type: "Bearer", expires_at: "2026-12-17T00:00:00Z" } }
       : requestPath === "/api/me" && request.method() === "GET"
         ? { body: { username: "e2e-investigator", role: "admin" } }
         : await respond(requestPath, request.method(), route);
+    const requestUrl = new URL(request.url());
+    if (requestPath === "/api/cases" && request.method() === "GET" && requestUrl.searchParams.has("page") && Array.isArray(result.body)) {
+      const all = result.body as Array<Record<string, unknown>>;
+      const page = Math.max(1, Number(requestUrl.searchParams.get("page")) || 1);
+      const perPage = Math.max(1, Number(requestUrl.searchParams.get("per_page")) || 25);
+      const query = (requestUrl.searchParams.get("q") || "").toLowerCase();
+      const status = requestUrl.searchParams.get("status") || "";
+      const sort = requestUrl.searchParams.get("sort") || "updated";
+      let filtered = all.filter((item) =>
+        (!query || [item.case_id, item.title, item.description, item.created_by].some((value) => String(value ?? "").toLowerCase().includes(query))) &&
+        (!status || item.status === status)
+      );
+      if (sort === "name") filtered = filtered.sort((a, b) => String(a.title).localeCompare(String(b.title)));
+      else if (sort === "evidence") filtered = filtered.sort((a, b) => Number(b.evidence_count ?? 0) - Number(a.evidence_count ?? 0));
+      else filtered = filtered.sort((a, b) => String(b.updated_at ?? "").localeCompare(String(a.updated_at ?? "")) || String(b.case_id).localeCompare(String(a.case_id)));
+      const pages = Math.ceil(filtered.length / perPage);
+      result = { ...result, body: {
+        items: filtered.slice((page - 1) * perPage, page * perPage),
+        pagination: { page, per_page: perPage, total: filtered.length, pages, has_previous: page > 1, has_next: page < pages },
+        filters: { q: query, status: status || null, sort },
+      } };
+    }
     await route.fulfill({
       status: result.status ?? 200,
       contentType: result.contentType ?? "application/json",
@@ -434,4 +456,35 @@ test("allows an administrator to assign an existing investigator to a case", asy
   await expect(page.getByRole("form", { name: "Assign investigator to API Training Investigation" })).toHaveCount(0);
   expect(authorizationHeaders.length).toBeGreaterThan(0);
   expect(authorizationHeaders.every((header) => header === "Bearer " + TEST_TOKEN)).toBe(true);
+});
+
+
+test("paginates the connected case register on the server and applies search filters", async ({ page }) => {
+  const manyCases = Array.from({ length: 26 }, (_, index) => ({
+    ...TEST_CASE,
+    case_id: "CASE-" + String(index + 1).padStart(3, "0"),
+    title: "Synthetic paginated case " + String(index + 1).padStart(3, "0"),
+    description: index === 0 ? "Unique pagination search marker" : "Synthetic fixture",
+    updated_at: "2026-12-17T08:00:00Z",
+  }));
+  await installApiMock(page, async (path, method) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: manyCases };
+    if (path === "/api/evidence" && method === "GET") return { body: [] };
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
+
+  await page.goto("/");
+  await enterConnectedMode(page);
+  await page.getByRole("button", { name: "Cases log" }).click();
+
+  await expect(page.getByText("DISPLAYING 1–25 OF 26")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open Synthetic paginated case 026, case CASE-026" })).toBeVisible();
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText("DISPLAYING 26–26 OF 26")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open Synthetic paginated case 001, case CASE-001" })).toBeVisible();
+
+  await page.getByLabel("Search cases").fill("Unique pagination search marker");
+  await expect(page.getByText("DISPLAYING 1–1 OF 1")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open Synthetic paginated case 001, case CASE-001" })).toBeVisible();
 });
