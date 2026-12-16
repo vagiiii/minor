@@ -77,40 +77,61 @@ def upload():
 
     qdir = current_app.config["QUARANTINE_DIR"]
     tmp = os.path.join(qdir, f".incoming-{uuid.uuid4().hex}")
-    sha, size, head = hashlib.sha256(), 0, b""
-    with open(tmp, "wb") as out:
-        for chunk in iter(lambda: f.stream.read(1 << 20), b""):
-            sha.update(chunk)
-            size += len(chunk)
-            if len(head) < 4096:
-                head += chunk[: 4096 - len(head)]
-            out.write(chunk)
-    if size == 0:
-        os.remove(tmp)
-        return err("empty file")
+    final = None
+    committed = False
+    try:
+        sha, size, head = hashlib.sha256(), 0, b""
+        with open(tmp, "xb") as out:
+            for chunk in iter(lambda: f.stream.read(1 << 20), b""):
+                sha.update(chunk)
+                size += len(chunk)
+                if len(head) < 4096:
+                    head += chunk[: 4096 - len(head)]
+                out.write(chunk)
+            out.flush()
+            os.fsync(out.fileno())
+        if size == 0:
+            return err("empty file")
 
-    name = clean_name(f.filename)
-    ident = forensic.identify(head)
-    claimed = mimetypes.guess_type(name)[0]
-    metadata = {"size": size, "mime": ident["mime"], "type_label": ident["label"], "is_text": ident["is_text"],
-                "identified_by": ident["basis"], "claimed_mime_from_extension": claimed,
-                "extension_mismatch": bool(claimed and ident["mime"] in STRICT_MIMES and claimed != ident["mime"])}
-    classification = (request.form.get("classification") or "unclassified").strip()[:50]
-    now = now_iso()
-    cur = db.execute(
-        "INSERT INTO evidence(case_id, original_name, size, sha256, mime, classification, metadata_json,"
-        " added_by, added_at) VALUES(?,?,?,?,?,?,?,?,?)",
-        (case["case_id"], name, size, sha.hexdigest(), ident["mime"], classification,
-         json.dumps(metadata), g.user, now))
-    evidence_id = f"EVD-{cur.lastrowid:03d}"
-    final = os.path.join(qdir, evidence_id)
-    os.replace(tmp, final)
-    os.chmod(final, 0o444)  # quarantined originals are read-only
-    db.execute("UPDATE evidence SET evidence_id=?, stored_name=? WHERE id=?", (evidence_id, evidence_id, cur.lastrowid))
-    record(db, case["case_id"], evidence_id, "acquired", g.user,
-           {"original_name": name, "size": size, "sha256": sha.hexdigest()})
-    record(db, case["case_id"], evidence_id, "quarantined", g.user, {"stored_as": evidence_id, "read_only": True})
-    return jsonify(ev_dict(get_evidence(db, evidence_id))), 201
+        name = clean_name(f.filename)
+        ident = forensic.identify(head)
+        claimed = mimetypes.guess_type(name)[0]
+        metadata = {"size": size, "mime": ident["mime"], "type_label": ident["label"], "is_text": ident["is_text"],
+                    "identified_by": ident["basis"], "claimed_mime_from_extension": claimed,
+                    "extension_mismatch": bool(claimed and ident["mime"] in STRICT_MIMES and claimed != ident["mime"])}
+        classification = (request.form.get("classification") or "unclassified").strip()[:50]
+        now = now_iso()
+        cur = db.execute(
+            "INSERT INTO evidence(case_id, original_name, size, sha256, mime, classification, metadata_json,"
+            " added_by, added_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            (case["case_id"], name, size, sha.hexdigest(), ident["mime"], classification,
+             json.dumps(metadata), g.user, now))
+        evidence_id = f"EVD-{cur.lastrowid:03d}"
+        final = os.path.join(qdir, evidence_id)
+        os.replace(tmp, final)
+        os.chmod(final, 0o444)
+        db.execute("UPDATE evidence SET evidence_id=?, stored_name=? WHERE id=?",
+                   (evidence_id, evidence_id, cur.lastrowid))
+        record(db, case["case_id"], evidence_id, "acquired", g.user,
+               {"original_name": name, "size": size, "sha256": sha.hexdigest()}, commit=False)
+        record(db, case["case_id"], evidence_id, "quarantined", g.user,
+               {"stored_as": evidence_id, "read_only": True}, commit=False)
+        db.commit()
+        committed = True
+        return jsonify(ev_dict(get_evidence(db, evidence_id))), 201
+    except Exception:
+        db.rollback()
+        current_app.logger.exception("Evidence acquisition failed; rolling back incomplete upload")
+        return err("evidence upload failed; no evidence record was committed", 500)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        if not committed and final and os.path.exists(final):
+            try:
+                os.chmod(final, 0o600)
+                os.remove(final)
+            except OSError:
+                current_app.logger.exception("Unable to remove incomplete quarantined upload")
 
 
 @bp.get("")
