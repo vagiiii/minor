@@ -371,7 +371,8 @@ export class TraceDfApi {
   async exportReportMarkdown(reportId: string): Promise<string> {
     return this.request<string>("/api/reports/" + encodeURIComponent(reportId) + "/export.md");
   }
-\n  async createReport(caseId: string, title: string): Promise<unknown> {
+
+  async createReport(caseId: string, title: string): Promise<unknown> {
     return this.request("/api/cases/" + encodeURIComponent(caseId) + "/reports", { method: "POST", body: JSON.stringify({ title }) });
   }
 }
