@@ -109,6 +109,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [findingConfidence, setFindingConfidence] = useState<"low"|"moderate"|"high"|"undetermined">("undetermined");
   const [findingSourceId, setFindingSourceId] = useState("");
   const [findingRationale, setFindingRationale] = useState("");
+  const [findingLimitations, setFindingLimitations] = useState("Requires independent investigator review against the original source.");
   const [findingBusy, setFindingBusy] = useState(false);
   const [findingError, setFindingError] = useState("");
   const [findingNotice, setFindingNotice] = useState("");
@@ -187,6 +188,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     setFindingTitle(suggestion.title.slice(0, 200));
     setFindingStatement(suggestion.statement.slice(0, 10000));
     setFindingRationale(suggestion.rationale.slice(0, 2000));
+    setFindingLimitations("Agent-generated suggestion; independently verify against original source.");
     setFindingSourceId(suggestion.evidenceId);
     setFindingConfidence(suggestion.confidence);
     setFindingNotice("Agent suggestion copied into the finding editor. Verify every statement and source against the original evidence before saving.");
@@ -413,11 +415,11 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
       await session.api.createFinding(caseId, {
         title: findingTitle.trim(), statement: findingStatement.trim(), confidence: findingConfidence,
         sources: [{ evidence_id: findingSourceId, rationale: findingRationale.trim() }],
-        limitations: ["Requires independent investigator review against the original source."],
+        limitations: findingLimitations.split("\n").map((value) => value.trim()).filter(Boolean),
       });
       const latest = await session.api.listFindings(caseId);
       setFindingRecords(latest.items as typeof findingRecords);
-      setFindingTitle(""); setFindingStatement(""); setFindingRationale(""); setFindingSourceId("");
+      setFindingTitle(""); setFindingStatement(""); setFindingRationale(""); setFindingSourceId(""); setFindingLimitations("Requires independent investigator review against the original source.");
       setFindingNotice("Source-linked finding draft saved and reloaded from the backend. It has not been approved.");
     } catch (cause) { setFindingError(cause instanceof Error ? cause.message : "Could not create finding."); }
     finally { setFindingBusy(false); }
@@ -870,6 +872,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
               <label className="report-preparation-note">Confidence<select value={findingConfidence} onChange={(event)=>setFindingConfidence(event.target.value as typeof findingConfidence)}><option value="undetermined">Undetermined</option><option value="low">Low</option><option value="moderate">Moderate</option><option value="high">High</option></select></label>
               <label className="report-preparation-note">Source evidence<select value={findingSourceId} onChange={(event)=>setFindingSourceId(event.target.value)}><option value="">Select evidence…</option>{apiEvidenceRecords.map((record)=><option key={record.id} value={record.id}>{record.id} · {record.name}</option>)}</select></label>
               <label className="report-preparation-note">Source rationale<input maxLength={2000} value={findingRationale} onChange={(event)=>setFindingRationale(event.target.value)} placeholder="Explain exactly what this source supports."/></label>
+              <label className="report-preparation-note">Limitations (one per line)<textarea rows={3} maxLength={4000} value={findingLimitations} onChange={(event)=>setFindingLimitations(event.target.value)} placeholder="Record uncertainty, gaps, alternative explanations and verification still required."/></label>
               <button type="button" className="button-primary" disabled={findingBusy||!findingTitle.trim()||!findingStatement.trim()||!findingSourceId||!findingRationale.trim()} onClick={()=>void createServerFinding()}>{findingBusy?"Saving…":"Save source-linked finding draft"}</button>
             </div>
             {findingError&&<p className="login-error" role="alert">{findingError}</p>}
