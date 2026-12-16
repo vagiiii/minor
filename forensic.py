@@ -747,6 +747,112 @@ def parse_filesystem_boot_metadata(path, partition_offset, partition_length):
     return None, None
 
 
+
+def parse_fat32_root_directory(path, partition_offset, partition_length, info,
+                               max_entries=10000, max_clusters=4096):
+    """Enumerate bounded FAT32 root-directory records without modifying the image."""
+    if info.get("filesystem") != "FAT32":
+        return [], []
+    bps = info["bytes_per_sector"]
+    spc = info["sectors_per_cluster"]
+    reserved = info["reserved_sectors"]
+    fat_count = info["fat_count"]
+    fat_sectors = info["fat_size_sectors"]
+    root_cluster = info.get("root_cluster")
+    total_sectors = info["total_sectors"]
+    cluster_count = info.get("cluster_count") or (
+        (total_sectors - reserved - fat_count * fat_sectors) // spc
+    )
+    if (bps not in (512, 1024, 2048, 4096) or not spc or
+            spc > 128 or spc & (spc - 1) or not reserved or
+            not fat_count or fat_count > 4 or not fat_sectors or
+            not root_cluster or root_cluster < 2 or
+            root_cluster >= cluster_count + 2):
+        return [], ["FAT32 root-directory geometry is invalid; traversal skipped."]
+    data_sector = reserved + fat_count * fat_sectors
+    cluster_bytes = bps * spc
+    fat_offset = partition_offset + reserved * bps
+    fat_length = fat_sectors * bps
+    data_length = total_sectors * bps
+    if data_length > partition_length or fat_length > partition_length - reserved * bps:
+        return [], ["FAT32 allocation metadata exceeds partition bounds; traversal skipped."]
+    artifacts, limitations, visited = [], [], set()
+    current = root_cluster
+    try:
+        with open(path, "rb") as image:
+            for _ in range(min(max_clusters, cluster_count)):
+                if current < 2 or current >= cluster_count + 2 or current in visited:
+                    limitations.append("FAT32 root cluster chain contains an invalid pointer or loop; traversal stopped.")
+                    break
+                visited.add(current)
+                relative = (data_sector + (current - 2) * spc) * bps
+                if relative < 0 or relative + cluster_bytes > partition_length:
+                    limitations.append("FAT32 root cluster exceeds partition bounds; traversal stopped.")
+                    break
+                image.seek(partition_offset + relative)
+                cluster = image.read(cluster_bytes)
+                if len(cluster) != cluster_bytes:
+                    limitations.append("FAT32 root cluster is truncated; traversal stopped.")
+                    break
+                for offset in range(0, len(cluster), 32):
+                    entry = cluster[offset:offset + 32]
+                    if len(entry) < 32:
+                        break
+                    first = entry[0]
+                    if first == 0x00:
+                        return artifacts, limitations
+                    if entry[11] == 0x0F:
+                        continue
+                    deleted = first == 0xE5
+                    raw_name = entry[:11]
+                    if deleted:
+                        name = "[deleted FAT32 directory entry]"
+                    else:
+                        base = raw_name[:8].decode("ascii", "replace").rstrip()
+                        ext = raw_name[8:11].decode("ascii", "replace").rstrip()
+                        name = base + (("." + ext) if ext else "")
+                    attributes = entry[11]
+                    if attributes & 0x08:
+                        continue
+                    cluster_high = struct.unpack("<H", entry[20:22])[0]
+                    cluster_low = struct.unpack("<H", entry[26:28])[0]
+                    first_cluster = (cluster_high << 16) | cluster_low
+                    file_size = struct.unpack("<I", entry[28:32])[0]
+                    artifacts.append(("filesystem_directory_entry", name[:255], None, None, {
+                        "filesystem": "FAT32", "deleted_entry": deleted,
+                        "attributes": attributes, "directory": bool(attributes & 0x10),
+                        "first_cluster": first_cluster, "size_bytes": file_size,
+                        "short_name_raw_hex": raw_name.hex(),
+                        "partition_offset_bytes": partition_offset,
+                        "directory_cluster": current, "entry_offset_in_cluster": offset,
+                        "metadata_only": True,
+                    }))
+                    if len(artifacts) >= max_entries:
+                        limitations.append("FAT32 directory entry count reached its safety limit.")
+                        return artifacts, limitations
+                fat_entry_offset = current * 4
+                if fat_entry_offset + 4 > fat_length:
+                    limitations.append("FAT32 allocation-table entry exceeds FAT bounds; traversal stopped.")
+                    break
+                image.seek(fat_offset + fat_entry_offset)
+                raw_next = image.read(4)
+                if len(raw_next) != 4:
+                    limitations.append("FAT32 allocation-table entry is truncated; traversal stopped.")
+                    break
+                next_cluster = struct.unpack("<I", raw_next)[0] & 0x0FFFFFFF
+                if next_cluster >= 0x0FFFFFF8:
+                    break
+                if next_cluster == 0x0FFFFFF7 or next_cluster < 2:
+                    limitations.append("FAT32 root cluster chain contains a free or bad-cluster marker; traversal stopped.")
+                    break
+                current = next_cluster
+            else:
+                limitations.append("FAT32 root-directory traversal reached its cluster safety limit.")
+    except (OSError, ValueError, struct.error, OverflowError):
+        return artifacts, limitations + ["FAT32 root-directory traversal failed safely."]
+    return artifacts, limitations
+
+
 def enrich_disk_filesystem_metadata(path, result):
     """Add bounded filesystem geometry for partition entries without reading file contents."""
     extra, limitations = [], []
@@ -758,6 +864,12 @@ def enrich_disk_filesystem_metadata(path, result):
         if info:
             extra.append(("filesystem_metadata", info["filesystem"], None, None,
                           {"partition": value, **info}))
+            if info["filesystem"] == "FAT32":
+                directory, directory_limits = parse_fat32_root_directory(
+                    path, metadata["byte_offset_512"], metadata["byte_length_512"], info)
+                extra.extend((kind, name, line_no, timestamp, {**data, "partition": value})
+                             for kind, name, line_no, timestamp, data in directory)
+                limitations.extend(f"{value}: {item}" for item in directory_limits)
         elif warning:
             limitations.append(f"{value}: {warning}")
     result["artifacts"].extend(extra)
