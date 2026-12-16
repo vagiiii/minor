@@ -241,9 +241,15 @@ def list_tasks():
     if not has_case_access(db, g.user, g.role, case_id):
         return err("case not found", 404)
     rows = db.execute(
-        "SELECT task_id, case_id, agent_id, objective, status, created_by, created_at "
-        "FROM agent_tasks WHERE case_id=? ORDER BY created_at DESC LIMIT 100", (case_id,))
-    return jsonify({"items": [dict(row) for row in rows]})
+        "SELECT task_id, case_id, agent_id, objective, status, result_json, limitations_json, created_by, created_at "
+        "FROM agent_tasks WHERE case_id=? ORDER BY created_at DESC, rowid DESC LIMIT 50", (case_id,))
+    items = []
+    for row in rows:
+        item = dict(row)
+        item["result"] = json.loads(item.pop("result_json"))
+        item["limitations"] = json.loads(item.pop("limitations_json"))
+        items.append(item)
+    return jsonify({"items": items, "count": len(items), "case_id": case_id})
 
 
 @bp.get("/tasks/<task_id>")
