@@ -73,12 +73,39 @@ export function CasesLog({ onNavigate, reducedMotion }: {
   };
 
   const filtered = useMemo(() => {
+    if (sourceIsApi) return apiPageCases;
     const needle = query.trim().toLowerCase();
     return cases.filter((item) =>
       (status === "All" || item.status === status) &&
       (!needle || [item.id, item.name, item.category, item.owner].some((value) => value.toLowerCase().includes(needle))),
     ).sort((a, b) => sort === "name" ? a.name.localeCompare(b.name) : sort === "evidence" ? b.evidence - a.evidence : Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
-  }, [cases, query, status, sort]);
+  }, [sourceIsApi, apiPageCases, cases, query, status, sort]);
+
+  useEffect(() => {
+    if (!sourceIsApi || !session?.api) return;
+    let active = true;
+    setPageLoading(true);
+    setPageError("");
+    const timer = window.setTimeout(() => {
+      const apiStatus: Record<string, string> = { Active: "open", Processing: "in_progress", Review: "under_review", Closed: "closed" };
+      session.api!.listCasesPage({
+        page, perPage: pageSize, query, status: status === "All" ? "" : apiStatus[status],
+        sort: sort === "name" ? "name" : sort === "evidence" ? "evidence" : "updated",
+      }).then((result) => {
+        if (!active) return;
+        setApiPageCases(result.items);
+        setPageTotal(result.pagination.total);
+        setPageCount(result.pagination.pages);
+      }).catch((error: unknown) => {
+        if (!active) return;
+        setPageError(error instanceof Error ? error.message : "Unable to load this case page.");
+        setApiPageCases([]);
+      }).finally(() => {
+        if (active) setPageLoading(false);
+      });
+    }, 180);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [sourceIsApi, session?.api, page, pageSize, query, status, sort]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -167,6 +194,8 @@ export function CasesLog({ onNavigate, reducedMotion }: {
     }
   };
 
+  useEffect(() => { setPage(1); }, [query, status, sort]);
+
   const statusClass = (value: CaseStatus) => "case-status-chip case-status-" + value.toLowerCase();
 
   return (
@@ -193,7 +222,7 @@ export function CasesLog({ onNavigate, reducedMotion }: {
           <label className="module-select"><Filter size={14}/><select aria-label="Filter cases by status" value={status} onChange={e=>setStatus(e.target.value as "All"|CaseStatus)}>{statusOptions.map(x=><option key={x}>{x}</option>)}</select><ChevronDown size={13}/></label>
           <label className="module-select"><span className="module-kicker">SORT</span><select aria-label="Sort cases" value={sort} onChange={e=>setSort(e.target.value as typeof sort)}><option value="updated">Recently updated</option><option value="name">Case name</option><option value="evidence">Evidence count</option></select><ChevronDown size={13}/></label>
         </div>
-        <div className="cases-card-list">
+        {pageError && <p className="login-error" role="alert">{pageError}</p>}\n        <div className="cases-card-list" aria-busy={pageLoading}>
           {filtered.map((item,index)=>(
             <motion.article key={item.id} className="cases-directory-row" initial={reducedMotion?false:{opacity:0,y:10}} animate={{opacity:1,y:0}} transition={{delay:reducedMotion?0:index*.035}}>
               <button className="cases-directory-open" onClick={()=>onNavigate("/cases/"+encodeURIComponent(item.id)+"/overview")} aria-label={`Open ${item.name}, case ${item.id}`}>
@@ -210,7 +239,14 @@ export function CasesLog({ onNavigate, reducedMotion }: {
           ))}
           {!filtered.length && <div className="cases-directory-empty"><FolderKanban size={22}/><strong>No cases found</strong><span>Try another search or remove the status filter.</span><button className="secondary-button" onClick={()=>{setQuery("");setStatus("All");}}>Clear filters</button></div>}
         </div>
-        <div className="cases-register-foot"><span>{sourceIsApi ? "CONNECTED SERVER REGISTER · API AUTHORITATIVE" : "LOCAL BROWSER DEMO · NOT A SERVER REGISTER"}</span><span>DISPLAYING {filtered.length} CASES</span></div>
+        <div className="cases-register-foot"><span>{sourceIsApi ? "CONNECTED SERVER REGISTER · API AUTHORITATIVE" : "LOCAL BROWSER DEMO · NOT A SERVER REGISTER"}</span><span>{sourceIsApi ? "DISPLAYING " + (pageTotal ? (page - 1) * pageSize + 1 : 0) + "–" + Math.min(page * pageSize, pageTotal) + " OF " + pageTotal : "DISPLAYING " + filtered.length + " CASES"}</span></div>
+        {sourceIsApi && <nav aria-label="Case register pages" className="cases-register-pagination" style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,padding:"14px 18px",borderTop:"1px solid var(--line, rgba(255,255,255,.1))"}}>
+          <span aria-live="polite">{pageLoading ? "Loading cases…" : "Page " + page + " of " + Math.max(1,pageCount)}</span>
+          <div style={{display:"flex",gap:8}}>
+            <button type="button" className="secondary-button" disabled={pageLoading || page <= 1} onClick={()=>setPage(value=>Math.max(1,value-1))}>Previous</button>
+            <button type="button" className="secondary-button" disabled={pageLoading || pageCount === 0 || page >= pageCount} onClick={()=>setPage(value=>Math.min(pageCount,value+1))}>Next</button>
+          </div>
+        </nav>}
       </section>
 
       {creating && <div className="module-modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setCreating(false);}}><form className="module-modal" role="dialog" aria-modal="true" aria-labelledby="new-case-title" onSubmit={submit}>
