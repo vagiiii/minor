@@ -320,6 +320,13 @@ export class TraceDfApi {
     return this.request("/api/cases/" + encodeURIComponent(caseId) + "/historical-candidates");
   }
 
+  async linkHistoricalCase(caseId: string, historicalCaseId: number, rationale: string, relevance = "contextual"): Promise<unknown> {
+    return this.request("/api/cases/" + encodeURIComponent(caseId) + "/historical-links", {
+      method: "POST",
+      body: JSON.stringify({ historical_case_id: historicalCaseId, rationale, relevance }),
+    });
+  }
+
   async getHistoricalGraph(caseId: string): Promise<unknown> {
     return this.request("/api/cases/" + encodeURIComponent(caseId) + "/historical-graph");
   }
