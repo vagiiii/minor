@@ -73,12 +73,12 @@ The backend code currently sits at the repository root as a Python package. It h
 | Case assignment and case detail editing | Not implemented |
 | Per-case access control and ownership policy | Not implemented |
 | User administration API | CLI create-user only |
-| Full disk-image parsing | Not implemented; EWF/disk formats are identified, specialist adapter required |
+| Disk-image parsing | MBR/GPT partition tables with CRC checks; bounded NTFS/FAT/exFAT/ext boot/superblock geometry only; no filesystem traversal/recovery |
 | Memory forensics with Volatility 3 | Not implemented |
-| PCAP/PCAPNG parsing | Not implemented; formats are identified, adapter required |
+| PCAP/PCAPNG parsing | Classic PCAP and bounded PCAPNG Ethernet Enhanced Packet Blocks; no stream reassembly or payload decoding |
 | UTF-16 / broad structured log parsing | Not implemented in current deterministic parser |
 | Background job queue, worker, cancellation and retry | Not implemented; current processing endpoint executes synchronously in the request |
-| AI agent orchestration or LLM reasoning | Not implemented |
+| AI agent orchestration or LLM reasoning | Five deterministic read-only workflows plus optional constrained LLM synthesis; autonomous tool orchestration not implemented |
 | Findings store, approvals/review workflow | Not implemented |
 | Report composition, PDF/DOCX generation and export | Not implemented |
 | Graph database or semantic entity resolution | Not implemented; SQLite-backed exact-indicator response only |
