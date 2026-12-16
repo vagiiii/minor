@@ -642,3 +642,85 @@ def test_finding_review_and_report_generation_require_sources_and_preserve_audit
     assert "finding_reviewed" in actions
     assert "report_generated" in actions
 
+
+
+def test_analyst_assist_tasks_are_persisted_audited_and_case_scoped(client, app, admin_token):
+    case_id = create_case(client, admin_token, "Synthetic analyst-assist case")
+    uploaded = upload_text(
+        client, admin_token, case_id,
+        b"2026-02-03T04:05:06Z synthetic review event 198.51.100.77\\n",
+    )
+    assert uploaded.status_code == 201
+    evidence_id = uploaded.get_json()["evidence_id"]
+
+    catalogue = client.get("/api/agents/catalogue", headers=headers(admin_token))
+    assert catalogue.status_code == 200
+    catalogue_items = catalogue.get_json()["items"]
+    assert {item["agent_id"] for item in catalogue_items} == {
+        "evidence_inventory", "artifact_review", "timeline_review",
+        "correlation_review", "historical_review",
+    }
+    assert all(item["execution"] == "deterministic_read_only" for item in catalogue_items)
+    assert all(item["writes_findings"] is False for item in catalogue_items)
+
+    executed = client.post(
+        "/api/agents/run",
+        json={"case_id": case_id, "agent_id": "evidence_inventory",
+              "objective": "Review synthetic evidence intake and integrity metadata."},
+        headers=headers(admin_token),
+    )
+    assert executed.status_code == 201, executed.get_json()
+    result = executed.get_json()
+    assert result["case_id"] == case_id
+    assert result["created_by"] == "test-admin"
+    assert result["result"]["execution_mode"] == "deterministic_read_only"
+    assert result["result"]["status"] == "completed"
+    assert evidence_id in [item["evidence_ref"] for item in result["result"]["observations"]]
+    assert result["result"]["limitations"]
+
+    task_id = result["task_id"]
+    task = client.get(f"/api/agents/tasks/{task_id}", headers=headers(admin_token))
+    assert task.status_code == 200
+    assert task.get_json()["result"]["agent_id"] == "evidence_inventory"
+    assert task.get_json()["limitations"]
+
+    task_list = client.get(f"/api/agents/tasks?case_id={case_id}", headers=headers(admin_token))
+    assert task_list.status_code == 200
+    assert any(item["task_id"] == task_id for item in task_list.get_json()["items"])
+
+    activity = client.get(f"/api/cases/{case_id}/activity", headers=headers(admin_token))
+    assert any(event["action"] == "agent_task_completed" for event in activity.get_json())
+
+    outsider = create_user_token(app, "agent-task-outsider", "investigator")
+    assert client.get(f"/api/agents/tasks?case_id={case_id}", headers=headers(outsider)).status_code == 404
+    assert client.get(f"/api/agents/tasks/{task_id}", headers=headers(outsider)).status_code == 404
+    assert client.post(
+        "/api/agents/run",
+        json={"case_id": case_id, "agent_id": "evidence_inventory"},
+        headers=headers(outsider),
+    ).status_code == 404
+
+
+def test_analyst_assist_rejects_unknown_agent_and_invalid_objective(client, admin_token):
+    case_id = create_case(client, admin_token, "Synthetic analyst validation case")
+    unknown = client.post(
+        "/api/agents/run",
+        json={"case_id": case_id, "agent_id": "autonomous_approver"},
+        headers=headers(admin_token),
+    )
+    assert unknown.status_code == 400
+    assert unknown.get_json()["error"] == "unsupported agent_id"
+
+    empty_objective = client.post(
+        "/api/agents/run",
+        json={"case_id": case_id, "agent_id": "evidence_inventory", "objective": "   "},
+        headers=headers(admin_token),
+    )
+    assert empty_objective.status_code == 400
+
+    oversized_objective = client.post(
+        "/api/agents/run",
+        json={"case_id": case_id, "agent_id": "evidence_inventory", "objective": "x" * 601},
+        headers=headers(admin_token),
+    )
+    assert oversized_objective.status_code == 400
