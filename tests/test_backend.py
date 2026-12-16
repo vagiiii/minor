@@ -1440,3 +1440,28 @@ def test_pcapng_enforces_total_input_byte_budget(tmp_path):
     assert result["supported"] is False
     assert any("budget" in item.lower() or "no supported" in item.lower()
                for item in result["limitations"])
+
+
+def test_llm_synthesis_rejects_provider_urls_with_credentials_or_query(monkeypatch):
+    import minor.llm_agents as llm_agents
+
+    monkeypatch.setenv("TRACE_DF_LLM_API_KEY", "synthetic-test-key")
+    monkeypatch.setenv("TRACE_DF_LLM_MODEL", "synthetic-model")
+    for url in (
+        "https://user:password@provider.example.test/v1",
+        "https://provider.example.test/v1?redirect=http://attacker.test",
+        "https://provider.example.test/v1#fragment",
+    ):
+        monkeypatch.setenv("TRACE_DF_LLM_BASE_URL", url)
+        with pytest.raises(llm_agents.LLMConfigurationError):
+            llm_agents.synthesize("CASE-1", [])
+
+
+def test_llm_synthesis_request_context_has_hard_size_limit(monkeypatch):
+    import minor.llm_agents as llm_agents
+
+    monkeypatch.setenv("TRACE_DF_LLM_API_KEY", "synthetic-test-key")
+    monkeypatch.setenv("TRACE_DF_LLM_MODEL", "synthetic-model")
+    monkeypatch.setenv("TRACE_DF_LLM_BASE_URL", "https://provider.example.test/v1")
+    with pytest.raises(RuntimeError, match="256 KiB"):
+        llm_agents.synthesize("CASE-1", [{"observations": [{"large": "x" * (300 * 1024)}]}])
