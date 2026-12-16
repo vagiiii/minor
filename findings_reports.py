@@ -470,7 +470,7 @@ def _pdf_safe(value):
     # ReportLab's built-in Helvetica font is WinAnsi; replace unsupported glyphs
     # rather than allowing one unusual source character to break the whole export.
     text = str(value if value is not None else "").encode("latin-1", "replace").decode("latin-1")
-    return escape(text).replace("\\n", "<br/>")
+    return escape(text).replace("\n", "<br/>")
 
 
 @bp.get("/reports/<report_id>/export.docx")
