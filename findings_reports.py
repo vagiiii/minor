@@ -182,12 +182,11 @@ def create_report(case_id):
     }
     version = db.execute("SELECT COALESCE(MAX(version),0)+1 FROM reports WHERE case_id=?", (case_id,)).fetchone()[0]
     now = now_iso()
-    cur = db.execute(
-        "INSERT INTO reports(case_id,title,status,content_json,version,created_by,created_at) VALUES(?,?,'generated',?,?,?,?)",
-        (case_id, title.strip(), json.dumps(content, sort_keys=True), version, g.user, now),
+    report_id = "RPT-" + uuid.uuid4().hex[:12].upper()
+    db.execute(
+        "INSERT INTO reports(report_id,case_id,title,status,content_json,version,created_by,created_at) VALUES(?,?,?,'generated',?,?,?,?)",
+        (report_id, case_id, title.strip(), json.dumps(content, sort_keys=True), version, g.user, now),
     )
-    report_id = f"RPT-{cur.lastrowid:04d}"
-    db.execute("UPDATE reports SET report_id=? WHERE id=?", (report_id, cur.lastrowid))
     record(db, case_id, None, "report_generated", g.user, {"report_id": report_id, "version": version})
     db.commit()
     return jsonify({"report_id": report_id, "case_id": case_id, "title": title.strip(),
