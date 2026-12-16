@@ -53,6 +53,34 @@ export interface ApiManifestDto {
   manifest_sha256: string;
 }
 
+export interface ApiProcessingRunDto {
+  run_id: string;
+  evidence_id: string;
+  profile: "identify" | "indicators" | "full";
+  tool_version: string;
+  config_hash: string;
+  status: "running" | "completed" | "unsupported_content" | "failed";
+  started_at: string;
+  finished_at: string | null;
+  started_by: string;
+  config: Record<string, unknown>;
+  limitations: string[];
+  artifact_count?: number;
+  artifact_counts?: Record<string, number>;
+  error?: string | null;
+}
+
+export interface ApiArtifactDto {
+  id: number;
+  run_id: string;
+  evidence_id: string;
+  type: string;
+  value: string;
+  line_no: number | null;
+  ts: string | null;
+  data: Record<string, unknown>;
+}
+
 export class TraceDfApiError extends Error {
   readonly status: number;
   readonly details: unknown;
@@ -238,17 +266,21 @@ export class TraceDfApi {
     return this.request("/api/graph?case_id=" + encodeURIComponent(caseId));
   }
 
-  async listProcessingRuns(evidenceId?: string): Promise<unknown[]> {
+  async listProcessingRuns(evidenceId?: string): Promise<ApiProcessingRunDto[]> {
     const query = evidenceId ? "?evidence_id=" + encodeURIComponent(evidenceId) : "";
-    return this.request("/api/processing" + query);
+    const payload = await this.request<unknown>("/api/processing" + query);
+    if (!Array.isArray(payload)) throw new Error("The API returned an unexpected processing-run response.");
+    return payload as ApiProcessingRunDto[];
   }
 
-  async runProcessing(evidenceId: string, profile: "identify" | "indicators" | "full" = "full"): Promise<unknown> {
+  async runProcessing(evidenceId: string, profile: "identify" | "indicators" | "full" = "full"): Promise<ApiProcessingRunDto> {
     return this.request("/api/processing", { method: "POST", body: JSON.stringify({ evidence_id: evidenceId, profile }) });
   }
 
-  async listArtifacts(runId: string): Promise<unknown[]> {
-    return this.request("/api/artifacts?run_id=" + encodeURIComponent(runId));
+  async listArtifacts(runId: string): Promise<ApiArtifactDto[]> {
+    const payload = await this.request<unknown>("/api/artifacts?run_id=" + encodeURIComponent(runId));
+    if (!Array.isArray(payload)) throw new Error("The API returned an unexpected artifact-list response.");
+    return payload as ApiArtifactDto[];
   }
 
   async getEvidenceCustody(evidenceId: string): Promise<unknown[]> {
