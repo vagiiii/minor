@@ -363,6 +363,20 @@ export class TraceDfApi {
     return this.request("/api/agents/tasks?case_id=" + encodeURIComponent(caseId));
   }
 
+  async listFindings(caseId: string): Promise<{ case_id: string; items: unknown[] }> {
+    return this.request("/api/cases/" + encodeURIComponent(caseId) + "/findings");
+  }
+
+  async createFinding(caseId: string, input: { title: string; statement: string; confidence: string; limitations: string[]; sources: Array<{ evidence_id: string; rationale: string; artifact_id?: number }> }): Promise<unknown> {
+    return this.request("/api/cases/" + encodeURIComponent(caseId) + "/findings", {
+      method: "POST", body: JSON.stringify(input),
+    });
+  }
+
+  async submitFinding(findingId: string): Promise<unknown> {
+    return this.request("/api/findings/" + encodeURIComponent(findingId) + "/submit", { method: "POST" });
+  }
+
   async listReports(caseId: string): Promise<{ case_id: string; items: unknown[] }> {
     return this.request("/api/cases/" + encodeURIComponent(caseId) + "/reports");
   }
