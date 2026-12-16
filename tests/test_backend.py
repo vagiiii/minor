@@ -304,7 +304,7 @@ def test_binary_capture_is_identified_but_not_parsed(client, admin_token):
     case_id = create_case(client, admin_token)
     uploaded = client.post(
         "/api/evidence/upload",
-        data={"case_id": case_id, "file": (io.BytesIO(bytes.fromhex("d4c3b2a1") + b"\\x00" * 64), "capture.pcap")},
+        data={"case_id": case_id, "file": (io.BytesIO(bytes.fromhex("d4c3b2a1") + b"\x00" * 64), "capture.pcap")},
         headers=headers(admin_token),
         content_type="multipart/form-data",
     )
@@ -1234,10 +1234,10 @@ def test_mbr_disk_parser_extracts_partition_table_without_mounting(tmp_path):
     from minor.forensic import parse_disk_partition_metadata, identify
 
     image = bytearray(2 * 1024 * 1024)
-    entry = struct.pack("<B3sB3sII", 0x80, b"\\x00\\x02\\x00", 0x83,
-                        b"\\xfe\\xff\\xff", 1, 1024)
+    entry = struct.pack("<B3sB3sII", 0x80, b"\x00\\x02\\x00", 0x83,
+                        b"\xfe\\xff\\xff", 1, 1024)
     image[446:462] = entry
-    image[510:512] = b"\\x55\\xaa"
+    image[510:512] = b"\x55\\xaa"
     path = tmp_path / "synthetic-mbr.img"
     path.write_bytes(image)
 
@@ -1257,8 +1257,8 @@ def test_mbr_disk_parser_rejects_out_of_bounds_partitions(tmp_path):
     from minor.forensic import parse_disk_partition_metadata
 
     image = bytearray(4096)
-    image[446:462] = struct.pack("<B3sB3sII", 0, b"\\x00"*3, 0x83, b"\\x00"*3, 100, 200)
-    image[510:512] = b"\\x55\\xaa"
+    image[446:462] = struct.pack("<B3sB3sII", 0, b"\x00"*3, 0x83, b"\x00"*3, 100, 200)
+    image[510:512] = b"\x55\\xaa"
     path = tmp_path / "bad-mbr.img"
     path.write_bytes(image)
     result = parse_disk_partition_metadata(str(path))
@@ -1275,8 +1275,8 @@ def test_gpt_disk_parser_checks_header_and_entry_crcs(tmp_path):
 
     sector = 512
     image = bytearray(100 * sector)
-    image[510:512] = b"\\x55\\xaa"
-    image[446:462] = struct.pack("<B3sB3sII", 0, b"\\x00"*3, 0xEE, b"\\xff"*3, 1, 99)
+    image[510:512] = b"\x55\\xaa"
+    image[446:462] = struct.pack("<B3sB3sII", 0, b"\x00"*3, 0xEE, b"\xff"*3, 1, 99)
     entry = bytearray(128)
     entry[:16] = uuid.UUID("EBD0A0A2-B9E5-4433-87C0-68B6B72699C7").bytes_le
     entry[16:32] = uuid.uuid4().bytes_le
