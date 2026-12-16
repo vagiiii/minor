@@ -64,6 +64,12 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [graphQuery, setGraphQuery] = useState("");
   const [graphFilter, setGraphFilter] = useState("All");
   const [graphZoom, setGraphZoom] = useState(1);
+  const [apiGraph, setApiGraph] = useState<{nodes:Array<{id:string;type:string;label:string;indicator_type?:string}>;edges:Array<{source:string;target:string;relation:string;run_id?:string;count?:number}>}|null>(null);
+  const [graphLoading, setGraphLoading] = useState(false);
+  const [graphError, setGraphError] = useState("");
+  const [apiTimelineEvents, setApiTimelineEvents] = useState<Array<{id:string;timestamp:string;description:string;evidence_ref:string;source_file:string;line_no:number|null;run_id:string;evidence_sha256:string;assumptions:Record<string,unknown>;format:string|null}>>([]);
+  const [apiTimelineLoading, setApiTimelineLoading] = useState(false);
+  const [apiTimelineError, setApiTimelineError] = useState("");
   const [selectedNodeId, setSelectedNodeId] = useState<string>(graphNodes[0].id);
   const [showEvidenceForm, setShowEvidenceForm] = useState(false);
   const [evidenceName, setEvidenceName] = useState("");
@@ -120,6 +126,66 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   );
   const apiEvidenceKey = apiEvidenceRecords.map((record) => record.id).join("|");
   const selectedProcessingRun = processingRuns.find((run) => run.run_id === selectedProcessingRunId) ?? null;
+
+  useEffect(() => {
+    if (section !== "graph" || session?.mode !== "api" || !session.api) {
+      setApiGraph(null); setGraphLoading(false); setGraphError(""); return;
+    }
+    let active = true;
+    setGraphLoading(true); setGraphError("");
+    session.api.getGraph(caseId).then((payload) => {
+      const value = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
+      const nodes = Array.isArray(value.nodes) ? value.nodes : [];
+      const edges = Array.isArray(value.edges) ? value.edges : [];
+      if (!nodes.every((node) => node && typeof node === "object" &&
+        typeof (node as Record<string, unknown>).id === "string" &&
+        typeof (node as Record<string, unknown>).label === "string" &&
+        typeof (node as Record<string, unknown>).type === "string")) throw new Error("The API returned an invalid graph node payload.");
+      if (!edges.every((edge) => edge && typeof edge === "object" &&
+        typeof (edge as Record<string, unknown>).source === "string" &&
+        typeof (edge as Record<string, unknown>).target === "string")) throw new Error("The API returned an invalid graph edge payload.");
+      if (active) setApiGraph({
+        nodes: nodes as Array<{id:string;type:string;label:string;indicator_type?:string}>,
+        edges: edges as Array<{source:string;target:string;relation:string;run_id?:string;count?:number}>,
+      });
+    }).catch((cause: unknown) => {
+      if (active) { setApiGraph(null); setGraphError(cause instanceof Error ? cause.message : "Could not load the connected case graph."); }
+    }).finally(() => { if (active) setGraphLoading(false); });
+    return () => { active = false; };
+  }, [caseId, section, session?.mode, session?.api]);
+
+  useEffect(() => {
+    if (section !== "timeline" || session?.mode !== "api" || !session.api) {
+      setApiTimelineEvents([]); setApiTimelineLoading(false); setApiTimelineError(""); return;
+    }
+    let active = true;
+    setApiTimelineLoading(true); setApiTimelineError("");
+    session.api.getTimeline(caseId).then((payload) => {
+      const value = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
+      const rows = Array.isArray(value.events) ? value.events : [];
+      if (!rows.every((event) => event && typeof event === "object" &&
+        typeof (event as Record<string, unknown>).timestamp === "string" &&
+        typeof (event as Record<string, unknown>).evidence_ref === "string" &&
+        typeof (event as Record<string, unknown>).description === "string")) throw new Error("The API returned an invalid parsed timeline payload.");
+      if (active) setApiTimelineEvents(rows.map((raw, index) => {
+        const event = raw as Record<string, unknown>;
+        return {
+          id: caseId + "/PARSED/" + index + "/" + String(event.evidence_ref),
+          timestamp: event.timestamp as string, description: event.description as string,
+          evidence_ref: event.evidence_ref as string,
+          source_file: typeof event.source_file === "string" ? event.source_file : "Unknown source file",
+          line_no: typeof event.line_no === "number" ? event.line_no : null,
+          run_id: typeof event.run_id === "string" ? event.run_id : "Unknown run",
+          evidence_sha256: typeof event.evidence_sha256 === "string" ? event.evidence_sha256 : "",
+          assumptions: event.assumptions && typeof event.assumptions === "object" ? event.assumptions as Record<string, unknown> : {},
+          format: typeof event.format === "string" ? event.format : null,
+        };
+      }));
+    }).catch((cause: unknown) => {
+      if (active) { setApiTimelineEvents([]); setApiTimelineError(cause instanceof Error ? cause.message : "Could not load parsed case events."); }
+    }).finally(() => { if (active) setApiTimelineLoading(false); });
+    return () => { active = false; };
+  }, [caseId, section, session?.mode, session?.api]);
 
   useEffect(() => {
     if (section !== "analysis" || session?.mode !== "api" || !session.api) return;
@@ -321,7 +387,14 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
       setProcessingBusy(false);
     }
   };
-  const visibleTimelineEvents = events.filter((event) =>
+  const timelineEvents = session?.mode === "api" ? apiTimelineEvents.map((event) => {
+    const parsed = new Date(event.timestamp);
+    return { id:event.id,
+      date:Number.isNaN(parsed.getTime())?"Date unavailable":parsed.toLocaleDateString("en-GB",{timeZone:"UTC"}),
+      time:Number.isNaN(parsed.getTime())?"Time unavailable":parsed.toLocaleTimeString("en-GB",{timeZone:"UTC",timeZoneName:"short"}),
+      title:event.description,source:event.evidence_ref+" · "+event.source_file,caseId,kind:"Parsed event",actor:undefined };
+  }) : events;
+  const visibleTimelineEvents = timelineEvents.filter((event) =>
     (timelineFilter === "All" || event.kind === timelineFilter) &&
     (event.id + " " + event.title + " " + event.source + " " + event.date).toLowerCase().includes(timelineQuery.trim().toLowerCase()),
   );
@@ -333,12 +406,24 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const visibleEvidence = useMemo<EvidenceListItem[]>(() => evidenceRecords
     .filter((record) => (record.name + " " + record.id).toLowerCase().includes(query.toLowerCase()))
     .map((record) => ({ ...record, isDraft: record.origin === "local-draft" })), [evidenceRecords, query]);
-  const graphActive = caseId === "TRC-2026-001";
-  const visibleGraphNodes = useMemo(() => graphNodes.filter((node) =>
+  const displayGraphNodes = useMemo(() => {
+    if (session?.mode !== "api") return graphNodes;
+    const nodes = apiGraph?.nodes ?? [];
+    return nodes.map((node, index) => {
+      const angle = (Math.PI * 2 * index) / Math.max(nodes.length, 1) - Math.PI / 2;
+      const radius = nodes.length <= 1 ? 0 : 31;
+      return { id:node.id,label:node.label,x:nodes.length<=1?50:50+Math.cos(angle)*radius,
+        y:nodes.length<=1?50:50+Math.sin(angle)*radius,size:node.type==="evidence"?11:9,
+        kind:node.type==="evidence"?"evidence":"entity",type:node.type,indicatorType:node.indicator_type };
+    });
+  }, [session?.mode, apiGraph]);
+  const displayGraphEdges = session?.mode === "api" ? (apiGraph?.edges ?? []).map((edge) => [edge.source,edge.target] as const) : graphEdges;
+  const graphActive = session?.mode === "api" ? displayGraphNodes.length > 0 : caseId === "TRC-2026-001";
+  const visibleGraphNodes = useMemo(() => displayGraphNodes.filter((node) =>
     (graphFilter === "All" || node.kind === graphFilter) &&
     (!graphQuery.trim() || node.label.toLowerCase().includes(graphQuery.trim().toLowerCase()) || node.id.toLowerCase().includes(graphQuery.trim().toLowerCase())),
-  ), [graphFilter, graphQuery]);
-  const selectedGraphNode = graphNodes.find((node) => node.id === selectedNodeId) ?? graphNodes[0];
+  ), [displayGraphNodes, graphFilter, graphQuery]);
+  const selectedGraphNode = displayGraphNodes.find((node) => node.id === selectedNodeId) ?? displayGraphNodes[0];
   const visibleNodeIds = new Set<string>(visibleGraphNodes.map((node) => node.id));
   useEffect(() => {
     if (visibleGraphNodes.length > 0 && !visibleNodeIds.has(selectedNodeId)) {
@@ -562,13 +647,13 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
           </>}
           <div className="module-callout"><ShieldCheck size={16}/><div><strong>Investigative aid — not an automated conclusion.</strong><span>The current backend performs deterministic identification and limited text extraction. File identification is not proof that a format is parsed. Unsupported binary formats remain unsupported; review every output and its source reference. No AI agent runs from this panel.</span></div></div>
         </section>}
-        {section === "graph" && <section className="panel case-module-panel"><div className="panel-header"><div><div className="panel-kicker">RELATIONSHIP INTELLIGENCE <span>04.01</span></div><h2>Case relationship map</h2></div><span className="module-record-count">{graphActive ? visibleGraphNodes.length + " / 6 SYNTHETIC NODES" : "NO CASE GRAPH"}</span></div>{graphActive ? <><div className="case-graph-toolbar"><label className="module-search"><Search size={14}/><input aria-label="Search graph nodes" placeholder="Find a node or entity" value={graphQuery} onChange={(event)=>setGraphQuery(event.target.value)}/></label><label className="module-select"><span className="module-kicker">TYPE</span><select aria-label="Filter graph node type" value={graphFilter} onChange={(event)=>setGraphFilter(event.target.value)}><option>All</option><option value="core">Case</option><option value="entity">Entity</option><option value="evidence">Evidence</option><option value="event">Event</option><option value="verified">Integrity</option></select></label><div className="case-graph-controls"><button className="icon-button" aria-label="Zoom out" onClick={()=>setGraphZoom((value)=>Math.max(.65,Number((value-.15).toFixed(2))))} disabled={graphZoom<=.65}><Minus size={15}/></button><span>{Math.round(graphZoom*100)}%</span><button className="icon-button" aria-label="Zoom in" onClick={()=>setGraphZoom((value)=>Math.min(1.6,Number((value+.15).toFixed(2))))} disabled={graphZoom>=1.6}><Plus size={15}/></button><button className="icon-button" aria-label="Reset zoom" onClick={()=>setGraphZoom(1)}><RotateCcw size={14}/></button></div></div><div className="case-graph-explorer"><div className="case-graph-stage"><div className="network-grid"/><div className="case-graph-viewport" style={{transform:"scale("+graphZoom+")"}}><svg viewBox="0 0 100 100" preserveAspectRatio="none">{graphEdges.filter(([from,to])=>visibleNodeIds.has(from)&&visibleNodeIds.has(to)).map(([from,to])=>{const a=graphNodes.find((node)=>node.id===from);const b=graphNodes.find((node)=>node.id===to);return a&&b?<line key={from+"-"+to} x1={a.x} y1={a.y} x2={b.x} y2={b.y}/>:null;})}</svg>{visibleGraphNodes.map((node,index)=><motion.button type="button" key={node.id} className={"case-graph-node graph-node-"+node.kind+(selectedNodeId===node.id?" graph-node-selected":"")} style={{left:node.x+"%",top:node.y+"%"}} onClick={()=>setSelectedNodeId(node.id)} initial={reducedMotion?false:{opacity:0,scale:.4}} animate={{opacity:1,scale:1}} transition={{delay:reducedMotion?0:index*.06,type:"spring",stiffness:150}} aria-pressed={selectedNodeId===node.id}><i/><span>{node.label}</span></motion.button>)}</div>{visibleGraphNodes.length===0&&<div className="case-graph-empty">No nodes match this filter.</div>}<span className="graph-canvas-caption">SAMPLE CASE GRAPH · SELECT A NODE</span></div><aside className="case-graph-inspector"><span className="module-kicker">NODE INSPECTOR</span><div className={"case-graph-inspector-icon graph-node-"+selectedGraphNode.kind}><Network size={18}/></div><strong>{selectedGraphNode.label}</strong><small>NODE / {selectedGraphNode.id.toUpperCase()}</small><dl className="detail-grid-list"><div><dt>Type</dt><dd>{selectedGraphNode.kind}</dd></div><div><dt>Position</dt><dd>{selectedGraphNode.x}, {selectedGraphNode.y}</dd></div><div><dt>Source reference</dt><dd>Not available in this fixture</dd></div><div><dt>Provenance</dt><dd>Synthetic relationship fixture</dd></div></dl><p>Sample relationship data only. A production node must link to the source evidence/artifact and the processing operation that created it.</p></aside></div></> : <EmptyCaseState title="No relationship graph for this case" detail="Graph nodes will be created from normalised artifacts and must retain source provenance."/>}<div className="module-callout"><Network size={16}/><div><strong>Graph is a visual fixture.</strong><span>It is not generated from evidence and does not establish a real relationship.</span></div></div></section>}
+        {section === "graph" && <section className="panel case-module-panel"><div className="panel-header"><div><div className="panel-kicker">RELATIONSHIP INTELLIGENCE <span>04.01</span></div><h2>Case relationship map</h2></div><span className="module-record-count">{session?.mode === "api" ? visibleGraphNodes.length + " / " + displayGraphNodes.length + " API NODES" : graphActive ? visibleGraphNodes.length + " / 6 SYNTHETIC NODES" : "NO CASE GRAPH"}</span></div>{session?.mode === "api" && graphLoading ? <div className="module-empty">Loading graph from persisted evidence artifacts…</div> : session?.mode === "api" && graphError ? <p className="login-error" role="alert">{graphError}</p> : graphActive ? <><div className="case-graph-toolbar"><label className="module-search"><Search size={14}/><input aria-label="Search graph nodes" placeholder="Find a node or entity" value={graphQuery} onChange={(event)=>setGraphQuery(event.target.value)}/></label><label className="module-select"><span className="module-kicker">TYPE</span><select aria-label="Filter graph node type" value={graphFilter} onChange={(event)=>setGraphFilter(event.target.value)}><option>All</option><option value="core">Case</option><option value="entity">Entity</option><option value="evidence">Evidence</option><option value="event">Event</option><option value="verified">Integrity</option></select></label><div className="case-graph-controls"><button className="icon-button" aria-label="Zoom out" onClick={()=>setGraphZoom((value)=>Math.max(.65,Number((value-.15).toFixed(2))))} disabled={graphZoom<=.65}><Minus size={15}/></button><span>{Math.round(graphZoom*100)}%</span><button className="icon-button" aria-label="Zoom in" onClick={()=>setGraphZoom((value)=>Math.min(1.6,Number((value+.15).toFixed(2))))} disabled={graphZoom>=1.6}><Plus size={15}/></button><button className="icon-button" aria-label="Reset zoom" onClick={()=>setGraphZoom(1)}><RotateCcw size={14}/></button></div></div><div className="case-graph-explorer"><div className="case-graph-stage"><div className="network-grid"/><div className="case-graph-viewport" style={{transform:"scale("+graphZoom+")"}}><svg viewBox="0 0 100 100" preserveAspectRatio="none">{displayGraphEdges.filter(([from,to])=>visibleNodeIds.has(from)&&visibleNodeIds.has(to)).map(([from,to])=>{const a=displayGraphNodes.find((node)=>node.id===from);const b=displayGraphNodes.find((node)=>node.id===to);return a&&b?<line key={from+"-"+to} x1={a.x} y1={a.y} x2={b.x} y2={b.y}/>:null;})}</svg>{visibleGraphNodes.map((node,index)=><motion.button type="button" key={node.id} className={"case-graph-node graph-node-"+node.kind+(selectedNodeId===node.id?" graph-node-selected":"")} style={{left:node.x+"%",top:node.y+"%"}} onClick={()=>setSelectedNodeId(node.id)} initial={reducedMotion?false:{opacity:0,scale:.4}} animate={{opacity:1,scale:1}} transition={{delay:reducedMotion?0:index*.06,type:"spring",stiffness:150}} aria-pressed={selectedNodeId===node.id}><i/><span>{node.label}</span></motion.button>)}</div>{visibleGraphNodes.length===0&&<div className="case-graph-empty">No nodes match this filter.</div>}<span className="graph-canvas-caption">SAMPLE CASE GRAPH · SELECT A NODE</span></div><aside className="case-graph-inspector"><span className="module-kicker">NODE INSPECTOR</span><div className={"case-graph-inspector-icon graph-node-"+selectedGraphNode.kind}><Network size={18}/></div><strong>{selectedGraphNode.label}</strong><small>NODE / {selectedGraphNode.id.toUpperCase()}</small><dl className="detail-grid-list"><div><dt>Type</dt><dd>{selectedGraphNode.kind}</dd></div><div><dt>Position</dt><dd>{selectedGraphNode.x}, {selectedGraphNode.y}</dd></div><div><dt>Node type</dt><dd>{session?.mode === "api" ? selectedGraphNode.type : selectedGraphNode.kind}</dd></div><div><dt>Provenance</dt><dd>{session?.mode === "api" ? "Persisted processing artifacts; exact indicator matches only" : "Synthetic relationship fixture"}</dd></div></dl><p>{session?.mode === "api" ? "Edges indicate an exact indicator occurrence in an evidence item; they do not establish attribution or causation." : "Sample relationship data only. A production node must link to source evidence and its processing run."}</p></aside></div></> : <EmptyCaseState title="No relationship graph for this case" detail="Graph nodes will be created from normalised artifacts and must retain source provenance."/>}<div className="module-callout"><Network size={16}/><div><strong>Graph is a visual fixture.</strong><span>It is not generated from evidence and does not establish a real relationship.</span></div></div></section>}
         {section === "timeline" && <section className="panel case-module-panel">
-          <div className="panel-header"><div><div className="panel-kicker">CHRONOLOGY <span>05.01</span></div><h2>Case event timeline</h2></div><span className="module-record-count">{visibleTimelineEvents.length} / {events.length} {session?.mode === "api" ? "EVENTS" : "SAMPLE EVENTS"}</span></div>
-          {eventsLoading ? <div className="module-empty">Loading activity from the current workspace…</div> : eventsError ? <div className="module-empty">{eventsError}</div> : events.length ? <>
+          <div className="panel-header"><div><div className="panel-kicker">CHRONOLOGY <span>05.01</span></div><h2>Case event timeline</h2></div><span className="module-record-count">{visibleTimelineEvents.length} / {timelineEvents.length} {session?.mode === "api" ? "PARSED EVENTS" : "SAMPLE EVENTS"}</span></div>
+          {session?.mode === "api" && apiTimelineLoading ? <div className="module-empty">Loading parsed events from completed processing runs…</div> : session?.mode === "api" && apiTimelineError ? <p className="login-error" role="alert">{apiTimelineError}</p> : timelineEvents.length ? <>
             <div className="case-timeline-toolbar">
               <label className="module-search"><Search size={14}/><input value={timelineQuery} onChange={(event)=>setTimelineQuery(event.target.value)} placeholder="Search this case's events" aria-label="Search this case's timeline"/></label>
-              <label className="module-select"><span className="module-kicker">TYPE</span><select aria-label="Filter case timeline by type" value={timelineFilter} onChange={(event)=>setTimelineFilter(event.target.value)}><option>All</option><option>Case</option><option>Evidence</option><option>Integrity</option><option>Review</option></select></label>
+              <label className="module-select"><span className="module-kicker">TYPE</span><select aria-label="Filter case timeline by type" value={timelineFilter} onChange={(event)=>setTimelineFilter(event.target.value)}><option>All</option>{session?.mode === "api" ? <option>Parsed event</option> : <><option>Case</option><option>Evidence</option><option>Integrity</option><option>Review</option></>}</select></label>
             </div>
             <div className="case-timeline-browser">
               <div className="timeline-list">{visibleTimelineEvents.map((event)=><button type="button" className={"case-timeline-row "+(selectedTimelineEvent?.id===event.id?"case-timeline-row-active":"")} key={event.id} onClick={()=>setSelectedTimelineId(event.id)} aria-pressed={selectedTimelineEvent?.id===event.id}>
@@ -576,10 +661,10 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
                 <span className="case-timeline-row-content"><strong>{event.title}</strong><small>{event.source}</small><span className="module-tag">{event.kind}</span></span>
                 <ChevronRight size={14}/>
               </button>)}{!visibleTimelineEvents.length&&<div className="module-empty">No case events match these filters.</div>}</div>
-              <aside className="case-timeline-inspector" aria-live="polite">{selectedTimelineEvent?<><span className="module-kicker">EVENT / {selectedTimelineEvent.id}</span><h3>{selectedTimelineEvent.title}</h3><dl className="detail-grid-list"><div><dt>Date shown</dt><dd>{selectedTimelineEvent.date}</dd></div><div><dt>Time shown</dt><dd>{selectedTimelineEvent.time}</dd></div><div><dt>Event type</dt><dd>{selectedTimelineEvent.kind}</dd></div><div><dt>Source</dt><dd>{selectedTimelineEvent.source}</dd></div><div><dt>Actor</dt><dd>{selectedTimelineEvent.actor || (session?.mode === "api" ? "Not returned by API" : "Demo investigator")}</dd></div><div><dt>Provenance</dt><dd>{session?.mode === "api" ? "Flask custody activity" : "Synthetic fixture"}</dd></div></dl><p>Timezone reconciliation has not been performed. This is not a parsed or authoritative event.</p></>:<div className="module-empty">Select an event to inspect its sample context.</div>}</aside>
+              <aside className="case-timeline-inspector" aria-live="polite">{selectedTimelineEvent?<><span className="module-kicker">EVENT / {selectedTimelineEvent.id}</span><h3>{selectedTimelineEvent.title}</h3><dl className="detail-grid-list"><div><dt>Date shown</dt><dd>{selectedTimelineEvent.date}</dd></div><div><dt>Time shown</dt><dd>{selectedTimelineEvent.time}</dd></div><div><dt>Event type</dt><dd>{selectedTimelineEvent.kind}</dd></div><div><dt>Source</dt><dd>{selectedTimelineEvent.source}</dd></div><div><dt>Actor</dt><dd>{selectedTimelineEvent.actor || (session?.mode === "api" ? "Not supplied by parser" : "Demo investigator")}</dd></div><div><dt>Provenance</dt><dd>{session?.mode === "api" ? "Completed parser run" : "Synthetic fixture"}</dd></div>{session?.mode === "api" && apiTimelineEvents.find((event) => event.id === selectedTimelineEvent.id) && <><div><dt>Evidence digest</dt><dd>{apiTimelineEvents.find((event) => event.id === selectedTimelineEvent.id)?.evidence_sha256 || "Not supplied"}</dd></div><div><dt>Processing run</dt><dd>{apiTimelineEvents.find((event) => event.id === selectedTimelineEvent.id)?.run_id}</dd></div><div><dt>Source line</dt><dd>{apiTimelineEvents.find((event) => event.id === selectedTimelineEvent.id)?.line_no ?? "Not available"}</dd></div><div><dt>Timestamp assumptions</dt><dd>{JSON.stringify(apiTimelineEvents.find((event) => event.id === selectedTimelineEvent.id)?.assumptions ?? {})}</dd></div></>}</dl><p>{session?.mode === "api" ? "Parser-derived UTC event. Validate the source file and timestamp assumptions before relying on chronology." : "Timezone reconciliation has not been performed. This is not a parsed or authoritative event."}</p></>:<div className="module-empty">Select an event to inspect its sample context.</div>}</aside>
             </div>
           </> : <EmptyCaseState title="No timeline events for this case" detail="Events will be added from case activity and parsed artifacts after backend integration."/>}
-          <div className="module-callout"><Clock3 size={16}/><div><strong>Timezone reconciliation is not implemented.</strong><span>All displayed timestamps are static examples; production events must retain source record references and timezone assumptions.</span></div></div>
+          <div className="module-callout"><Clock3 size={16}/><div><strong>{session?.mode === "api" ? "Parser-derived UTC chronology." : "Timezone reconciliation is not implemented."}</strong><span>{session?.mode === "api" ? "Only log events from each evidence item’s latest completed run are shown. Original timestamp assumptions and source references are retained above." : "All displayed timestamps are static examples; production events must retain source record references and timezone assumptions."}</span></div></div>
         </section>}
 {section === "agents" && <section className="panel case-module-panel">
           <div className="panel-header"><div><div className="panel-kicker">AI-ASSISTED INVESTIGATION <span>06.01</span></div><h2>Case agent operations</h2></div><span className="module-record-count">0 EXECUTED TASKS</span></div>
