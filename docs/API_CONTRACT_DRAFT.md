@@ -2,173 +2,97 @@
 
 **Frontend owner:** Vagisha Goyal — React/TypeScript  
 **Backend owner:** Vaidika Rai — Python/Flask  
-**Status:** Integration draft based on source inspection of the Flask backend on main at commit c107b7a4893a8b1537c793ac3dc391d06005dc07.
+**Status:** Updated from the integrated development branch `work/trace-df-auth-and-ux`. This remains an integration contract, not a generated OpenAPI specification.
 
-This document distinguishes implemented Flask routes from proposed future routes. It is not an OpenAPI specification. Actual request validation, status codes and response DTOs must ultimately be captured in an OpenAPI document and verified by tests.
+## 1. Runtime facts
 
-## 1. Current integration facts
-
-- Backend: Flask application factory in the repository-root Python package.
-- API prefix: /api (not /api/v1 currently).
-- Database: SQLite.
-- Authentication: Authorization: Bearer TOKEN.
-- Token creation: Flask CLI command create-user USERNAME ROLE; there is no browser login, logout, refresh or token revocation endpoint.
-- Roles: admin, investigator, reviewer.
-- Backend case IDs are generated as CASE-001, etc.
-- Backend statuses are open, in_progress, under_review, closed, archived.
-- Most protected routes accept any authenticated role; write endpoints use role decorators. Case-specific ownership/ACL enforcement is not implemented.
-- The frontend currently uses browser-local demo records and is not connected to the Flask API.
+- Flask application factory at the repository root; API prefix `/api`.
+- SQLite persistence; authenticated routes use `Authorization: Bearer TOKEN`.
+- Roles: `admin`, `investigator`, `reviewer`.
+- Password login: `POST /api/auth/login`; identity: `GET /api/me`; logout/revoke current token: `POST /api/auth/logout`.
+- Passwords are Argon2id-hashed; bearer tokens are stored as SHA-256 hashes and expire.
+- Admins provision users through the Flask CLI and manage case membership.
+- Non-admin access to case-scoped resources is membership checked. A missing or inaccessible resource is returned as not found to avoid disclosing case existence.
+- Case IDs and evidence IDs are server generated. Server-side timestamps, hashes, processing results and custody events are authoritative.
 
 ## 2. Implemented route inventory
 
-| Method | Path | Auth | Purpose |
-|---|---|---|---|
-| GET | /api/health | Public | Health check |
-| POST | /api/cases | investigator/admin | Create case |
-| GET | /api/cases | Authenticated | List cases |
-| GET | /api/cases/{case_id} | Authenticated | Read case |
-| PATCH | /api/cases/{case_id}/status | investigator/admin | Apply an allowed status transition |
-| GET | /api/cases/{case_id}/manifest | Authenticated | Evidence manifest and manifest digest |
-| GET | /api/cases/{case_id}/activity | Authenticated | Case custody/activity events |
-| POST | /api/evidence/upload | investigator/admin | Multipart evidence upload using case_id and file |
-| GET | /api/evidence | Authenticated | List evidence; optional case_id query |
-| GET | /api/evidence/{evidence_id} | Authenticated | Read evidence metadata |
-| POST | /api/evidence/{evidence_id}/verify | investigator/admin/reviewer | Re-hash stored original and record result |
-| GET | /api/evidence/{evidence_id}/custody | Authenticated | Evidence custody history |
-| POST | /api/processing | investigator/admin | Run a processing profile |
-| GET | /api/processing | Authenticated | List processing runs; optional evidence_id |
-| GET | /api/processing/{run_id} | Authenticated | Read processing run and artifact counts |
-| GET | /api/artifacts?evidence_id=... | Authenticated | List artifacts for latest completed run of evidence |
-| GET | /api/artifacts?run_id=... | Authenticated | List artifacts for a run |
-| GET | /api/timeline?case_id=... | Authenticated | Timeline events from latest completed runs |
-| GET | /api/correlation?case_id=... | Authenticated | Exact cross-evidence indicator matches |
-| GET | /api/graph?case_id=... | Authenticated | Evidence/indicator nodes and edges |
-| GET | /api/custody/verify | Authenticated | Verify current hash-linked custody sequence |
-
-### Case DTO (current source shape)
-
-The case response is based on the SQLite row with internal numeric id removed and computed evidence_count added. Fields include:
-- case_id (for example CASE-001)
-- title
-- description
-- status
-- created_by
-- created_at
-- updated_at
-- closed_at
-- evidence_count
-
-Create-case request currently accepts title (required, maximum 200 characters) and optional description. There is no assignment field.
-
-### Evidence DTO (current source shape)
-
-Evidence responses remove internal row ID and storage path, parse metadata_json into metadata, and include fields such as:
-- evidence_id (for example EVD-001)
-- case_id, original_name, size, sha256, mime
-- classification, status, added_by, added_at
-- last_verified_at, metadata
-
-Upload uses multipart/form-data, not a JSON evidence object. Server-calculated hashes and returned verification state are authoritative; the browser must not calculate a digest and label it verified.
-
-### Processing DTO (current source shape)
-
-Processing request accepts:
-- evidence_id (required)
-- profile: identify, indicators, or full (default full)
-- optional options.assume_timezone (default UTC)
-- optional options.syslog_year
-
-The processing route first re-checks integrity and refuses processing on mismatch. It executes synchronously in the request at present; no durable background worker, polling lifecycle, retry/cancel or queue exists.
-
-### Analysis DTOs (current source shape)
-
-- Timeline: case_id, timezone "UTC", count, events[]; each event includes timestamp, description, evidence reference, source file, line number, run ID, evidence SHA-256, parsing assumptions and format.
-- Correlation: case_id, count, findings[]; each exact-match finding includes evidence refs, method, review-required status, limitations and occurrence details.
-- Graph: case_id, nodes[], edges[], explanatory note. Current node types are evidence and indicator; edges are exact-match "contains" relationships.
-
-## 3. Current status vocabulary and lifecycle
-
-Backend case statuses are lowercase values:
-
-    open -> in_progress -> under_review -> closed -> archived
-                      ^         |
-                      +---------+
-
-More precisely:
-- open can transition to in_progress.
-- in_progress can transition to under_review.
-- under_review can transition back to in_progress or to closed.
-- closed can transition to archived.
-- archived is terminal.
-
-The frontend's current values (Active, Processing, Review, Closed) are local demo labels, not backend enums. Implement an explicit UI/DTO mapping only after the team agrees how processing status is represented, since the backend case lifecycle does not include a Processing case state.
-
-Evidence status values in backend currently include quarantined, verified, tampered, and missing. A local metadata draft is not a backend evidence record.
-
-## 4. Authentication and permissions — current gap
-
-The backend supports token validation but does not currently expose an authentication API. An admin/developer creates a user through the Flask CLI; the plaintext token is printed once and only its hash is stored.
-
-Before frontend integration, agree:
-1. How the application obtains a development token safely.
-2. How a production identity provider/login will be provided.
-3. Expiry, revocation, rotation and storage rules for tokens.
-4. What each role can do.
-5. Whether cases/evidence need per-case membership/ownership checks.
-
-Do not hardcode real bearer tokens in React, an environment file committed to Git, test fixtures or screenshots.
-
-## 5. Required contract corrections before frontend integration
-
-| Mismatch | Frontend demo | Backend | Integration decision |
-|---|---|---|---|
-| Case ID | TRC-2026-001 / TRC-LOCAL-001 | CASE-001 | Use server case ID; keep display ID separate if needed |
-| Case name | name | title | Map through typed DTO |
-| Case owner | owner | created_by; no assignment | Add assignment API later; don't infer owner from creator |
-| Case evidence count | evidence | evidence_count | Use backend count |
-| Case status | Active/Processing/Review/Closed | open/in_progress/under_review/closed/archived | Agree UI labels and allowed transitions |
-| Evidence ID | TRC-EV-... | EVD-... | Use server evidence ID |
-| Evidence status | Registered/local draft | quarantined/verified/tampered/missing | Display backend status and hash verification result |
-| Evidence intake | Metadata-only local draft | Multipart upload | Replace local-only intake with real upload after auth |
-| Graph | Synthetic UI-specific node kinds | evidence/indicator nodes | Add adapter and provenance-aware rendering |
-| Timeline | Static example events | UTC parsed log events | Display backend timezone/assumptions and source references |
-
-## 6. Proposed future contract work (not implemented routes)
-
-These are requirements, not current endpoints. Confirm request/response DTOs and permissions before implementation.
-
-| Capability | Proposed work | Owner |
+| Method | Path | Purpose |
 |---|---|---|
-| Auth | Login/session or identity-provider integration, logout/revocation, token rotation | Vaidika, with security review |
-| Case update | PATCH case metadata; add investigator assignment/membership | Vaidika |
-| Case listing | Filters, pagination, sorting and permitted-case scope | Vaidika |
-| Evidence metadata | Capture acquisition source, collector, acquisition time, classification and notes in server DTO | Shared |
-| Upload workflow | Progress, cancellation, retry and storage-failure semantics | Shared |
-| Background processing | Queue, worker, durable state, polling/SSE, retry/cancel policy | Vaidika |
-| Parser adapters | Supported formats, versions, safe isolation and limitations | Vaidika |
-| Findings | Create/update, source references, investigator review decisions and history | Vaidika |
-| Reports | Compose, version, render/export and status | Vaidika |
-| AI tasks | Orchestration, input/output schema, provenance, status and human review | Shared |
-| Audit | Filtering, event schema, retention, actor and case-level permissions | Shared |
-| OpenAPI | Document every actual route/DTO/error/status and publish spec | Vaidika |
+| GET | `/api/health` | Public health check |
+| POST | `/api/auth/login` | Password login; issues expiring bearer token |
+| POST | `/api/auth/logout` | Revoke current bearer token |
+| GET | `/api/me` | Return authenticated username and role |
+| POST / GET | `/api/cases` | Create and list permitted cases |
+| GET / PATCH | `/api/cases/{case_id}` | Read or update case title/description |
+| PATCH | `/api/cases/{case_id}/status` | Enforce case lifecycle transitions |
+| GET | `/api/cases/{case_id}/manifest` | Evidence manifest and digest |
+| GET | `/api/cases/{case_id}/activity` | Case activity/custody records |
+| GET / POST | `/api/cases/{case_id}/members` | List or admin-assign case members |
+| DELETE | `/api/cases/{case_id}/members/{username}` | Admin removes membership |
+| POST | `/api/evidence/upload` | Multipart evidence upload; server calculates SHA-256 |
+| GET | `/api/evidence` | List permitted evidence; optional case filter |
+| GET | `/api/evidence/{evidence_id}` | Read evidence metadata |
+| POST | `/api/evidence/{evidence_id}/verify` | Re-hash stored original and record result |
+| GET | `/api/evidence/{evidence_id}/custody` | Evidence custody history |
+| POST / GET | `/api/processing` | Start supported processing / list runs |
+| GET | `/api/processing/{run_id}` | Read processing run |
+| GET | `/api/artifacts?run_id=...` | Read artifacts for a processing run |
+| GET | `/api/artifacts?evidence_id=...` | Read latest completed artifacts for evidence |
+| GET | `/api/timeline?case_id=...` | Timeline from completed processing artifacts |
+| GET | `/api/correlation?case_id=...` | Exact cross-evidence indicator matches |
+| GET | `/api/graph?case_id=...` | Evidence/indicator relationship projection |
+| GET | `/api/custody/verify` | Verify hash-linked custody sequence |
+| GET | `/api/agents/catalogue` | List deterministic read-only analyst-assist tasks |
+| POST | `/api/agents/run` | Run and persist a case-scoped analyst-assist task |
+| GET | `/api/agents/tasks?case_id=...` | List task history |
+| GET | `/api/agents/tasks/{task_id}` | Read task result |
+| GET / POST | `/api/historical-cases` | Search/list or create curated historical references |
+| GET | `/api/cases/{case_id}/historical-candidates` | Lexical historical-context candidates; never auto-links |
+| GET / POST | `/api/cases/{case_id}/historical-links` | List or investigator-link historical context |
+| POST | `/api/cases/{case_id}/historical-links/{historical_id}/review` | Review a historical-context link |
+| GET | `/api/cases/{case_id}/historical-graph` | Separate contextual graph projection |
+| GET / POST | `/api/cases/{case_id}/findings` | List/create source-linked finding drafts |
+| POST | `/api/findings/{finding_id}/submit` | Submit a finding for review |
+| POST | `/api/findings/{finding_id}/review` | Reviewer/admin decision |
+| GET / POST | `/api/cases/{case_id}/reports` | List or generate persisted report snapshots |
+| GET | `/api/reports/{report_id}` | Read persisted report |
+| GET | `/api/reports/{report_id}/export.md` | Markdown export |
+| GET | `/api/reports/{report_id}/export.json` | JSON export |
+| GET | `/api/reports/{report_id}/export.pdf` | PDF export |
+| GET | `/api/reports/{report_id}/export.docx` | DOCX export |
 
-## 7. Integration sequence
+## 3. Lifecycle and evidence rules
 
-1. Agree the project name and role/auth model.
-2. Freeze case/evidence DTO mappings and status transitions from the actual Flask source.
-3. Run the backend locally and verify a safe synthetic case create/read flow.
-4. Implement a typed frontend API client and error/loading/forbidden states.
-5. Integrate a vertical slice: list/create/read case.
-6. Integrate evidence multipart upload, server digest, re-verification and custody.
-7. Integrate processing runs and artifact details.
-8. Integrate timeline and graph from backend-derived data.
-9. Add findings, reports and AI only after those backend APIs exist.
+Case statuses are `open`, `in_progress`, `under_review`, `closed`, and `archived`. Allowed transitions are enforced by the backend: open → in_progress; in_progress → under_review; under_review → in_progress or closed; closed → archived. Closed/archived cases are read-only for metadata updates.
 
-## 8. Acceptance rules
+Evidence upload is multipart form data with `case_id` and `file`. The backend calculates the acquisition SHA-256 and stores the original in quarantine. A later verification re-hashes the stored original. The browser must never label a file verified based on a client-side digest.
 
-- Backend is the source of truth for IDs, status, timestamps, hashes, processing results and custody events.
-- Frontend never fabricates evidence verification, AI outputs, processing progress or report export success.
-- Every relationship/finding retains evidence references, method and limitations.
-- Protected endpoints validate identity and permissions on the server.
-- Every endpoint has positive and negative tests and is described in OpenAPI.
-- Development demonstrations use synthetic evidence only.
+Processing re-verifies evidence integrity before reading it. It is synchronous in the current build. Supported text extraction is bounded; classic PCAP supports a limited Ethernet IPv4/IPv6 base-header and TCP/UDP port workflow. PCAPNG, EWF/disk images, memory images, IPv6 extension/fragment handling, packet reassembly and payload decoding are not claimed as implemented. Unsupported content must remain explicitly unsupported.
+
+## 4. Analyst-assist and historical context boundaries
+
+The five persisted analyst-assist workflows are deterministic and read-only: evidence inventory, artifact review, timeline review, correlation review and historical review. They are not LLM agents. They do not alter evidence, create findings or approve decisions. Outputs are leads with limitations and require human review.
+
+Historical retrieval uses lexical overlap, not semantic RAG/GraphRAG. Candidate retrieval never creates a link automatically. Historical-context graph edges are explicitly labelled as contextual references and are not active-case evidence.
+
+## 5. Findings and reports
+
+Finding creation requires at least one evidence source and a rationale; optional artifact references must belong to the same evidence and case. A finding moves from draft to submitted and can receive a reviewer/admin decision of accepted, rejected or needs_revision. Review actor and note are persisted.
+
+Report generation snapshots persisted case metadata, the evidence register and accepted findings. Exports are Markdown, JSON, PDF and DOCX. Every export is an unsigned draft and explicitly disclaims certification/admissibility. These are not digitally signed expert reports.
+
+## 6. Frontend integration rules
+
+- Use server IDs, statuses, timestamps, hashes and response DTOs as source of truth.
+- Keep demo mode visibly separate; never blend synthetic demo fixtures with API records.
+- Surface loading, empty, error, forbidden and unsupported-content states.
+- Preserve evidence/artifact provenance and parser limitations in every relevant view.
+- Keep bearer tokens in session memory; do not hardcode tokens or commit secrets.
+- Remote API connections require HTTPS; HTTP is allowed only for localhost development.
+
+## 7. Remaining backend engineering work
+
+The current branch is a development build, not a production forensic deployment. Remaining work includes transaction/concurrency guarantees across workers, robust upload rollback and cleanup, database migrations, secure deployment and secrets management, encryption and backup/restore, parser isolation and resource controls, background processing jobs, richer structured forensic adapters, an actual OpenAPI specification, comprehensive permission/error-path coverage, operational monitoring and a formal security review.
+
+Use synthetic training evidence only until that review is completed.
