@@ -488,6 +488,80 @@ function HelpPage() {
 }
 
 
+
+function ConnectedGraphPage() {
+  const session=useInvestigatorSession();
+  const cases=useCaseRecords().filter((item)=>item.source==="api");
+  const [caseId,setCaseId]=useState(cases[0]?.id??"");
+  const [graph,setGraph]=useState<{nodes:Array<Record<string,unknown>>;edges:Array<Record<string,unknown>>;note?:string}|null>(null);
+  const [loading,setLoading]=useState(false);
+  const [error,setError]=useState("");
+  const [query,setQuery]=useState("");
+  const [selected,setSelected]=useState("");
+  useEffect(()=>{
+    if(!session?.api||!caseId){setGraph(null);return;}
+    let active=true;setLoading(true);setError("");
+    session.api.getGraph(caseId).then((raw)=>{
+      if(!active)return;
+      const value=raw as {nodes?:Array<Record<string,unknown>>;edges?:Array<Record<string,unknown>>;note?:string};
+      setGraph({nodes:Array.isArray(value.nodes)?value.nodes:[],edges:Array.isArray(value.edges)?value.edges:[],note:value.note});
+      setSelected("");
+    }).catch((cause)=>{if(active){setGraph(null);setError(cause instanceof Error?cause.message:"Could not load graph.");}})
+      .finally(()=>{if(active)setLoading(false);});
+    return()=>{active=false;};
+  },[session?.api,caseId]);
+  const nodes=(graph?.nodes??[]).filter((node)=>(String(node.label??"")+" "+String(node.id??"")).toLowerCase().includes(query.toLowerCase()));
+  const active=nodes.find((node)=>String(node.id)===selected)??nodes[0]??null;
+  const edges=(graph?.edges??[]).filter((edge)=>!active||String(edge.source)===String(active.id)||String(edge.target)===String(active.id));
+  return <>
+    <ModuleHeader number="04" title="Intelligence graph" description="Explore backend-derived evidence and shared-indicator relationships." action={<Tag>Connected API</Tag>}/>
+    <Panel><PanelTitle eyebrow="PERSISTED RELATIONSHIPS" title="Case intelligence graph"/>
+      <label>Case<select aria-label="Graph case" value={caseId} onChange={(event)=>setCaseId(event.target.value)}>{cases.map((item)=><option key={item.id} value={item.id}>{item.id} · {item.name}</option>)}</select></label>
+      <SearchInput value={query} onChange={setQuery} placeholder="Search graph nodes"/>
+      {loading?<div className="module-empty">Loading graph…</div>:error?<p role="alert">{error}</p>:<div className="module-two-column">
+        <div className="finding-list">{nodes.map((node)=><button type="button" className="finding-row" key={String(node.id)} aria-pressed={String(active?.id)===String(node.id)} onClick={()=>setSelected(String(node.id))}><div><span className="module-kicker">{String(node.type??"node")}</span><strong>{String(node.label??node.id)}</strong><small>{String(node.id)}</small></div></button>)}{!nodes.length&&<div className="module-empty">No graph nodes are available for this case yet. Process evidence in the case workspace first.</div>}</div>
+        <aside className="finding-detail">{active?<><span className="module-kicker">SELECTED NODE</span><h3>{String(active.label??active.id)}</h3><dl className="detail-grid-list"><div><dt>Node ID</dt><dd>{String(active.id)}</dd></div><div><dt>Type</dt><dd>{String(active.type)}</dd></div><div><dt>Indicator type</dt><dd>{String(active.indicator_type??"Not applicable")}</dd></div></dl><h3>Related edges</h3>{edges.map((edge,index)=><p key={index}>{String(edge.source)} — {String(edge.relation)} → {String(edge.target)} <small>{String(edge.run_id??"")}</small></p>)}{!edges.length&&<p>No related edges for this node.</p>}</>:<div className="module-empty">Select a node to inspect relationships.</div>}</aside>
+      </div>}
+      {graph?.note&&<div className="module-callout"><Network size={16}/><div><strong>Graph construction note</strong><span>{graph.note} Edges represent exact indicator matches, not proof of attribution.</span></div></div>}
+    </Panel>
+  </>;
+}
+
+function ConnectedTimelinePage() {
+  const session=useInvestigatorSession();
+  const cases=useCaseRecords().filter((item)=>item.source==="api");
+  const [caseId,setCaseId]=useState(cases[0]?.id??"");
+  const [events,setEvents]=useState<Array<Record<string,unknown>>>([]);
+  const [loading,setLoading]=useState(false);
+  const [error,setError]=useState("");
+  const [query,setQuery]=useState("");
+  const [selected,setSelected]=useState(-1);
+  useEffect(()=>{
+    if(!session?.api||!caseId){setEvents([]);return;}
+    let active=true;setLoading(true);setError("");
+    session.api.getTimeline(caseId).then((raw)=>{
+      if(!active)return;
+      const value=raw as {events?:Array<Record<string,unknown>>};
+      setEvents(Array.isArray(value.events)?value.events:[]);setSelected(-1);
+    }).catch((cause)=>{if(active){setEvents([]);setError(cause instanceof Error?cause.message:"Could not load parsed timeline.");}})
+      .finally(()=>{if(active)setLoading(false);});
+    return()=>{active=false;};
+  },[session?.api,caseId]);
+  const rows=events.map((event,index)=>({event,index})).filter(({event})=>(String(event.description??"")+" "+String(event.evidence_ref??"")+" "+String(event.source_file??"")).toLowerCase().includes(query.toLowerCase()));
+  const current=rows.find(({index})=>index===selected)?.event??rows[0]?.event??null;
+  return <>
+    <ModuleHeader number="06" title="Timeline reconstruction" description="Review parsed events with timestamps, source evidence and parser provenance." action={<Tag>Connected API</Tag>}/>
+    <Panel><PanelTitle eyebrow="PARSER-DERIVED CHRONOLOGY" title="Evidence timeline"/>
+      <label>Case<select aria-label="Timeline case" value={caseId} onChange={(event)=>setCaseId(event.target.value)}>{cases.map((item)=><option key={item.id} value={item.id}>{item.id} · {item.name}</option>)}</select></label>
+      <SearchInput value={query} onChange={setQuery} placeholder="Search event description, evidence or source file"/>
+      {loading?<div className="module-empty">Loading parsed events…</div>:error?<p role="alert">{error}</p>:<div className="module-two-column">
+        <div className="timeline-list">{rows.map(({event,index})=><button type="button" className="timeline-event-title" key={index} onClick={()=>setSelected(index)}><strong>{String(event.timestamp??"Timestamp unavailable")}</strong> · {String(event.description??"Event")}<small>{String(event.evidence_ref??"")} · line {String(event.line_no??"—")}</small></button>)}{!rows.length&&<div className="module-empty">No parsed log events yet. Upload and process supported text evidence.</div>}</div>
+        <aside className="timeline-selection-card">{current?<><span className="module-kicker">SOURCE EVENT</span><h3>{String(current.description??"Event")}</h3><dl className="detail-grid-list"><div><dt>Timestamp (UTC)</dt><dd>{String(current.timestamp??"—")}</dd></div><div><dt>Evidence ID</dt><dd>{String(current.evidence_ref??"—")}</dd></div><div><dt>Source file</dt><dd>{String(current.source_file??"—")}</dd></div><div><dt>Line</dt><dd>{String(current.line_no??"—")}</dd></div><div><dt>Processing run</dt><dd>{String(current.run_id??"—")}</dd></div><div><dt>Evidence SHA-256</dt><dd>{String(current.evidence_sha256??"—")}</dd></div><div><dt>Format</dt><dd>{String(current.format??"—")}</dd></div></dl><p>Timezone: UTC. Parser assumptions and source details are retained in the event payload.</p></>:<div className="module-empty">Select an event to inspect its source.</div>}</aside>
+      </div>}
+    </Panel>
+  </>;
+}
+
 function ConnectedFindingsPage() {
   const session = useInvestigatorSession();
   const cases = useCaseRecords().filter((item) => item.source === "api");
@@ -638,6 +712,7 @@ export function WorkspacePage({
     "Audit trail": AuditPage,
     Help: HelpPage,
   };
+  const connected = useInvestigatorSession()?.mode === "api";
   const content = page === "Settings"
     ? <SettingsPage
         motionEnabled={motionEnabled}
@@ -646,7 +721,9 @@ export function WorkspacePage({
         onDensityChange={onDensityChange}
       />
     : page === "Intelligence graph"
-      ? <GraphPage reducedMotion={reducedMotion} />
+      ? (connected ? <ConnectedGraphPage /> : <GraphPage reducedMotion={reducedMotion} />)
+      : page === "Timeline" && connected
+        ? <ConnectedTimelinePage />
       : (() => {
         const Page = pages[page];
         return <Page onNavigate={onNavigate} />;
