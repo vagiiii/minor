@@ -4,6 +4,7 @@ This module does not run an LLM or certify forensic conclusions. Findings requir
 source references; review decisions are recorded separately and attributed to a reviewer.
 """
 import json
+import uuid
 
 from flask import Blueprint, g, jsonify, request
 
@@ -81,13 +82,12 @@ def create_finding(case_id):
             return err("each source requires a rationale")
 
     now = now_iso()
-    cur = db.execute(
-        """INSERT INTO findings(case_id,title,statement,status,confidence,limitations_json,created_by,created_at,updated_at)
-           VALUES(?,?,?,'draft',?,?,?,?,?)""",
-        (case_id, title.strip(), statement.strip(), confidence, json.dumps(limitations), g.user, now, now),
+    finding_id = "FND-" + uuid.uuid4().hex[:12].upper()
+    db.execute(
+        """INSERT INTO findings(finding_id,case_id,title,statement,status,confidence,limitations_json,created_by,created_at,updated_at)
+           VALUES(?,?,?,?,'draft',?,?,?,?,?)""",
+        (finding_id, case_id, title.strip(), statement.strip(), confidence, json.dumps(limitations), g.user, now, now),
     )
-    finding_id = f"FND-{cur.lastrowid:04d}"
-    db.execute("UPDATE findings SET finding_id=? WHERE id=?", (finding_id, cur.lastrowid))
     for source in sources:
         db.execute(
             "INSERT INTO finding_sources(finding_id,evidence_id,artifact_id,rationale) VALUES(?,?,?,?)",
