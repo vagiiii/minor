@@ -415,10 +415,10 @@ function HelpPage() {
 
 
 
-function ConnectedGraphPage() {
+function ConnectedGraphPage({ initialCaseId }: { initialCaseId?: string }) {
   const session=useInvestigatorSession();
   const cases=useCaseRecords().filter((item)=>item.source==="api");
-  const [caseId,setCaseId]=useState(cases[0]?.id??"");
+  const [caseId,setCaseId]=useState(initialCaseId??cases[0]?.id??"");
   const [graph,setGraph]=useState<{nodes:Array<Record<string,unknown>>;edges:Array<Record<string,unknown>>;note?:string}|null>(null);
   const [historical,setHistorical]=useState<Array<Record<string,unknown>>>([]);
   const [historicalGraph,setHistoricalGraph]=useState<{nodes?:Array<Record<string,unknown>>;edges?:Array<Record<string,unknown>>;note?:string}|null>(null);
@@ -503,7 +503,7 @@ function ConnectedGraphPage() {
 function ConnectedTimelinePage() {
   const session=useInvestigatorSession();
   const cases=useCaseRecords().filter((item)=>item.source==="api");
-  const [caseId,setCaseId]=useState(cases[0]?.id??"");
+  const [caseId,setCaseId]=useState(initialCaseId??cases[0]?.id??"");
   const [events,setEvents]=useState<Array<Record<string,unknown>>>([]);
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState("");
@@ -535,11 +535,11 @@ function ConnectedTimelinePage() {
   </>;
 }
 
-function ConnectedFindingsPage() {
+function ConnectedFindingsPage({ initialCaseId }: { initialCaseId?: string }) {
   const session = useInvestigatorSession();
   const cases = useCaseRecords().filter((item) => item.source === "api");
   const evidence = useEvidenceRecords().filter((item) => item.origin === "api");
-  const [caseId, setCaseId] = useState(cases[0]?.id ?? "");
+  const [caseId, setCaseId] = useState(initialCaseId ?? cases[0]?.id ?? "");
   const [items, setItems] = useState<Array<Record<string, unknown>>>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -614,10 +614,10 @@ function ConnectedFindingsPage() {
   </>;
 }
 
-function ConnectedReportsPage() {
+function ConnectedReportsPage({ initialCaseId }: { initialCaseId?: string }) {
   const session = useInvestigatorSession();
   const cases = useCaseRecords().filter((item)=>item.source==="api");
-  const [caseId,setCaseId]=useState(cases[0]?.id??"");
+  const [caseId,setCaseId]=useState(initialCaseId??cases[0]?.id??"");
   const [items,setItems]=useState<Array<Record<string,unknown>>>([]);
   const [title,setTitle]=useState("TRACE-DF investigation report");
   const [loading,setLoading]=useState(false);
@@ -663,6 +663,7 @@ function ConnectedReportsPage() {
 export function WorkspacePage({
   page,
   onNavigate,
+  caseId,
   reducedMotion,
   motionEnabled,
   onMotionEnabledChange,
@@ -671,6 +672,7 @@ export function WorkspacePage({
 }: {
   page: WorkspacePageName;
   onNavigate: (path: string) => void;
+  caseId?: string;
   reducedMotion: boolean;
   motionEnabled: boolean;
   onMotionEnabledChange: (enabled: boolean) => void;
@@ -696,10 +698,12 @@ export function WorkspacePage({
         onDensityChange={onDensityChange}
       />
     : page === "Intelligence graph"
-      ? (connected ? <ConnectedGraphPage /> : <GraphPage reducedMotion={reducedMotion} />)
+      ? (connected ? <ConnectedGraphPage initialCaseId={caseId} /> : <GraphPage reducedMotion={reducedMotion} />)
       : page === "Timeline" && connected
         ? <ConnectedTimelinePage />
       : (() => {
+        if (connected && page === "Findings") return <ConnectedFindingsPage initialCaseId={caseId} />;
+        if (connected && page === "Reports") return <ConnectedReportsPage initialCaseId={caseId} />;
         const Page = pages[page];
         return <Page onNavigate={onNavigate} />;
       })();
