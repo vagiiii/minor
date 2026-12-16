@@ -404,7 +404,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     if (!session?.api || session.mode !== "api" || closureBusy || !closureReady || !closureAcknowledged) return;
     setClosureBusy(true); setClosureError(""); setClosureNotice("");
     try {
-      await session.api.changeCaseStatus(caseId, nextStatus);
+      await session.api.changeCaseStatus(caseId, nextStatus, closureAcknowledged);
       await refreshSessionData();
       setClosureAcknowledged(false);
       setClosureNotice(nextStatus === "closed"
