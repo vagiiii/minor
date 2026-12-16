@@ -89,6 +89,12 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [selectedTimelineId, setSelectedTimelineId] = useState<string | null>(null);
   const [agentObjective, setAgentObjective] = useState("Review this case's training context and identify questions the investigator should verify.");
   const [agentPreviewReady, setAgentPreviewReady] = useState(false);
+  const [agentId, setAgentId] = useState<"evidence_inventory"|"artifact_review"|"timeline_review"|"correlation_review"|"historical_review">("evidence_inventory");
+  const [agentTasks, setAgentTasks] = useState<Array<Record<string, unknown>>>([]);
+  const [agentLoading, setAgentLoading] = useState(false);
+  const [agentBusy, setAgentBusy] = useState(false);
+  const [agentError, setAgentError] = useState("");
+  const [agentNotice, setAgentNotice] = useState("");
   const [reportSections, setReportSections] = useState<string[]>(["Case scope", "Evidence register", "Analysis and timeline", "Investigator-reviewed findings"]);
   const [reportNote, setReportNote] = useState("");
   const [reportPreviewReady, setReportPreviewReady] = useState(false);
@@ -137,6 +143,44 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   );
   const apiEvidenceKey = apiEvidenceRecords.map((record) => record.id).join("|");
   const selectedProcessingRun = processingRuns.find((run) => run.run_id === selectedProcessingRunId) ?? null;
+
+  useEffect(() => {
+    if (section !== "agents" || session?.mode !== "api" || !session.api) {
+      setAgentTasks([]); setAgentLoading(false); setAgentError("");
+      return;
+    }
+    let active = true;
+    setAgentLoading(true); setAgentError("");
+    session.api.listAgentTasks(caseId).then((payload) => {
+      if (!active) return;
+      if (!payload || !Array.isArray(payload.items)) throw new Error("The agent task endpoint returned an invalid response.");
+      setAgentTasks(payload.items.filter((item): item is Record<string,unknown> => !!item && typeof item === "object"));
+    }).catch((cause: unknown) => {
+      if (active) setAgentError(cause instanceof Error ? cause.message : "Could not load persisted agent tasks.");
+    }).finally(() => { if (active) setAgentLoading(false); });
+    return () => { active = false; };
+  }, [caseId, section, session?.mode, session?.api]);
+
+  const executeCaseAgent = async () => {
+    if (!session?.api || session.mode !== "api" || agentBusy || !agentObjective.trim()) return;
+    if (!apiEvidenceRecords.length) {
+      setAgentError("Register server-backed evidence before running an investigation agent.");
+      return;
+    }
+    setAgentBusy(true); setAgentError(""); setAgentNotice("");
+    try {
+      const result = await session.api.runAgent(caseId, agentId, agentObjective.trim());
+      const refreshed = await session.api.listAgentTasks(caseId);
+      if (!Array.isArray(refreshed.items)) throw new Error("The agent run completed, but task history could not be refreshed.");
+      setAgentTasks(refreshed.items.filter((item): item is Record<string,unknown> => !!item && typeof item === "object"));
+      setAgentPreviewReady(false);
+      setAgentNotice("Agent request submitted. The server response and persisted task history are shown below; all generated conclusions require investigator review.");
+      setEventsRevision((value) => value + 1);
+      if (result && typeof result === "object" && "error" in result && (result as {error?:unknown}).error) setAgentNotice("Agent request returned: " + String((result as {error:unknown}).error));
+    } catch (cause) {
+      setAgentError(cause instanceof Error ? cause.message : "The agent request failed.");
+    } finally { setAgentBusy(false); }
+  };
 
   useEffect(() => {
     if (section !== "custody" || session?.mode !== "api" || !session.api) {
@@ -760,14 +804,23 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
         </section>}
 {section === "agents" && <section className="panel case-module-panel">
           <div className="panel-header"><div><div className="panel-kicker">AI-ASSISTED INVESTIGATION <span>06.01</span></div><h2>Case agent operations</h2></div><span className="module-record-count">0 EXECUTED TASKS</span></div>
-          <div className="agent-module-grid">{agentRoles.map(([id,name,role],index)=><article className="agent-module-card" key={id}><div className="agent-module-icon">{index===0?<ScanSearch size={18}/>:index===1?<GitBranch size={18}/>:index===2?<CalendarClock size={18}/>:<Bot size={18}/>}</div><span className="module-kicker">{id}</span><strong>{name}</strong><span>{role}</span><p>Designed role only. No model or worker has run.</p><span className="module-tag">NOT CONNECTED</span></article>)}</div>
-          <div className="case-agent-builder">
-            <div className="module-panel-head"><div><span className="module-kicker">CASE TASK SPECIFICATION</span><h2>Prepare an agent request</h2></div><span className="module-tag tag-amber">Preview only</span></div>
-            <label className="case-agent-objective">Task objective<textarea rows={3} maxLength={600} value={agentObjective} onChange={(event)=>{setAgentObjective(event.target.value);setAgentPreviewReady(false);}} placeholder="Describe a bounded task for this case."/></label>
-            <div className="module-callout"><LockKeyhole size={16}/><div><strong>Execution is unavailable.</strong><span>A production task needs evidence scope, allowed tools, output schema, provenance and mandatory investigator review.</span></div></div>
-            <div className="module-modal-actions"><button type="button" className="button-primary" disabled={!agentObjective.trim()} onClick={()=>setAgentPreviewReady(true)}>Build local task specification</button><span className="module-record-count">CASE {item.id}</span></div>
-            {agentPreviewReady&&<div className="agent-task-preview"><div className="agent-task-preview-head"><div><span className="module-kicker">LOCAL TASK SPECIFICATION</span><strong>Case investigation assistant</strong></div><span className="module-tag tag-amber">Not executed</span></div><dl className="detail-grid-list"><div><dt>Case</dt><dd>{item.id}</dd></div><div><dt>Task status</dt><dd>Not submitted</dd></div><div><dt>Authority</dt><dd>Investigator remains responsible</dd></div><div><dt>Result requirement</dt><dd>Source-linked suggestions only</dd></div></dl><p>{agentObjective}</p></div>}
-          </div>
+          {session?.mode === "api" ? <>
+            <div className="agent-module-grid">{agentRoles.map(([id,name,role],index)=><article className="agent-module-card" key={id}><div className="agent-module-icon">{index===0?<ScanSearch size={18}/>:index===1?<GitBranch size={18}/>:index===2?<CalendarClock size={18}/>:<Bot size={18}/>}</div><span className="module-kicker">{id}</span><strong>{name}</strong><span>{role}</span><span className="module-tag">SERVER TASK</span></article>)}</div>
+            <div className="case-agent-builder">
+              <div className="module-panel-head"><div><span className="module-kicker">SERVER-BACKED TASK EXECUTION</span><h2>Run an investigation agent</h2></div><span className="module-tag">API CONNECTED</span></div>
+              <label className="case-agent-objective">Agent task<select value={agentId} onChange={(event)=>setAgentId(event.target.value as typeof agentId)}><option value="evidence_inventory">Evidence inventory</option><option value="artifact_review">Artifact review</option><option value="timeline_review">Timeline review</option><option value="correlation_review">Correlation review</option><option value="historical_review">Historical review</option></select></label>
+              <label className="case-agent-objective">Task objective<textarea rows={3} maxLength={600} value={agentObjective} onChange={(event)=>setAgentObjective(event.target.value)} placeholder="Describe a bounded, verifiable task for this case."/></label>
+              <div className="module-callout"><LockKeyhole size={16}/><div><strong>Evidence-scoped execution.</strong><span>Only server-registered evidence is in scope. Agent output is advisory and must be checked against source material before becoming a finding.</span></div></div>
+              <div className="module-modal-actions"><button type="button" className="button-primary" disabled={!agentObjective.trim()||!apiEvidenceRecords.length||agentBusy} onClick={()=>void executeCaseAgent()}>{agentBusy?"Submitting agent task…":"Run agent task"}</button><span className="module-record-count">{apiEvidenceRecords.length} API evidence item(s)</span></div>
+              {agentError&&<p className="login-error" role="alert">{agentError}</p>}
+              {agentNotice&&<p className="module-success" role="status">{agentNotice}</p>}
+              {!apiEvidenceRecords.length&&<p className="module-footnote">Upload or register evidence through the connected API before agent execution is enabled.</p>}
+            </div>
+            <div className="case-agent-builder"><div className="module-panel-head"><div><span className="module-kicker">PERSISTED EXECUTION HISTORY</span><h2>Agent tasks and results</h2></div><span className="module-record-count">{agentTasks.length} TASK(S)</span></div>
+              {agentLoading?<div className="module-empty">Loading persisted agent tasks…</div>:agentTasks.length===0?<EmptyCaseState title="No agent tasks recorded" detail="Agent executions submitted for this case will appear here after the backend persists them."/>:
+                <div className="module-record-list">{agentTasks.map((task,index)=>{const taskId=String(task.task_id??task.id??index);const status=String(task.status??"unknown");const output=task.result??task.output??task.artifacts??null;return <article className="module-callout" key={taskId}><Bot size={16}/><div><strong>{String(task.agent_id??task.agent??"Investigation agent")} · {status}</strong><span>{String(task.objective??"No objective returned")}</span><details><summary>Inspect persisted task result and provenance</summary><pre className="agent-result-json">{JSON.stringify({task_id:taskId,status,created_at:task.created_at??task.started_at??null,completed_at:task.completed_at??null,result:output,provenance:task.provenance??task.metadata??null},null,2)}</pre></details></div></article>;})}</div>}
+            </div>
+          </> : <div className="case-agent-builder"><div className="module-panel-head"><div><span className="module-kicker">DEMO MODE</span><h2>Prepare an agent request</h2></div><span className="module-tag tag-amber">Preview only</span></div><label className="case-agent-objective">Task objective<textarea rows={3} maxLength={600} value={agentObjective} onChange={(event)=>{setAgentObjective(event.target.value);setAgentPreviewReady(false);}} placeholder="Describe a bounded task for this case."/></label><div className="module-callout"><LockKeyhole size={16}/><div><strong>Demo execution is disabled.</strong><span>Connect to the backend to submit agent tasks and retrieve persisted results.</span></div></div><div className="module-modal-actions"><button type="button" className="button-primary" disabled={!agentObjective.trim()} onClick={()=>setAgentPreviewReady(true)}>Build local task specification</button><span className="module-record-count">CASE {item.id}</span></div>{agentPreviewReady&&<div className="agent-task-preview"><p>{agentObjective}</p><span className="module-tag tag-amber">Not executed</span></div>}</div>}
           <div className="module-callout"><Bot size={16}/><div><strong>Investigator oversight remains mandatory.</strong><span>Every result must include task inputs, model/tool provenance, source references and a review decision.</span></div></div>
         </section>}
 {section === "findings" && <section className="panel case-module-panel">
