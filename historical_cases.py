@@ -122,3 +122,41 @@ def list_case_historical_links(case_id):
         FROM case_historical_links l JOIN historical_cases h ON h.id=l.historical_case_id
         WHERE l.case_id=? ORDER BY l.linked_at DESC""", (case_id,))
     return jsonify({"case_id": case_id, "items": [_case_dict(row) for row in rows]})
+
+
+
+@bp.post("/cases/<case_id>/historical-links/<int:reference_id>/review")
+@require_role("reviewer", "admin")
+def review_historical_link(case_id, reference_id):
+    db = get_db()
+    if not get_case(db, case_id):
+        return err("case not found", 404)
+    body = request.get_json(silent=True) or {}
+    decision = body.get("decision")
+    note = body.get("note", "")
+    if decision not in ("accepted", "rejected"):
+        return err("decision must be accepted or rejected")
+    if not isinstance(note, str) or len(note) > 4000:
+        return err("note must be a string of at most 4000 characters")
+    cursor = db.execute(
+        """UPDATE case_historical_links
+           SET review_status=?
+           WHERE case_id=? AND historical_case_id=?""",
+        (decision, case_id, reference_id),
+    )
+    if cursor.rowcount != 1:
+        return err("historical link not found", 404)
+    db.commit()
+    row = db.execute(
+        """SELECT review_status, relevance, rationale, linked_by, linked_at
+           FROM case_historical_links
+           WHERE case_id=? AND historical_case_id=?""",
+        (case_id, reference_id),
+    ).fetchone()
+    return jsonify({
+        "case_id": case_id, "historical_case_id": reference_id,
+        "review_status": row["review_status"], "relevance": row["relevance"],
+        "rationale": row["rationale"], "linked_by": row["linked_by"],
+        "linked_at": row["linked_at"], "reviewed_by": g.user,
+        "review_note": note,
+    })
