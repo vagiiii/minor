@@ -407,6 +407,10 @@ export class TraceDfApi {
     return this.request("/api/cases/" + encodeURIComponent(caseId) + "/findings", { method: "POST", body: JSON.stringify(input) });
   }
 
+  async reviseFinding(findingId: string, input: {title:string;statement:string;confidence:string;limitations:string[];sources:Array<{evidence_id:string;rationale:string;artifact_id?:number}>}): Promise<unknown> {
+    return this.request("/api/findings/" + encodeURIComponent(findingId), { method: "PATCH", body: JSON.stringify(input) });
+  }
+
   async submitFinding(findingId: string): Promise<unknown> {
     return this.request("/api/findings/" + encodeURIComponent(findingId) + "/submit", { method: "POST" });
   }
