@@ -328,11 +328,24 @@ The React application now has explicit connected-mode implementations for persis
 - [x] Intelligence graph view reads backend evidence/indicator nodes and exact-match edges; labels the limited relationship semantics.
 - [x] Timeline view reads parser-derived events and displays timestamp, evidence ID, source file, line, run and digest.
 - [x] Forensic processing view lists runs, starts supported profiles and displays source-linked artifacts and limitations.
-- [ ] Add end-to-end coverage for connected graph, parsed timeline, finding create/submit/review and report generation/export.
+- [x] Connected graph and parsed timeline E2E acceptance tests added (latest CI pending).\n- [ ] Add end-to-end coverage for finding create/submit/review and report generation/export.
 - [ ] Add user-visible pagination/large-result handling for large findings, reports and graph/timeline responses when backend pagination is available.
 - [ ] Complete responsive browser QA at desktop/tablet/mobile widths and keyboard/screen-reader review for the connected views.
-- [ ] Replace placeholder display identity with a backend identity/session endpoint before production; current bearer-token connection only verifies access to protected case/evidence routes.
+- [x] Backend identity endpoint and authenticated session profile are connected.\n- [ ] Replace/secure production credential provisioning, token refresh/rotation and session persistence before deployment.
 
 ### Important limitations
 
 The current backend has no AI task execution API, no authentication/login/refresh/revocation or `/me` endpoint, and no assignment/permissions payload for case-specific access. AI agent screens therefore remain task-specification previews and must not claim that an agent executed. Reports currently return JSON snapshots, not signed PDF/official reports. Graph edges are exact indicator matches and are not proof of attribution. The parsed timeline is limited to the formats actually supported by the deterministic processor.
+
+
+## Connected graph and timeline implementation — 17 December 2026
+
+The graph and timeline were previously still showing static fixture data even when the session was connected. They now use the backend analysis endpoints in connected mode; demo mode continues to use clearly labelled synthetic data.
+
+- [x] Graph reads persisted evidence/indicator nodes and exact-match edges from the API.
+- [x] Graph has separate loading, error and empty states.
+- [x] Timeline reads parser-derived events from completed processing runs.
+- [x] Timeline displays UTC time, evidence reference, source file, line, run, digest and timestamp assumptions.
+- [x] Browser acceptance tests added for both connected screens.
+- [ ] Verify the new tests on a fresh successful CI run.
+- [ ] Add further connected E2E for findings/reviewer/report flows and responsive/accessibility QA.
