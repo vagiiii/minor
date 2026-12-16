@@ -106,6 +106,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [findingBusy, setFindingBusy] = useState(false);
   const [findingError, setFindingError] = useState("");
   const [findingNotice, setFindingNotice] = useState("");
+  const [reviewerDecisionNote, setReviewerDecisionNote] = useState("");
   const [auditQuery, setAuditQuery] = useState("");
   const [selectedAuditId, setSelectedAuditId] = useState<string | null>(null);
   const [custodyEvents, setCustodyEvents] = useState<Array<Record<string, unknown>>>([]);
@@ -347,16 +348,17 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
 
   const reviewServerFinding = async (findingId: string, decision: "accepted" | "rejected" | "needs_revision") => {
     if (!session?.api || findingBusy) return;
+    if (reviewerDecisionNote.trim().length < 12) {
+      setFindingError("Enter a specific reviewer rationale of at least 12 characters before recording a decision.");
+      return;
+    }
     setFindingBusy(true); setFindingError(""); setFindingNotice("");
     try {
-      const note = decision === "accepted"
-        ? "Reviewer accepted after examining the linked source."
-        : decision === "rejected"
-          ? "Reviewer rejected after examining the linked source."
-          : "Reviewer requested revision and further source examination.";
+      const note = reviewerDecisionNote.trim();
       const updated = await session.api.reviewFinding(findingId, decision, note) as typeof findingRecords[number];
       setFindingRecords((current) => current.map((item) => item.finding_id === findingId ? updated : item));
-      setFindingNotice("Reviewer decision recorded: " + decision.replace("_", " ") + ".");
+      setReviewerDecisionNote("");
+      setFindingNotice("Reviewer decision and rationale recorded: " + decision.replace("_", " ") + ".");
     } catch (cause) { setFindingError(cause instanceof Error ? cause.message : "Could not record reviewer decision."); }
     finally { setFindingBusy(false); }
   };
@@ -782,7 +784,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
             </div>
             {findingError&&<p className="login-error" role="alert">{findingError}</p>}
             {findingNotice&&<p className="report-preview-status" role="status">{findingNotice}</p>}
-            {findingRecords.length ? <div className="module-record-list">{findingRecords.map((finding)=><article className="case-record-placeholder" key={finding.finding_id}><span className="module-kicker">{finding.finding_id} · {finding.status.toUpperCase()}</span><strong>{finding.title}</strong><p>{finding.statement}</p><p>Confidence: {finding.confidence} · Sources: {finding.sources.map((source)=>source.evidence_id).join(", ")}</p>{finding.status==="draft"&&(session.profile.role==="investigator"||session.profile.role==="admin")&&<button type="button" className="secondary-button" disabled={findingBusy} onClick={()=>void submitServerFinding(finding.finding_id)}>Submit for reviewer decision</button>}{finding.status==="submitted"&&(session.profile.role==="reviewer"||session.profile.role==="admin")&&<div className="module-modal-actions"><button type="button" className="secondary-button" disabled={findingBusy} onClick={()=>void reviewServerFinding(finding.finding_id,"accepted")}>Accept</button><button type="button" className="secondary-button" disabled={findingBusy} onClick={()=>void reviewServerFinding(finding.finding_id,"needs_revision")}>Needs revision</button><button type="button" className="secondary-button" disabled={findingBusy} onClick={()=>void reviewServerFinding(finding.finding_id,"rejected")}>Reject</button></div>}</article>)}</div> : <EmptyCaseState title="No persisted findings" detail="Create a source-linked draft above. Accepted findings can be included in generated report snapshots."/>}
+            {findingRecords.length ? <div className="module-record-list">{findingRecords.map((finding)=><article className="case-record-placeholder" key={finding.finding_id}><span className="module-kicker">{finding.finding_id} · {finding.status.toUpperCase()}</span><strong>{finding.title}</strong><p>{finding.statement}</p><p>Confidence: {finding.confidence} · Sources: {finding.sources.map((source)=>source.evidence_id).join(", ")}</p>{finding.status==="draft"&&(session.profile.role==="investigator"||session.profile.role==="admin")&&<button type="button" className="secondary-button" disabled={findingBusy} onClick={()=>void submitServerFinding(finding.finding_id)}>Submit for reviewer decision</button>}{finding.status==="submitted"&&(session.profile.role==="reviewer"||session.profile.role==="admin")&&<><label className="report-preparation-note">Reviewer rationale (required)<textarea rows={3} maxLength={1200} value={reviewerDecisionNote} onChange={(event)=>setReviewerDecisionNote(event.target.value)} placeholder="Explain the source checks, reasoning, limitations or required corrections."/><span className="module-footnote">{reviewerDecisionNote.trim().length}/1200 characters · minimum 12</span></label><div className="module-modal-actions"><button type="button" className="secondary-button" disabled={findingBusy||reviewerDecisionNote.trim().length<12} onClick={()=>void reviewServerFinding(finding.finding_id,"accepted")}>Accept</button><button type="button" className="secondary-button" disabled={findingBusy||reviewerDecisionNote.trim().length<12} onClick={()=>void reviewServerFinding(finding.finding_id,"needs_revision")}>Needs revision</button><button type="button" className="secondary-button" disabled={findingBusy||reviewerDecisionNote.trim().length<12} onClick={()=>void reviewServerFinding(finding.finding_id,"rejected")}>Reject</button></div></>}</article>)}</div> : <EmptyCaseState title="No persisted findings" detail="Create a source-linked draft above. Accepted findings can be included in generated report snapshots."/>}
           </> : <div className="module-callout"><LockKeyhole size={16}/><div><strong>Demo records are not findings.</strong><span>Sign in to the Flask API to create persisted, source-linked drafts and submit them for reviewer decisions. Demo preparation does not create approvals or audit events.</span></div></div>}
         </section>}
 {section === "reports" && <section className="panel case-module-panel">
