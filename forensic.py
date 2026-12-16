@@ -12,6 +12,7 @@ import ipaddress
 import struct
 import zipfile
 import sqlite3
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 TOOL_VERSION = "tracedf-engine/0.3.0"
@@ -314,13 +315,13 @@ def parse_classic_pcap(path, max_bytes):
 def parse_sqlite_metadata(path):
     """Read bounded SQLite schema metadata only using an immutable read-only connection."""
     artifacts, limitations = [], []
-    uri = "file:" + path.replace("?", "%3f").replace("#", "%23") + "?mode=ro&immutable=1"
+    uri = Path(path).resolve().as_uri() + "?mode=ro&immutable=1"
     connection = None
     try:
         connection = sqlite3.connect(uri, uri=True, timeout=1.0)
         connection.execute("PRAGMA query_only=ON")
         rows = connection.execute(
-            "SELECT name, sql FROM sqlite_master WHERE type='table' "
+            "SELECT name, substr(sql, 1, 4000) AS sql FROM sqlite_master WHERE type='table' "
             "AND name NOT LIKE 'sqlite_%' ORDER BY name LIMIT 500"
         ).fetchall()
         for name, sql in rows:
@@ -390,10 +391,14 @@ def _structured_strings(value, path="$", depth=0, budget=None):
         return
     budget[0] -= 1
     if isinstance(value, dict):
-        for key, child in list(value.items())[:2_000]:
+        for index, (key, child) in enumerate(value.items()):
+            if index >= 2_000:
+                break
             yield from _structured_strings(child, f"{path}.{str(key)[:200]}", depth + 1, budget)
     elif isinstance(value, list):
-        for index, child in enumerate(value[:2_000]):
+        for index, child in enumerate(value):
+            if index >= 2_000:
+                break
             yield from _structured_strings(child, f"{path}[{index}]", depth + 1, budget)
     elif isinstance(value, (str, int, float, bool)) and value is not None:
         yield path[:1000], str(value)[:4000]
@@ -424,7 +429,9 @@ def parse_structured_document(path, mime, max_bytes, tz, year, modules):
                 budget[0] -= 1
                 if element.text and element.text.strip():
                     yield path_name[:1000], element.text.strip()[:4000]
-                for child in list(element)[:2_000]:
+                for index, child in enumerate(element):
+                    if index >= 2_000:
+                        break
                     yield from xml_values(child, path_name + "/" + str(child.tag)[:200], depth + 1, budget)
             strings = list(xml_values(root, "$/" + str(root.tag)))
         elif mime == "text/csv":
@@ -436,12 +443,14 @@ def parse_structured_document(path, mime, max_bytes, tz, year, modules):
                 if row_number > 10_001:
                     limitations.append("CSV row count capped at 10,000.")
                     break
-                for key, value in list(row.items())[:500]:
+                for column, (key, value) in enumerate(row.items()):
+                    if column >= 500:
+                        break
                     if value is not None:
                         strings.append((f"row[{row_number}].{str(key)[:200]}", value[:4000]))
         else:
             raise ValueError("unsupported structured document type")
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ET.ParseError, csv.Error, ValueError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ET.ParseError, csv.Error, ValueError, RecursionError) as exc:
         return {"artifacts": [], "limitations": [
             f"Structured document parsing failed safely: {type(exc).__name__}."
         ], "supported": False}
