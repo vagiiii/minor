@@ -54,6 +54,9 @@ function CasesPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [category, setCategory] = useState("Digital evidence review");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const createCaseButtonRef = useRef<HTMLButtonElement>(null);
   const selectedCaseHeadingRef = useRef<HTMLHeadingElement>(null);
   const dialogRef = useRef<HTMLFormElement>(null);
@@ -65,38 +68,80 @@ function CasesPage({ onNavigate }: { onNavigate: (path: string) => void }) {
     focusReturnRef.current = null;
   }, [creating]);
   const openCreateDialog = () => {
+    setError(""); setNotice("");
     focusReturnRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : createCaseButtonRef.current;
     setCreating(true);
   };
   const filtered = useMemo(() => items.filter((item) =>
     (item.id + " " + item.name + " " + item.category + " " + item.owner).toLowerCase().includes(query.toLowerCase()) &&
     (status === "All" || item.status === status)), [items, query, status]);
-  const submit = (event: FormEvent<HTMLFormElement>) => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const value = name.trim();
-    if (!value || sourceIsApi) return;
-    const item: CaseItem = {
-      id: "TRC-LOCAL-" + String(items.length + 1).padStart(3, "0"),
-      name: value, category, owner: "Current demo investigator", evidence: 0,
-      status: "Active", updatedAt: new Date().toLocaleDateString("en-GB"), source: "demo",
-    };
-    saveCases([item, ...items]);
-    setSelected(item); setName(""); setCreating(false);
+    if (!value || busy) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      if (sourceIsApi && session?.api) {
+        const created = await session.api.createCase(value, category);
+        const latest = await session.api.listCases();
+        const evidence = await session.api.listEvidence();
+        const counts = new Map<string, number>();
+        evidence.forEach((record) => counts.set(record.caseId, (counts.get(record.caseId) ?? 0) + 1));
+        const records = latest.map((record) => ({ ...record, evidence: counts.get(record.id) ?? 0 }));
+        const { setApiCases } = await import("./caseStore");
+        setApiCases(records);
+        setSelected(created);
+        setNotice("Case " + created.id + " was created by the Flask API.");
+      } else {
+        const item: CaseItem = {
+          id: "TRC-LOCAL-" + String(items.length + 1).padStart(3, "0"),
+          name: value, category, owner: "Current demo investigator", evidence: 0,
+          status: "Active", updatedAt: new Date().toLocaleDateString("en-GB"), source: "demo",
+        };
+        saveCases([item, ...items]);
+        setSelected(item);
+        setNotice("A browser-session demo case was created; it is not a server record.");
+      }
+      setName(""); setCreating(false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not create the case.");
+    } finally { setBusy(false); }
+  };
+  const nextStatus = selected?.status === "Active" ? "in_progress" : selected?.status === "Processing" ? "under_review" : selected?.status === "Review" ? "closed" : null;
+  const transitionCase = async () => {
+    if (!session?.api || !selected || !nextStatus || busy) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await session.api.changeCaseStatus(selected.id, nextStatus);
+      const latest = await session.api.listCases();
+      const evidence = await session.api.listEvidence();
+      const counts = new Map<string, number>();
+      evidence.forEach((record) => counts.set(record.caseId, (counts.get(record.caseId) ?? 0) + 1));
+      const records = latest.map((record) => ({ ...record, evidence: counts.get(record.id) ?? 0 }));
+      const { setApiCases } = await import("./caseStore");
+      setApiCases(records);
+      setSelected(records.find((record) => record.id === selected.id) ?? null);
+      setNotice("Case lifecycle updated by the Flask API.");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Case transition failed."); }
+    finally { setBusy(false); }
   };
   return <>
     <ModuleHeader number="02" title="Investigations" description="Create, organise and review case workspaces."
-      action={sourceIsApi ? <Tag>Connected case register · read only</Tag> : <button ref={createCaseButtonRef} className="button-primary" onClick={openCreateDialog}><Plus size={15}/> New demo case</button>} />
-    <DemoNote>{sourceIsApi ? "Records are loaded from the authenticated Flask API. Changes are disabled until the corresponding server workflow is connected." : "Case records are shared across the demo dashboard, cases log and case workspaces. They are browser-session examples only."}</DemoNote>
+      action={<button ref={createCaseButtonRef} className="button-primary" onClick={openCreateDialog}><Plus size={15}/> {sourceIsApi ? "New case" : "New demo case"}</button>} />
+    <DemoNote>{sourceIsApi ? "Case records and lifecycle changes are backed by the authenticated Flask API." : "Case records are shared demo fixtures. They are browser-session examples only."}</DemoNote>
+    {notice && <p className="report-preview-status" role="status">{notice}</p>}
+    {error && <p className="login-error" role="alert">{error}</p>}
     {selected ? <Panel className="case-detail-card">
       <button className="module-back" onClick={() => setSelected(null)}>← Back to investigations</button>
       <div className="case-detail-head"><div><span className="module-kicker">{selected.id} / CASE WORKSPACE</span><h2 ref={selectedCaseHeadingRef} tabIndex={-1}>{selected.name}</h2><p>{selected.category} · Owner: {selected.owner}</p></div><Tag tone={selected.status === "Active" ? "cyan" : selected.status === "Review" ? "violet" : selected.status === "Closed" ? "green" : "amber"}>{selected.status}</Tag></div>
-      <div className="module-metrics"><Metric title="REGISTERED EVIDENCE" value={String(selected.evidence).padStart(2,"0")} icon={Fingerprint} note="Shared record count"/><Metric title="CASE OWNER" value={selected.owner} icon={UserRound} note="Displayed owner"/><Metric title="CASE STATE" value={selected.status} icon={FolderOpen} note="Current status"/></div>
-      <button className="button-primary" onClick={() => onNavigate("/cases/" + encodeURIComponent(selected.id) + "/overview")}>Open case workspace <ChevronRight size={15}/></button>
+      <div className="module-metrics"><Metric title="REGISTERED EVIDENCE" value={String(selected.evidence).padStart(2,"0")} icon={Fingerprint} note="Server record count"/><Metric title="CASE OWNER" value={selected.owner} icon={UserRound} note="Creator identity returned by API"/><Metric title="CASE STATE" value={selected.status} icon={FolderOpen} note="Current backend lifecycle"/></div>
+      {sourceIsApi && nextStatus && <button className="button-primary" disabled={busy} onClick={()=>void transitionCase()}>{busy?"Updating…": "Move case to " + (nextStatus==="in_progress"?"In progress":nextStatus==="under_review"?"Under review":"Closed")} <ChevronRight size={15}/></button>}
+      <button className="secondary-button" onClick={() => onNavigate("/cases/" + encodeURIComponent(selected.id) + "/overview")}>Open case workspace <ChevronRight size={15}/></button>
     </Panel> : <Panel>
       <div className="module-toolbar"><SearchInput value={query} onChange={setQuery} placeholder="Search case ID, name, category or owner"/><label className="module-select"><Filter size={14}/><select aria-label="Filter cases by status" value={status} onChange={(event)=>setStatus(event.target.value)}><option>All</option><option>Active</option><option>Review</option><option>Processing</option><option>Closed</option></select><ChevronDown size={13}/></label><span className="module-record-count">{filtered.length} / {items.length} CASES</span></div>
-      <div className="module-table-wrap"><table className="module-table"><thead><tr><th>CASE</th><th>CATEGORY</th><th>OWNER</th><th>EVIDENCE</th><th>STATUS</th><th/></tr></thead><tbody>{filtered.map((item)=><tr key={item.id}><td><button type="button" className="case-row-open" aria-label={item.name + ", case " + item.id} onClick={()=>onNavigate("/cases/"+encodeURIComponent(item.id)+"/overview")}><strong>{item.name}</strong><small>{item.id}</small></button></td><td>{item.category}</td><td>{item.owner}</td><td className="mono-value">{String(item.evidence).padStart(2,"0")}</td><td><Tag tone={item.status==="Active"?"cyan":item.status==="Review"?"violet":item.status==="Closed"?"green":"amber"}>{item.status}</Tag></td><td><ChevronRight size={15}/></td></tr>)}{!filtered.length&&<tr><td colSpan={6} className="module-empty">No cases match your search.</td></tr>}</tbody></table></div>
+      <div className="module-table-wrap"><table className="module-table"><thead><tr><th>CASE</th><th>CATEGORY</th><th>OWNER</th><th>EVIDENCE</th><th>STATUS</th><th/></tr></thead><tbody>{filtered.map((item)=><tr key={item.id}><td><button type="button" className="case-row-open" aria-label={item.name + ", case " + item.id} onClick={()=>setSelected(item)}><strong>{item.name}</strong><small>{item.id}</small></button></td><td>{item.category}</td><td>{item.owner}</td><td className="mono-value">{String(item.evidence).padStart(2,"0")}</td><td><Tag tone={item.status==="Active"?"cyan":item.status==="Review"?"violet":item.status==="Closed"?"green":"amber"}>{item.status}</Tag></td><td><ChevronRight size={15}/></td></tr>)}{!filtered.length&&<tr><td colSpan={6} className="module-empty">No cases match your search.</td></tr>}</tbody></table></div>
     </Panel>}
-    {creating && <div className="module-modal-backdrop" onMouseDown={(event)=>{if(event.target===event.currentTarget)setCreating(false);}}><form ref={dialogRef} className="module-modal" role="dialog" aria-modal="true" aria-labelledby="create-demo-case-title" onSubmit={submit}><div className="module-modal-head"><div><span className="module-kicker">LOCAL INTERACTION / DEMO</span><h2 id="create-demo-case-title">Create sample case</h2></div><button type="button" className="icon-button" onClick={()=>setCreating(false)} aria-label="Close"><X size={17}/></button></div><label>Case title<input autoFocus required maxLength={90} value={name} onChange={(event)=>setName(event.target.value)} placeholder="e.g. Operation Northstar"/></label><label>Category<select value={category} onChange={(event)=>setCategory(event.target.value)}><option>Digital evidence review</option><option>Endpoint investigation</option><option>Network forensics</option><option>Account compromise</option><option>Artifact examination</option></select></label><div className="module-callout"><AlertTriangle size={16}/><div><strong>This creates a browser-session demo record.</strong><span>It is not saved to the Flask backend and must not be used for an actual investigation.</span></div></div><div className="module-modal-actions"><button type="button" className="secondary-button" onClick={()=>setCreating(false)}>Cancel</button><button type="submit" className="button-primary"><Plus size={15}/> Create demo case</button></div></form></div>}
+    {creating && <div className="module-modal-backdrop" onMouseDown={(event)=>{if(event.target===event.currentTarget&&!busy)setCreating(false);}}><form ref={dialogRef} className="module-modal" role="dialog" aria-modal="true" aria-labelledby="create-case-title" onSubmit={(event)=>void submit(event)}><div className="module-modal-head"><div><span className="module-kicker">{sourceIsApi?"CONNECTED CASE REGISTER":"LOCAL INTERACTION / DEMO"}</span><h2 id="create-case-title">{sourceIsApi?"Create investigation case":"Create sample case"}</h2></div><button type="button" className="icon-button" onClick={()=>setCreating(false)} disabled={busy} aria-label="Close"><X size={17}/></button></div><label>Case title<input autoFocus required maxLength={200} value={name} onChange={(event)=>setName(event.target.value)} placeholder="e.g. Operation Northstar"/></label><label>Case description / category<input required maxLength={200} value={category} onChange={(event)=>setCategory(event.target.value)} placeholder="e.g. Endpoint investigation"/></label>{sourceIsApi?<div className="module-callout"><ShieldCheck size={16}/><div><strong>Server-backed case creation.</strong><span>The Flask API assigns the authoritative case ID, creator and timestamps. The case will appear only after the server confirms creation.</span></div></div>:<div className="module-callout"><AlertTriangle size={16}/><div><strong>Demo-only record.</strong><span>This creates a browser-session sample, not a backend investigation.</span></div></div>}{error&&<p className="login-error" role="alert">{error}</p>}<div className="module-modal-actions"><button type="button" className="secondary-button" onClick={()=>setCreating(false)} disabled={busy}>Cancel</button><button type="submit" className="button-primary" disabled={busy||!name.trim()||!category.trim()}>{busy?<><span className="login-spinner"/> Creating…</>:<><Plus size={15}/> {sourceIsApi?"Create case":"Create demo case"}</>}</button></div></form></div>}
   </>;
 }
 
