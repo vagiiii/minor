@@ -68,7 +68,7 @@ Case statuses are `open`, `in_progress`, `under_review`, `closed`, and `archived
 
 Evidence upload is multipart form data with `case_id` and `file`. The backend calculates the acquisition SHA-256 and stores the original in quarantine. A later verification re-hashes the stored original. The browser must never label a file verified based on a client-side digest.
 
-Processing re-verifies evidence integrity before reading it. It is synchronous in the current build. Supported text extraction is bounded; classic PCAP supports a limited Ethernet IPv4/IPv6 base-header and TCP/UDP port workflow. PCAPNG, EWF/disk images, memory images, IPv6 extension/fragment handling, packet reassembly and payload decoding are not claimed as implemented. Unsupported content must remain explicitly unsupported.
+Processing re-verifies evidence integrity before reading it. It is synchronous in the current build. Supported adapters are bounded: UTF-8 text indicator/timestamp extraction (IPv4, validated IPv6, URL, email, MD5, SHA-1 and SHA-256); classic PCAP Ethernet IPv4/IPv6 base headers with VLAN tags, TCP/UDP metadata and bounded DNS question extraction; ZIP central-directory metadata without member extraction; and SQLite schema metadata through an immutable read-only connection without reading table rows. PCAPNG, EWF/disk images, memory images, IPv6 extension/fragment handling, packet reassembly, TCP stream reconstruction, payload decoding and archive recursion are not claimed as implemented. Unsupported content must remain explicitly unsupported.
 
 ## 4. Analyst-assist and historical context boundaries
 
