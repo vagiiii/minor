@@ -229,3 +229,118 @@ def test_binary_capture_is_identified_but_not_parsed(client, admin_token):
     result = run.get_json()
     assert result["status"] == "unsupported_content"
     assert any("adapter" in limitation.lower() for limitation in result["limitations"])
+
+
+
+def test_historical_case_catalog_requires_sources_and_auth(client, admin_token, reviewer_token):
+    assert client.get("/api/historical-cases").status_code == 401
+
+    invalid = client.post(
+        "/api/historical-cases",
+        json={
+            "title": "Synthetic historical reference",
+            "jurisdiction": "India",
+            "category": "cybercrime",
+            "procedural_status": "reported",
+            "summary": "Synthetic test only",
+            "narrative": "Synthetic test narrative",
+            "source_refs": [{"label": "Missing URL"}],
+        },
+        headers=headers(admin_token),
+    )
+    assert invalid.status_code == 400
+
+    payload = {
+        "title": "Synthetic Indian cybercrime reference",
+        "jurisdiction": "India",
+        "case_year": 2020,
+        "category": "cybercrime",
+        "procedural_status": "reported; synthetic test fixture",
+        "summary": "Synthetic reference mentioning phishing and email indicators.",
+        "narrative": "This is generated test data and does not describe a real case.",
+        "source_refs": [{"label": "Synthetic test source", "url": "https://example.test/reference"}],
+    }
+    created = client.post("/api/historical-cases", json=payload, headers=headers(admin_token))
+    assert created.status_code == 201, created.get_json()
+    reference_id = created.get_json()["id"]
+
+    listed = client.get("/api/historical-cases?q=phishing", headers=headers(reviewer_token))
+    assert listed.status_code == 200
+    assert any(item["id"] == reference_id for item in listed.get_json()["items"])
+
+
+def test_historical_candidates_are_case_scoped_and_never_auto_linked(client, admin_token):
+    case_id = create_case(client, admin_token, "Phishing email investigation")
+    reference = client.post(
+        "/api/historical-cases",
+        json={
+            "title": "Synthetic phishing reference",
+            "jurisdiction": "India",
+            "case_year": 2021,
+            "category": "phishing",
+            "procedural_status": "reported; synthetic fixture",
+            "summary": "phishing email credential theft",
+            "narrative": "synthetic reference for isolated tests",
+            "source_refs": [{"label": "Synthetic", "url": "https://example.test/synthetic"}],
+        },
+        headers=headers(admin_token),
+    )
+    assert reference.status_code == 201
+    reference_id = reference.get_json()["id"]
+
+    candidates = client.get(
+        f"/api/cases/{case_id}/historical-candidates",
+        headers=headers(admin_token),
+    )
+    assert candidates.status_code == 200
+    assert candidates.get_json()["retrieval_method"] == "lexical_overlap"
+    assert any(item["id"] == reference_id for item in candidates.get_json()["items"])
+    assert candidates.get_json()["items"][0]["relationship_status"] == "candidate_only"
+
+    links = client.get(f"/api/cases/{case_id}/historical-links", headers=headers(admin_token))
+    assert links.status_code == 200
+    assert links.get_json()["items"] == []
+
+
+def test_historical_graph_requires_explicit_investigator_link(client, admin_token, reviewer_token):
+    case_id = create_case(client, admin_token, "Synthetic incident involving credential phishing")
+    reference = client.post(
+        "/api/historical-cases",
+        json={
+            "title": "Synthetic legal precedent reference",
+            "jurisdiction": "India",
+            "case_year": 2019,
+            "category": "cybercrime",
+            "procedural_status": "reported; synthetic fixture",
+            "summary": "Synthetic phishing case reference",
+            "narrative": "Not a real case and not evidence.",
+            "source_refs": [{"label": "Synthetic", "url": "https://example.test/precedent"}],
+        },
+        headers=headers(admin_token),
+    )
+    reference_id = reference.get_json()["id"]
+
+    denied = client.post(
+        f"/api/cases/{case_id}/historical-links",
+        json={"historical_case_id": reference_id, "rationale": "Test link"},
+        headers=headers(reviewer_token),
+    )
+    assert denied.status_code == 403
+
+    linked = client.post(
+        f"/api/cases/{case_id}/historical-links",
+        json={
+            "historical_case_id": reference_id,
+            "relevance": "similar_pattern",
+            "rationale": "Synthetic test rationale; requires investigator review.",
+        },
+        headers=headers(admin_token),
+    )
+    assert linked.status_code == 201
+    assert linked.get_json()["review_status"] == "pending"
+
+    graph = client.get(f"/api/cases/{case_id}/historical-graph", headers=headers(admin_token))
+    assert graph.status_code == 200
+    assert graph.get_json()["domains_separated"] is True
+    assert any(node["type"] == "historical_case" for node in graph.get_json()["nodes"])
+    assert graph.get_json()["edges"][0]["relation"] == "historical_context_reference"
