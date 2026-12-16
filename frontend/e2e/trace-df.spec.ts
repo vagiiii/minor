@@ -229,12 +229,23 @@ test("runs a supported processing profile and inspects its source-linked artifac
     if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
     if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
     if (path === "/api/processing" && method === "GET") return { body: hasRun ? [run] : [] };
-    if (path === "/api/processing" && method === "POST") {
+    if (path === "/api/processing/enqueue" && method === "POST") {
       processingCalls += 1;
       const body = route.request().postDataJSON() as { evidence_id?: string; profile?: string };
       expect(body).toEqual({ evidence_id: "EVD-001", profile: "indicators" });
+      return { status: 202, body: {
+        job_id: "JOB-E2E-001", evidence_id: "EVD-001", profile: "indicators",
+        status: "queued", created_at: "2026-12-16T08:00:00Z",
+      } };
+    }
+    if (path === "/api/processing/jobs/JOB-E2E-001" && method === "GET") {
       hasRun = true;
-      return { status: 201, body: run };
+      return { body: {
+        job_id: "JOB-E2E-001", evidence_id: "EVD-001", profile: "indicators",
+        status: "completed", created_at: "2026-12-16T08:00:00Z",
+        started_at: "2026-12-16T08:00:00Z", finished_at: "2026-12-16T08:00:01Z",
+        attempts: 1, run_id: "RUN-001", error: null,
+      } };
     }
     if (path === "/api/artifacts" && method === "GET") {
       artifactCalls += 1;
