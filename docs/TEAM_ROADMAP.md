@@ -8,6 +8,41 @@ This roadmap divides the work so both people can develop in parallel without dup
 
 ---
 
+## Current implementation checkpoint — 17 December 2026
+
+The working integration branch is `work/trace-df-auth-and-ux` in PR #4. The backend is Python/Flask + SQLite at the repository root; the frontend is React/TypeScript under `frontend/`. This dated checkpoint supersedes the older milestone action lists below where they conflict.
+
+### Connected and implemented
+- [x] Authenticated case access and membership-scoped backend authorization.
+- [x] Case create/read/update and server lifecycle transitions with activity records.
+- [x] Evidence upload, server SHA-256, integrity verification and custody history.
+- [x] Background processing queue/worker, bounded parsers and persisted source-linked artifacts.
+- [x] Timeline, exact-match correlation, graph, analyst-assist, findings, reviewer decisions and report snapshots/exports.
+- [x] Server-side case pagination, search, status filter and sorting; React register navigation and loading/error handling.
+- [x] Administrator case-member listing, assignment and removal controls.
+- [x] Explicit confirmation before connected case closure.
+- [x] Playwright coverage for evidence, processing, findings/review/report, assignment, pagination and closure scenarios.
+
+### Current verification state
+- Backend tests and Python syntax passed on the observed CI run.
+- Frontend typecheck and production build passed on the observed CI run.
+- Documentation checks passed.
+- Browser E2E on the observed run had 7 passing tests and 1 failing lifecycle test: the case register did not refresh its paginated server rows after a status mutation. A refresh was added after the mutation; this correction and the newer membership/closure tests still require a fresh CI run.
+- Do not claim the latest head is fully green until a fresh run completes.
+
+### Release gates still open
+- [ ] Obtain a green full CI run for the current branch head.
+- [ ] Finish case closure checklist/sign-off and case-member workflow browser QA.
+- [ ] Complete connected graph/timeline and agent-review end-to-end coverage.
+- [ ] Finish responsive, keyboard and screen-reader QA.
+- [ ] Resolve branch divergence safely (current observed comparison: 440 commits ahead, 2 behind `main`); inspect both missing commits and merge conflicts before any merge.
+- [ ] Review parser isolation, encryption/key management, immutable evidence storage, backup/restore, monitoring, deployment and formal security controls.
+- [ ] Review report authenticity/signing and production evidence-handling requirements.
+
+Use synthetic training evidence only. The current implementation is an academic development build, not a production forensic evidence platform.
+
+---
+
 ## 1. Final product target
 
 TRACE-DF must support the complete investigation journey:
