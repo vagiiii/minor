@@ -245,6 +245,21 @@ def test_processing_outputs_artifacts_timeline_correlation_and_graph(client, adm
     assert any(row["type"] == "indicator" for row in artifacts.get_json())
     assert any(row["type"] == "log_event" for row in artifacts.get_json())
 
+    # An accessible evidence selector must not authorize a different case's run.
+    other_case = create_case(client, admin_token, "Second isolated synthetic case")
+    other_upload = upload_text(client, admin_token, other_case, b"2025-02-03T04:05:06Z 203.0.113.9\n")
+    other_run = client.post(
+        "/api/processing",
+        json={"evidence_id": other_upload.get_json()["evidence_id"], "profile": "full"},
+        headers=headers(admin_token),
+    )
+    assert other_run.status_code == 201
+    mismatched = client.get(
+        f"/api/artifacts?evidence_id={first.get_json()['evidence_id']}&run_id={other_run.get_json()['run_id']}",
+        headers=headers(admin_token),
+    )
+    assert mismatched.status_code == 404
+
     timeline = client.get(f"/api/timeline?case_id={case_id}", headers=headers(admin_token))
     assert timeline.status_code == 200
     assert timeline.get_json()["count"] == 2
