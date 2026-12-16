@@ -1296,7 +1296,7 @@ def test_gpt_disk_parser_checks_header_and_entry_crcs(tmp_path):
     path.write_bytes(image)
 
     result = parse_disk_partition_metadata(str(path))
-    assert result["supported"] is True
+    assert result["supported"] is True, result["limitations"]
     partition = next(item for item in result["artifacts"] if item[0] == "disk_partition")
     assert partition[1] == "Synthetic"
     assert partition[4]["first_lba"] == 10
