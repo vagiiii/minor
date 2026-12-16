@@ -1397,3 +1397,32 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   .login-atmosphere,.login-signal-ring,.login-signal-sweep { transition:none!important; }
   .login-profile-option,.login-submit,.profile-back-link,.profile-signout-button,.connected-file-dropzone { transition:none!important; }
 }
+
+/* Historical intelligence: visibly separate contextual records from evidence. */
+.historical-reference-card {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0;
+  padding: 18px;
+  border: 1px solid rgba(164,176,146,.22);
+  border-radius: 10px;
+  background: linear-gradient(135deg,rgba(164,176,146,.055),rgba(255,255,255,.012));
+}
+.historical-reference-heading { display:flex;align-items:flex-start;justify-content:space-between;gap:16px; }
+.historical-reference-heading h3 { margin:7px 0 0;color:var(--text);font-size:17px;line-height:1.35; }
+.historical-reference-card p { margin:0;color:var(--muted-2);font-size:13px;line-height:1.65; }
+.historical-reference-card > small,.historical-match-terms { color:var(--muted);font-size:11px;line-height:1.5; }
+.historical-source-list { display:flex;flex-wrap:wrap;gap:10px 18px; }
+.historical-source-list a { color:var(--accent-sage);font-size:12px;text-decoration:underline;text-underline-offset:3px; }
+.historical-reference-card label { display:grid;gap:7px;color:var(--muted-2);font-size:12px;font-weight:600; }
+.historical-reference-card textarea { width:100%;min-height:74px;padding:11px 12px;resize:vertical;border:1px solid var(--border-strong);border-radius:7px;background:var(--surface);color:var(--text);font:inherit;font-size:13px;line-height:1.5; }
+.historical-reference-card textarea:focus-visible { outline:2px solid var(--accent-sage);outline-offset:2px; }
+.historical-link-row { margin:10px 0;padding:13px 15px;border-left:2px solid var(--accent-sage);background:rgba(164,176,146,.045); }
+.historical-link-row strong { display:block;color:var(--text);font:12px var(--mono);overflow-wrap:anywhere; }
+.historical-link-row span,.historical-link-row p,.historical-scope-note { color:var(--muted-2);font-size:12px;line-height:1.6; }
+.historical-link-row p { margin:7px 0 0; }
+.module-success-note { padding:11px 13px;border:1px solid rgba(164,176,146,.25);border-radius:7px;color:#c4d0b5;background:rgba(164,176,146,.07);font-size:12px;line-height:1.5; }
+@media (max-width: 640px) {
+  .historical-reference-heading { flex-direction:column; }
+  .historical-reference-card { padding:14px; }
+}
