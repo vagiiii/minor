@@ -642,3 +642,42 @@ test("renders per-evidence custody events and administrator hash-chain verificat
   expect(custodyCalls).toBe(1);
   expect(verifyCalls).toBe(1);
 });
+
+
+test("requires persisted evidence, accepted findings, report and acknowledgement before case closure", async ({ page }) => {
+  let statusTransition: unknown = null;
+  await installApiMock(page, async (path, method, route) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: [{ ...TEST_CASE, status: "under_review", evidence_count: 1 }] };
+    if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
+    if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
+    if (path === "/api/cases/CASE-001/findings" && method === "GET") return { body: {
+      case_id: "CASE-001",
+      items: [{ finding_id: "FND-001", title: "Reviewed indicator", statement: "A synthetic indicator is present.", status: "accepted", confidence: "moderate", sources: [{ evidence_id: "EVD-001", rationale: "Verified against source." }] }],
+    } };
+    if (path === "/api/cases/CASE-001/reports" && method === "GET") return { body: {
+      case_id: "CASE-001",
+      items: [{ report_id: "RPT-001", title: "Investigation report", version: 1, created_at: "2026-12-16T10:00:00Z" }],
+    } };
+    if (path === "/api/cases/CASE-001/status" && method === "PATCH") {
+      statusTransition = route.request().postDataJSON();
+      return { body: { ...TEST_CASE, status: "closed", evidence_count: 1 } };
+    }
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
+  await page.goto("/");
+  await enterConnectedMode(page);
+  await page.getByRole("button", { name: "Cases log" }).click();
+  await page.getByRole("button", { name: /Open API Training Investigation, case CASE-001/ }).click();
+  await expect(page.getByRole("heading", { name: "Closure readiness" })).toBeVisible();
+  await expect(page.getByText("At least one evidence item is registered")).toBeVisible();
+  await expect(page.getByText("Every finding has an accepted reviewer decision")).toBeVisible();
+  await expect(page.getByText("A server-generated report snapshot exists")).toBeVisible();
+  const closeButton = page.getByRole("button", { name: "Close case" });
+  await expect(closeButton).toBeDisabled();
+  await page.getByRole("checkbox", { name: /I have reviewed the source evidence/ }).check();
+  await expect(closeButton).toBeEnabled();
+  await closeButton.click();
+  await expect(page.getByText(/backend accepted the case-closure transition/i)).toBeVisible();
+  expect(statusTransition).toEqual({ status: "closed" });
+});
