@@ -235,6 +235,19 @@ export class TraceDfApi {
     return payload.map((item) => mapCase(item as ApiCaseDto));
   }
 
+  async assignCaseMember(caseId: string, username: string): Promise<{ case_id: string; username: string; assigned_by: string; assigned_at: string }> {
+    return this.request("/api/cases/" + encodeURIComponent(caseId) + "/members", {
+      method: "POST",
+      body: JSON.stringify({ username }),
+    });
+  }
+
+  async removeCaseMember(caseId: string, username: string): Promise<{ case_id: string; username: string; removed: boolean }> {
+    return this.request("/api/cases/" + encodeURIComponent(caseId) + "/members/" + encodeURIComponent(username), {
+      method: "DELETE",
+    });
+  }
+
   async changeCaseStatus(caseId: string, status: "in_progress" | "under_review" | "closed" | "archived"): Promise<CaseRecord> {
     const payload = await this.request<ApiCaseDto>("/api/cases/" + encodeURIComponent(caseId) + "/status", {
       method: "PATCH",
