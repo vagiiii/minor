@@ -20,7 +20,8 @@ const agentRoles = [
   { id: "AGT-01", name: "Artifact Parser", role: "Metadata and artifact extraction", purpose: "Normalise supported artifacts and preserve parser provenance." },
   { id: "AGT-02", name: "Correlation Engine", role: "Entity and relationship discovery", purpose: "Suggest relationships from normalised entities and evidence references." },
   { id: "AGT-03", name: "Timeline Analyst", role: "Event reconstruction", purpose: "Organise source events and identify chronology conflicts." },
-  { id: "AGT-04", name: "Investigation Assistant", role: "Evidence-linked research support", purpose: "Prepare traceable suggestions for investigator review." },
+  { id: "AGT-04", name: "Investigation Assistant", role: "Evidence inventory review", purpose: "Summarise case evidence records and integrity metadata." },
+  { id: "AGT-05", name: "Cited LLM Synthesis", role: "Optional provider-assisted review", purpose: "Synthesize bounded structured summaries with exact source references; human review is mandatory." },
 ];
 function DemoNote({ children = "Illustrative sample data only. This module is not connected to forensic services." }: { children?: string }) {
   return <div className="module-notice"><Sparkles size={14} /><span><strong>DEMO / PROTOTYPE</strong> {children}</span></div>;
@@ -215,7 +216,9 @@ function AgentsPage() {
     setExecutionError("");
     setExecution(null);
     try {
-      const result = await session.api.runAgent(selectedCase.id, executionAgentIds[preview.agentId], preview.objective);
+      const result = preview.agentId === "AGT-05"
+        ? await session.api.runLLMSynthesis(selectedCase.id, preview.objective)
+        : await session.api.runAgent(selectedCase.id, executionAgentIds[preview.agentId], preview.objective);
       setExecution(result);
     } catch (error) {
       setExecutionError(error instanceof Error ? error.message : "Agent task failed.");
@@ -226,8 +229,8 @@ function AgentsPage() {
   const previewCase = cases.find((item) => item.id === preview?.caseId);
   return <>
     <ModuleHeader number="05" title="AI operations" description="Configure evidence-linked task specifications and inspect agent responsibilities." />
-    <DemoNote>{session?.mode === "api" ? "Connected deterministic analyst workflows can run read-only tasks against authorized case records. These are not LLM agents." : "Demo mode supports task design only. Sign in to the connected Flask API to execute bounded analyst workflows."}</DemoNote>
-    <div className="module-metrics"><Metric title="DEFINED AGENT ROLES" value={String(agentRoles.length).padStart(2,"0")} icon={BrainCircuit} note="Design-level roles"/><Metric title="EXECUTION MODE" value={session?.mode === "api" ? "API" : "DEMO"} icon={Activity} note={session?.mode === "api" ? "Read-only tasks available" : "Preview only"}/><Metric title="TASK SPEC PREVIEWS" value={preview?"01":"00"} icon={CheckCircle2} note="Local UI state only"/></div>
+    <DemoNote>{session?.mode === "api" ? "Four deterministic workflows and one optional provider-assisted LLM synthesis task are available. LLM synthesis is disabled until the server is explicitly configured; every output remains a human-reviewed suggestion." : "Demo mode supports task design only. Sign in to the connected Flask API to execute bounded analyst workflows."}</DemoNote>
+    <div className="module-metrics"><Metric title="DEFINED AGENT ROLES" value={String(agentRoles.length).padStart(2,"0")} icon={BrainCircuit} note="Bounded workflow roles"/><Metric title="EXECUTION MODE" value={session?.mode === "api" ? "API" : "DEMO"} icon={Activity} note={session?.mode === "api" ? "Read-only tasks available" : "Preview only"}/><Metric title="TASK SPEC PREVIEWS" value={preview?"01":"00"} icon={CheckCircle2} note="Local UI state only"/></div>
     <Panel>
       <PanelTitle eyebrow="ORCHESTRATION WORKSPACE" title="Analyst task catalogue" right={<Tag tone={session?.mode === "api" ? "green" : "amber"}>{session?.mode === "api" ? "Read-only execution" : "Preview only"}</Tag>}/>
       <div className="agent-module-grid">{agentRoles.map((agent,index)=><article className={"agent-module-card "+(selectedAgentId===agent.id?"agent-module-card-selected":"")} key={agent.id}>
@@ -242,13 +245,13 @@ function AgentsPage() {
         <label>Agent role<select value={selectedAgentId} onChange={(event)=>{setSelectedAgentId(event.target.value);setPreview(null);}}>{agentRoles.map((agent)=><option key={agent.id} value={agent.id}>{agent.id} · {agent.name}</option>)}</select></label>
         <label>Case context<select value={caseId} onChange={(event)=>{setCaseId(event.target.value);setPreview(null);}} disabled={!cases.length}>{cases.map((item)=><option key={item.id} value={item.id}>{item.id} · {item.name}</option>)}</select></label>
         <label className="agent-objective-field">Task objective<textarea rows={3} maxLength={600} value={objective} onChange={(event)=>{setObjective(event.target.value);setPreview(null);}} placeholder="Describe what the agent should prepare for investigator review."/></label>
-        <div className="module-callout"><LockKeyhole size={16}/><div><strong>Bounded execution and human review.</strong><span>Connected tasks read only the selected case's stored records. They cannot modify evidence, create or approve findings, or make external model calls. Every output is a review suggestion with source references.</span></div></div>
+        <div className="module-callout"><LockKeyhole size={16}/><div><strong>Bounded execution and human review.</strong><span>Deterministic tasks read only the selected case's stored records. The optional LLM task sends bounded structured summaries to the explicitly configured HTTPS provider, never original evidence bytes; uncited claims are discarded. No task can modify evidence, create findings or approve decisions.</span></div></div>
         <div className="module-modal-actions"><button type="submit" className="button-primary" disabled={!objective.trim()||!selectedCase}>Build task specification <ChevronRight size={14}/></button><button type="button" className="secondary-button" onClick={()=>{setPreview(null);setObjective("");}}>Clear preview</button></div>
       </form>
       {preview&&<div className="agent-task-preview" aria-live="polite"><div className="agent-task-preview-head"><div><span className="module-kicker">LOCAL TASK SPECIFICATION</span><strong>{agentRoles.find((agent)=>agent.id===preview.agentId)?.name}</strong></div><Tag tone="amber">Not executed</Tag></div><dl className="detail-grid-list"><div><dt>Task owner</dt><dd>Investigator review required</dd></div><div><dt>Case context</dt><dd>{preview.caseId} · {previewCase?.name ?? "Case no longer available"}</dd></div><div><dt>Data source</dt><dd>{previewCase?.source === "api" ? "Flask API case" : "Demo case record"}</dd></div><div><dt>Execution status</dt><dd>Not requested</dd></div><div><dt>Output rule</dt><dd>Suggestions with source references only</dd></div></dl><p>{preview.objective}</p></div>}
       <div className="module-modal-actions">
         <button type="button" className="button-primary" disabled={!preview || session?.mode !== "api" || executing} onClick={executeAgent}>
-          {executing ? "Running task…" : "Run read-only analyst task"} <ChevronRight size={14}/>
+          {executing ? "Running task…" : preview?.agentId === "AGT-05" ? "Run optional LLM synthesis" : "Run read-only analyst task"} <ChevronRight size={14}/>
         </button>
         <span className="module-muted">{session?.mode !== "api" ? "Connected API sign-in required." : "Execution is recorded in the case audit trail."}</span>
       </div>
