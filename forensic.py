@@ -442,7 +442,8 @@ def parse_pcapng(path, max_bytes):
                         limitations.append("Oversized or truncated PCAPNG Simple Packet Block skipped.")
                         continue
                     packet = payload[4:4 + captured]
-                    # SPBs have no timestamp; zero is explicit and must not be mistaken for acquisition time.
+                    # SPBs have no timestamp; zero is a conversion placeholder, not acquisition time.
+                    limitations.append("PCAPNG Simple Packet Block has no timestamp; converted timestamp is a placeholder at Unix epoch.")
                     converted.write(struct.pack("<IIII", 0, 0, captured, original))
                     converted.write(packet)
                     packet_count += 1
