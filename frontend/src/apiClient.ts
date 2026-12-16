@@ -351,6 +351,12 @@ export class TraceDfApi {
   }
 
   async reviewFinding(findingId: string, decision: "accepted" | "rejected" | "needs_revision", note = ""): Promise<unknown> {
+    return this.request("/api/findings/" + encodeURIComponent(findingId) + "/review", {
+      method: "POST", body: JSON.stringify({ decision, note }),
+    });
+  }
+
+  async reviewFinding(findingId: string, decision: "accepted" | "rejected" | "needs_revision", note = ""): Promise<unknown> {
     return this.request("/api/findings/" + encodeURIComponent(findingId) + "/review", { method: "POST", body: JSON.stringify({ decision, note }) });
   }
 
