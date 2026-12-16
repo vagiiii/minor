@@ -1362,3 +1362,59 @@ def test_pcapng_rejects_truncated_blocks_and_bad_section_magic(tmp_path):
     path.write_bytes(b"\\x0a\\x0d\\x0d\\x0a" + b"\\x00" * 20)
     invalid = parse_pcapng(str(path), 1024)
     assert invalid["supported"] is False
+
+
+@pytest.mark.parametrize("filesystem", ["ntfs", "fat32", "ext4"])
+def test_disk_filesystem_boot_metadata_is_bounded_and_read_only(tmp_path, filesystem):
+    import struct
+    from minor.forensic import parse_filesystem_boot_metadata
+
+    image = bytearray(4096)
+    if filesystem == "ntfs":
+        image[3:11] = b"NTFS    "
+        struct.pack_into("<H", image, 11, 512)
+        image[13] = 8
+        struct.pack_into("<I", image, 32, 8)
+        struct.pack_into("<q", image, 48, 4)
+        image[510:512] = b"\\x55\\xaa"
+    elif filesystem == "fat32":
+        image[3:11] = b"MSDOS5.0"
+        struct.pack_into("<H", image, 11, 512)
+        image[13] = 8
+        struct.pack_into("<H", image, 14, 32)
+        image[16] = 2
+        struct.pack_into("<I", image, 32, 8)
+        struct.pack_into("<I", image, 36, 1)
+        image[510:512] = b"\\x55\\xaa"
+    else:
+        struct.pack_into("<I", image, 1024, 100)
+        struct.pack_into("<I", image, 1028, 50)
+        struct.pack_into("<I", image, 1048, 0)
+        image[1024 + 56:1024 + 58] = b"\\x53\\xef"
+        struct.pack_into("<I", image, 1024 + 32, 10)
+        struct.pack_into("<H", image, 1024 + 88, 256)
+
+    path = tmp_path / (filesystem + ".img")
+    path.write_bytes(image)
+    metadata, warning = parse_filesystem_boot_metadata(str(path), 0, len(image))
+    assert warning is None
+    assert metadata is not None
+    assert metadata["metadata_only"] is True
+    assert metadata["filesystem"].lower().startswith(filesystem[:3])
+
+
+def test_disk_filesystem_parser_rejects_declared_volume_beyond_partition(tmp_path):
+    import struct
+    from minor.forensic import parse_filesystem_boot_metadata
+
+    image = bytearray(4096)
+    image[3:11] = b"NTFS    "
+    struct.pack_into("<H", image, 11, 512)
+    image[13] = 8
+    struct.pack_into("<I", image, 32, 1000)
+    image[510:512] = b"\\x55\\xaa"
+    path = tmp_path / "oversized-volume.img"
+    path.write_bytes(image)
+    metadata, warning = parse_filesystem_boot_metadata(str(path), 0, 1024)
+    assert metadata is None
+    assert "exceeds partition bounds" in warning
