@@ -1310,7 +1310,7 @@ def test_gpt_disk_parser_checks_header_and_entry_crcs(tmp_path):
     assert not any(item[0] == "disk_partition" for item in invalid["artifacts"])
 
 
-def _synthetic_pcapng(endian="<"):
+def _synthetic_pcapng(endian="<", resolution=None, ticks=1_000_000):
     import struct
     pack = lambda fmt, *values: struct.pack(endian + fmt, *values)
     def block(kind, body):
@@ -1319,7 +1319,8 @@ def _synthetic_pcapng(endian="<"):
         return pack("II", kind, length) + body + pack("I", length)
     bom = b"\x4d\x3c\x2b\x1a" if endian == "<" else b"\x1a\x2b\x3c\x4d"
     section = block(0x0A0D0D0A, bom + pack("HHq", 1, 0, -1))
-    interface = block(1, pack("HHI", 1, 0, 65535))
+    options = pack("HH", 9, 1) + bytes([resolution]) + b"\x00" * 3 if resolution is not None else b""
+    interface = block(1, pack("HHI", 1, 0, 65535) + options)
     # Ethernet / IPv4 / UDP, with a documentation-range source and destination.
     ethernet = b"\x00" * 12 + b"\x08\x00"
     ip = bytearray(20)
@@ -1330,7 +1331,7 @@ def _synthetic_pcapng(endian="<"):
     ip[16:20] = bytes([198, 51, 100, 20])
     udp = struct.pack("!HHHH", 12345, 443, 8, 0)
     packet = ethernet + bytes(ip) + udp
-    enhanced = block(6, pack("IIIII", 0, 0, 1_000_000, len(packet), len(packet))
+    enhanced = block(6, pack("IIIII", 0, 0, ticks, len(packet), len(packet))
                      + packet + b"\x00" * ((-len(packet)) % 4))
     return section + interface + enhanced
 
@@ -1418,3 +1419,24 @@ def test_disk_filesystem_parser_rejects_declared_volume_beyond_partition(tmp_pat
     metadata, warning = parse_filesystem_boot_metadata(str(path), 0, 1024)
     assert metadata is None
     assert "exceeds partition bounds" in warning
+
+
+def test_pcapng_extreme_binary_timestamp_resolution_uses_safe_integer_math(tmp_path):
+    from minor.forensic import parse_pcapng
+
+    path = tmp_path / "high-resolution.pcapng"
+    path.write_bytes(_synthetic_pcapng(resolution=0xFF, ticks=0xFFFFFFFFFFFFFFFF))
+    result = parse_pcapng(str(path), 1024 * 1024)
+    assert result["supported"] is True
+    assert any(item[0] == "network_packet" for item in result["artifacts"])
+
+
+def test_pcapng_enforces_total_input_byte_budget(tmp_path):
+    from minor.forensic import parse_pcapng
+
+    path = tmp_path / "budget.pcapng"
+    path.write_bytes(_synthetic_pcapng())
+    result = parse_pcapng(str(path), 40)
+    assert result["supported"] is False
+    assert any("budget" in item.lower() or "no supported" in item.lower()
+               for item in result["limitations"])
