@@ -427,3 +427,13 @@ def test_case_member_admin_routes_reject_non_admins(client, app, admin_token):
         headers=headers(reviewer),
     ).status_code == 403
     assert client.get(f"/api/cases/{case_id}/members", headers=headers(reviewer)).status_code == 404
+
+
+def test_verified_identity_endpoint_returns_database_identity_and_role(client, admin_token, reviewer_token):
+    admin = client.get("/api/me", headers=headers(admin_token))
+    reviewer = client.get("/api/me", headers=headers(reviewer_token))
+    assert admin.status_code == 200
+    assert admin.get_json() == {"username": "test-admin", "role": "admin"}
+    assert reviewer.status_code == 200
+    assert reviewer.get_json() == {"username": "test-reviewer", "role": "reviewer"}
+    assert client.get("/api/me").status_code == 401
