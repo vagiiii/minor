@@ -380,9 +380,9 @@ test("creates, submits and reviews an evidence-linked finding before generating 
   await page.getByRole("button", { name: "Generate report snapshot" }).click();
   await expect(page.getByText("RPT-0001 · version 1 · generated")).toBeVisible();
   const downloadPromise = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export JSON" }).click();
+  await page.getByRole("button", { name: "Export Markdown" }).click();
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toBe("RPT-0001.json");
+  expect(download.suggestedFilename()).toBe("RPT-0001.md");
   expect(auth.length).toBeGreaterThan(0);
   expect(auth.every((value) => value === "Bearer " + TEST_TOKEN)).toBe(true);
 });
