@@ -5,7 +5,7 @@
 
 TRACE-DF is an academic cybersecurity project exploring an evidence-centred, case-based digital-forensics workflow. The project aims to help investigators organise cases, preserve digital evidence, examine supported artifacts, correlate indicators, reconstruct timelines and document investigative activity.
 
-> **Project status:** Under development. The repository's `main` branch currently contains an initial Python/Flask backend. The React/TypeScript frontend prototype is being developed separately in [PR #1](https://github.com/vagiiii/minor/pull/1). The two are not yet integrated into a tested end-to-end application.
+> **Project status:** Integrated development branch `work/trace-df-auth-and-ux`. Backend and frontend changes are connected and the repository CI pipeline validates backend tests, frontend type-check/build, browser tests and documentation. This is an academic development build, not a production forensic system. `main` remains separate until the team reviews and merges the branch.
 >
 > **Academic session:** 2026–2027  
 > **Domain:** Cybersecurity · Digital Forensics · Investigation Intelligence
@@ -27,7 +27,7 @@ TRACE-DF is intended to support this workflow:
 7. Record investigator decisions and findings.
 8. Prepare structured reports and maintain case history.
 
-This is the intended product workflow. Not every capability is implemented.
+The connected development branch implements the core case/evidence/processing/review workflow. Specialist forensic adapters, agent orchestration, production deployment and independently verified historical-source ingestion remain bounded future work.
 
 ## 2. Current repository state
 
@@ -37,8 +37,8 @@ The current `main` branch contains an initial Flask backend at the repository ro
 |---|---|---|
 | Python API | Flask application factory and JSON API blueprints | Initial implementation; not production deployed |
 | Database | SQLite schema | No migration framework or production database deployment |
-| Authentication | Bearer-token checks and CLI user creation | No browser login, token expiry, revocation or refresh API |
-| Case management | Create, list, read, status transitions, manifest and activity routes | No general case editing, assignment, pagination or case-level ACLs |
+| Authentication | Argon2id password verification, expiring bearer tokens, identity endpoint, CLI provisioning and token revocation | No refresh-token flow, MFA or external identity provider |
+| Case management | Create, list, read, metadata updates, status transitions, membership assignment/removal, manifest and activity routes | No pagination or enterprise identity integration |
 | Evidence intake | Multipart upload to a quarantine directory | Development implementation; security hardening still required |
 | Integrity | SHA-256 acquisition digest and re-verification | Detects changes to stored originals; does not establish authenticity/admissibility |
 | Chain of custody | Hash-linked event records and verification | Application log, not blockchain or digitally signed evidence |
@@ -47,8 +47,8 @@ The current `main` branch contains an initial Flask backend at the repository ro
 | Correlation | Exact indicator type/value matches across evidence items | A match is a lead for review, not proof of a relationship |
 | Graph | Evidence and shared-indicator nodes/edges | No graph database or semantic entity-resolution engine |
 | AI agents | Not implemented | No agent orchestration or model execution |
-| Findings and reports | Not implemented as backend workflows | No finding approval or report-generation/export APIs |
-| Frontend | React/TypeScript prototype in PR #1 | Not yet part of `main` and not connected to Flask |
+| Findings and reports | Source-linked finding drafts, submit/review decisions, reviewer attribution and persisted report drafts | No signed expert report, PDF/DOCX export or external digital signature |
+| Frontend | React/TypeScript connected workspace with password sign-in, cases, evidence upload/verification, processing, timeline, graph, findings and report workflows | Demo mode remains explicitly separate; not yet merged into `main` |
 
 ## 3. Technology stack
 
@@ -93,7 +93,7 @@ The Flask application factory is `create_app` in the repository-root Python pack
 | GET | `/api/graph?case_id=...` | Return evidence/indicator nodes and edges |
 | GET | `/api/custody/verify` | Verify the hash-linked custody sequence |
 
-All routes except `GET /api/health` require a bearer token. User roles currently defined in code are `admin`, `investigator` and `reviewer`. Users and tokens are created through a Flask CLI command; the backend does not yet expose a browser login/session API.
+All routes except `GET /api/health` and `POST /api/auth/login` require a bearer token. User roles are `admin`, `investigator` and `reviewer`. Password login issues an expiring bearer token; `/api/me` returns the server-verified identity and role. Admins can provision users through the Flask CLI, set passwords and revoke tokens. Tokens are held in frontend memory and are cleared on sign-out/reload.
 
 ### Case lifecycle
 
@@ -139,7 +139,7 @@ The prototype includes:
 - Metadata-only local evidence drafts.
 - Motion-based page transitions and responsive layouts.
 
-The frontend is not yet connected to the Flask backend. Its browser-local demo records are not the shared case database. The evidence draft UI does not upload or hash file bytes.
+The connected frontend uses the Flask API for authenticated cases, evidence, integrity checks, processing, timeline, graph, findings and reports. Demo mode remains a separate synthetic experience and does not call the API. Connected evidence uploads are processed and hashed by the server; local demo drafts are metadata-only and never represented as uploaded evidence.
 
 ## 8. Team ownership
 
@@ -169,3 +169,18 @@ These are research and design references. Listing a standard or tool does not im
 ---
 
 *TRACE-DF is an academic project under development. The repository contains an initial Python/Flask backend and a separately developed frontend prototype; it is not a production-ready forensic platform.*
+
+
+## 10. Validation and development boundary
+
+The working branch has GitHub Actions checks for the Python backend pytest suite, React TypeScript type-check and production bundle, Playwright browser end-to-end tests, and required documentation/conflict-marker checks. Check the latest run on the working branch before relying on a change. A passing CI suite validates covered synthetic scenarios; it is not a security certification or proof of forensic admissibility.
+
+### Explicitly out of scope for this development build
+
+- Full disk and memory acquisition/parsing, specialist Volatility/The Sleuth Kit adapters, and full PCAP/EWF parsing.
+- Autonomous AI agents or LLM-generated investigative conclusions. No such output is fabricated.
+- Broad India/world historical case coverage. Historical records require verified sources and curator review; lexical candidate retrieval is not semantic RAG.
+- Production evidence handling, multi-worker custody transaction guarantees, immutable storage, external timestamp/signature anchoring, encryption/key management, monitoring, disaster recovery and deployment security.
+- Signed expert reports or PDF/DOCX exports.
+
+Use synthetic training evidence only until a formal security and operational review is completed.
