@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Activity, ArrowUpRight, Eye, EyeOff, Fingerprint, LockKeyhole, Radio, ShieldCheck, Sparkles, UserRound, Wifi } from "lucide-react";
 import { signInDemo, signInWithApi } from "./sessionStore";
-import { configuredApiBaseUrl, TraceDfApi } from "./apiClient";
+import { configuredApiBaseUrl, loginWithPassword } from "./apiClient";
 import { investigatorProfiles } from "./demoData";
 
 type LoginMode = "demo" | "connected";
@@ -13,9 +13,8 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: () => void }) 
   const [mode, setMode] = useState<LoginMode>("demo");
   const [profileId, setProfileId] = useState(investigatorProfiles[0].id);
   const [apiUrl, setApiUrl] = useState(configuredApiBaseUrl());
-  const [displayName, setDisplayName] = useState("");
-  const [token, setToken] = useState("");
-  const [revealToken, setRevealToken] = useState(false);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [hint, setHint] = useState("");
@@ -32,20 +31,18 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: () => void }) 
   const connectApi = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
-    setHint("");
-    if (!token.trim()) {
-      setError("Enter the bearer token created by the Flask administrator.");
+    if (!username.trim() || !password) {
+      setError("Enter your investigator ID and password.");
       return;
     }
     setBusy(true);
     try {
-      const api = new TraceDfApi({ baseUrl: apiUrl, token: token.trim() });
-      await api.health();
+      const api = await loginWithPassword(apiUrl, username.trim(), password);
       await signInWithApi(api);
-      setToken("");
+      setPassword("");
       onAuthenticated();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Connected sign-in failed.");
+      setError(cause instanceof Error ? cause.message : "Sign-in failed.");
     } finally {
       setBusy(false);
     }
@@ -91,11 +88,11 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: () => void }) 
           <div className="login-card-heading">
             <span className="login-card-index">INVESTIGATOR PORTAL <b>/ AUTH 01</b></span>
             <h2>Welcome back.</h2>
-            <p>Choose how you want to enter the workspace.</p>
+            <p>Sign in with your assigned investigator credentials, or open the demo workspace.</p>
           </div>
           <div className="login-mode-switch" role="tablist" aria-label="Sign-in mode">
             <button type="button" role="tab" aria-selected={mode === "demo"} className={mode === "demo" ? "login-mode-active" : ""} onClick={() => {setMode("demo");setError("");setHint("");}}><UserRound size={14}/> Demo workspace</button>
-            <button type="button" role="tab" aria-selected={mode === "connected"} className={mode === "connected" ? "login-mode-active" : ""} onClick={() => {setMode("connected");setError("");setHint("Connected access uses the current Flask bearer-token API. It does not use a username/password account flow.");}}><Wifi size={14}/> Connect to API</button>
+            <button type="button" role="tab" aria-selected={mode === "connected"} className={mode === "connected" ? "login-mode-active" : ""} onClick={() => {setMode("connected");setError("");setHint("");}}><LockKeyhole size={14}/> Investigator sign in</button>
           </div>
 
           <AnimatePresence mode="wait" initial={false}>
@@ -116,12 +113,10 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: () => void }) 
               </motion.div>
             ) : (
               <motion.form key="connected" className="login-mode-content login-connected-form" onSubmit={connectApi} initial={reducedMotion ? false : { opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} exit={reducedMotion ? undefined : { opacity: 0, x: -10 }} transition={transition}>
-                <label>Flask API base URL<input value={apiUrl} onChange={(event)=>setApiUrl(event.target.value)} placeholder="http://localhost:5000" autoComplete="url"/></label>
-                <label>Display name<input value={displayName} onChange={(event)=>setDisplayName(event.target.value)} maxLength={100} placeholder="Investigator name" autoComplete="name"/></label>
-                <label>Bearer token<span className="login-secret-field"><input type={revealToken?"text":"password"} value={token} onChange={(event)=>setToken(event.target.value)} autoComplete="off" spellCheck={false} placeholder="Paste the token provided by the backend administrator"/><button type="button" onClick={()=>setRevealToken((value)=>!value)} aria-label={revealToken?"Hide bearer token":"Show bearer token"}>{revealToken?<EyeOff size={15}/>:<Eye size={15}/>}</button></span></label>
-                <div className="login-security-note"><LockKeyhole size={14}/><span>Token stays in memory for this tab and is cleared on logout or reload. Never paste a real production token into a shared demonstration machine.</span></div>
-                {hint && <p className="login-hint" role="note">{hint}</p>}
-                <button type="submit" className="login-submit" disabled={busy || !token.trim()}>{busy?<><span className="login-spinner"/> Checking access…</>:<>Validate token and enter <ArrowUpRight size={16}/></>}</button>
+                <label>Investigator ID<input value={username} onChange={(event)=>setUsername(event.target.value)} maxLength={100} autoComplete="username" placeholder="Enter your investigator ID" required/></label>
+                <label>Password<input type="password" value={password} onChange={(event)=>setPassword(event.target.value)} autoComplete="current-password" placeholder="Enter your password" required/></label>
+                <div className="login-security-note"><LockKeyhole size={14}/><span>Your password is sent only to the configured TRACE-DF API. Session tokens remain in memory and are cleared on logout or reload.</span></div>
+                <button type="submit" className="login-submit" disabled={busy || !username.trim() || !password}>{busy?<><span className="login-spinner"/> Verifying credentials…</>:<>Sign in securely <ArrowUpRight size={16}/></>}</button>
               </motion.form>
             )}
           </AnimatePresence>
