@@ -40,6 +40,15 @@ def run_processing():
     except (ValueError, TypeError) as e:
         return err(str(e))
 
+    if profile == "memory":
+        platform = opts.get("memory_platform", "windows")
+        plugins = opts.get("memory_plugins", [forensic.MEMORY_PLUGINS.get(platform, ("windows.info",))[0]])
+        if (platform not in forensic.MEMORY_PLUGINS or not isinstance(plugins, list)
+                or not plugins or len(plugins) > 4
+                or any(item not in forensic.MEMORY_PLUGINS[platform] for item in plugins)):
+            return err("invalid memory platform or plugin selection")
+        opts["memory_platform"], opts["memory_plugins"] = platform, plugins
+
     # Never process evidence whose integrity cannot be confirmed.
     integrity = check_integrity(db, ev, g.user)
     if not integrity["match"]:
@@ -62,13 +71,9 @@ def run_processing():
         metadata = json.loads(ev["metadata_json"])
         ident = {"mime": ev["mime"], "is_text": metadata["is_text"],
                  "label": metadata["type_label"], "basis": metadata["identified_by"]}
-        modules = list(forensic.PROFILES[profile])
         if profile == "memory":
-            platform = opts.get("memory_platform", "windows")
-            plugins = opts.get("memory_plugins", [forensic.MEMORY_PLUGINS.get(platform, ("windows.info",))[0]])
-            if platform not in forensic.MEMORY_PLUGINS or not isinstance(plugins, list) or not plugins or len(plugins) > 4 or any(item not in forensic.MEMORY_PLUGINS[platform] for item in plugins):
-                return err("invalid memory platform or plugin selection")
-            ident.update({"memory_platform": platform, "memory_plugins": plugins})
+            ident.update({"memory_platform": opts["memory_platform"], "memory_plugins": opts["memory_plugins"]})
+        modules = list(forensic.PROFILES[profile])
         # Archive metadata is a separate safe adapter, never a recursive extraction pipeline.
         if ev["mime"] == "application/zip" and profile == "identify":
             modules = ["identify", "archive_metadata"]
