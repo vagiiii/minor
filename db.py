@@ -141,6 +141,11 @@ def init_db(app):
             db.execute("ALTER TABLE users ADD COLUMN expires_at TEXT")
         if "revoked_at" not in user_columns:
             db.execute("ALTER TABLE users ADD COLUMN revoked_at TEXT")
+        # Existing legacy tokens receive a bounded lifetime from their original creation time.
+        db.execute(
+            "UPDATE users SET expires_at=datetime(created_at, '+12 hours') || '.000Z' "
+            "WHERE expires_at IS NULL"
+        )
         # Backfill access for existing cases without broadening access to all users.
         db.execute(
             """INSERT OR IGNORE INTO case_members(case_id, username, assigned_by, assigned_at)
