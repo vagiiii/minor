@@ -117,10 +117,15 @@ def upload():
 @require_role()
 def list_evidence():
     db, case_id = get_db(), request.args.get("case_id")
-    sql, args = "SELECT * FROM evidence", ()
     if case_id:
-        sql, args = sql + " WHERE case_id=?", (case_id,)
-    return jsonify([ev_dict(r) for r in db.execute(sql + " ORDER BY id", args)])
+        rows = db.execute("SELECT * FROM evidence WHERE case_id=? ORDER BY id", (case_id,))
+    elif g.role == "admin":
+        rows = db.execute("SELECT * FROM evidence ORDER BY id")
+    else:
+        rows = db.execute(
+            "SELECT e.* FROM evidence e JOIN case_members m ON m.case_id=e.case_id "
+            "WHERE m.username=? ORDER BY e.id", (g.user,))
+    return jsonify([ev_dict(r) for r in rows])
 
 
 @bp.get("/<evidence_id>")
