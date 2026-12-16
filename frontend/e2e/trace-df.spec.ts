@@ -259,3 +259,53 @@ test("runs a supported processing profile and inspects its source-linked artifac
   expect(authorizationHeaders.length).toBeGreaterThan(0);
   expect(authorizationHeaders.every((value) => value === "Bearer " + TEST_TOKEN)).toBe(true);
 });
+
+
+test("creates a server case and advances its persisted lifecycle from the case register", async ({ page }) => {
+  let cases = [{ ...TEST_CASE }];
+  let createCalls = 0;
+  let statusCalls = 0;
+  const authorizationHeaders = await installApiMock(page, async (path, method, route) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: cases };
+    if (path === "/api/evidence" && method === "GET") return { body: [] };
+    if (path === "/api/cases" && method === "POST") {
+      createCalls += 1;
+      const body = route.request().postDataJSON() as { title: string; description: string };
+      expect(body.title).toBe("Operation Vertical Slice");
+      const created = {
+        case_id: "CASE-002", title: body.title, description: body.description,
+        created_by: "e2e-investigator", created_at: "2026-12-16T09:00:00Z",
+        updated_at: "2026-12-16T09:00:00Z", status: "open", evidence_count: 0,
+      };
+      cases = [...cases, created];
+      return { status: 201, body: created };
+    }
+    if (path === "/api/cases/CASE-002/status" && method === "PATCH") {
+      statusCalls += 1;
+      expect(route.request().postDataJSON()).toEqual({ status: "in_progress" });
+      cases = cases.map((item) => item.case_id === "CASE-002" ? { ...item, status: "in_progress" } : item);
+      return { body: cases.find((item) => item.case_id === "CASE-002") };
+    }
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
+
+  await page.goto("/");
+  await enterConnectedMode(page);
+  await page.getByRole("button", { name: "Cases log" }).click();
+  await page.getByRole("button", { name: "New case" }).click();
+  await page.getByLabel("Case title").fill("Operation Vertical Slice");
+  await page.getByLabel("Investigation category").selectOption({ label: "Endpoint investigation" });
+  await page.getByRole("button", { name: "Create on server" }).click();
+  await expect(page).toHaveURL(/\/cases\/CASE-002\/overview$/);
+  await expect(page.getByRole("heading", { name: "Operation Vertical Slice." })).toBeVisible();
+
+  await page.getByRole("button", { name: "Cases log" }).click();
+  await expect(page.getByRole("button", { name: /Open Operation Vertical Slice, case CASE-002/ })).toBeVisible();
+  await page.getByRole("button", { name: "Move Operation Vertical Slice to In progress" }).click();
+  await expect(page.getByText("Processing", { exact: true })).toBeVisible();
+  expect(createCalls).toBe(1);
+  expect(statusCalls).toBe(1);
+  expect(authorizationHeaders.length).toBeGreaterThan(0);
+  expect(authorizationHeaders.every((value) => value === "Bearer " + TEST_TOKEN)).toBe(true);
+});
