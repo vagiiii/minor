@@ -8,7 +8,7 @@
 - The login page has two explicit paths: a selectable **demo profile** and a **connected Flask bearer-token** session.
 - Demo profiles are presentation fixtures, not department accounts. They do not authenticate a person.
 - Connected access sends a bearer token to the backend. The frontend validates it by calling protected case/evidence list endpoints after a health check.
-- The current Flask API does not expose a username/password login, refresh/revocation endpoint, `/me` identity endpoint, investigator profile, department membership or permissions payload.
+- The Flask API exposes a protected `/api/me` endpoint returning the database-verified username and role. Tokens are provisioned through the CLI, expire after a configurable lifetime (12 hours by default), and can be revoked by username through the administrator CLI. There is still no username/password login, refresh flow, MFA, or institutional identity-provider integration.
 - A connected-session display name and role label are supplied by the user in the UI. They are **not server-verified identity claims**. Do not describe this as completed department-wide user account login.
 - The token remains in JavaScript memory only. It is not written to localStorage, sessionStorage, URL parameters or application logs, and is cleared on sign-out or page reload.
 - React route protection is only a user-interface convenience. All access control must be enforced by the Flask API on every request.
@@ -33,7 +33,7 @@
 
 ## 4. Backend security gates before real-evidence use
 
-1. **Identity and authorisation:** individual department accounts, secure credential verification, token expiry/revocation, role checks and per-case ACLs on all protected routes.
+1. **Identity and authorisation:** integrate a managed institutional identity provider/MFA; verify all token expiry/revocation, role checks and per-case ACLs under concurrency and deployment conditions.
 2. **Upload boundary:** server-side request limits, strict allow-listed formats, magic-byte inspection, generated storage names, path-traversal protection, quarantine, atomic writes and failure cleanup.
 3. **Forensic processing isolation:** parsers in restricted workers with least privilege, resource/time limits, no unnecessary network access and hostile-file handling.
 4. **Evidence integrity and custody:** server-calculated digests, append-only custody events, actor identity, trusted timestamps, concurrency controls, independent verification and documented preservation.
@@ -59,3 +59,8 @@ The integration branch now includes a `case_members` relationship. New cases gra
 Regression tests cover an unassigned investigator's inability to read a case, its activity/manifest, evidence, processing runs and artifacts; membership assignment/removal; and role restrictions on membership administration. These tests must pass in CI before this change is accepted.
 
 This is an application-level authorization improvement, not a complete production identity system. Bearer tokens are still provisioned through the CLI, have no expiry/revocation, and are not bound to MFA or a managed identity provider. Database migration/backup and concurrency behaviour still need operational verification.
+
+
+## 10. Verified identity and token lifecycle implementation — 16 December 2026
+
+Connected sessions now retrieve the username and role from the protected `/api/me` endpoint. The frontend no longer sends a user-entered display name or role as identity. New CLI-created bearer tokens default to a 12-hour expiry (configurable between 1 and 720 hours); the database stores only token hashes, and administrators can revoke every token for a username with the `revoke-token` CLI command. Existing schema installations receive expiry/revocation columns; legacy tokens are assigned a 12-hour expiry based on their original creation timestamp. Backend regression tests cover verified identity, expiry and revocation. This is not a substitute for managed SSO/MFA or a browser password-login/refresh flow.
