@@ -388,7 +388,7 @@ def export_report_pdf(report_id):
         for record_item in evidence:
             rows.append([Paragraph(_pdf_safe(record_item.get(k, "")), styles["SmallCell"])
                          for k in ("evidence_id", "original_name", "sha256", "status")])
-        table = Table(rows, colWidths=[27 * mm, 48 * mm, 90 * mm, 25 * mm], repeatRows=1, hAlign="LEFT")
+        table = Table(rows, colWidths=[24 * mm, 42 * mm, 82 * mm, 26 * mm], repeatRows=1, hAlign="LEFT")
         table.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E8EDF3")),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#172033")),
