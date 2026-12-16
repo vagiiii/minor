@@ -10,7 +10,7 @@
 ## Current implemented state
 
 - **Investigator access:** connected bearer-token session, protected routes, server-verified identity and role, logout, expiry and revocation support. Demo mode remains clearly separate.
-- **Case management:** live case list/create/read/update/status, membership-based access, case activity and manifests. Server-side pagination remains outstanding.
+- **Case management:** live case list/create/read/update/status, membership-based access, case activity and manifests. Server-side pagination/search/status filtering/sorting, previous/next navigation, administrator member listing/assignment/removal, status refresh and explicit closure confirmation are implemented on the integration branch; latest browser verification is pending.
 - **Evidence:** connected multipart upload, server-calculated SHA-256, integrity re-check, evidence metadata and custody history. The backend acquisition path now rolls back failed writes and removes temporary files.
 - **Processing:** persisted background job queue and separate worker; queued/running/completed/failed states, integrity-gated processing, parser limitations and provenance.
 - **Analysis:** API-backed timeline, exact indicator correlation and evidence/indicator graph; graph remains deterministic and limited to extracted indicators, not semantic entity resolution.
@@ -21,11 +21,12 @@
 ## Remaining frontend work
 
 1. Complete visual QA at desktop/tablet/mobile breakpoints and keyboard/screen-reader review.
-2. Complete server-side pagination UX and ensure every API-backed list has loading, empty, error and forbidden states.
+2. Verify the latest pagination, assignment/removal and case-closure browser tests on a fresh green CI run.
 3. Finish agent-output review/annotation UX and ensure suggested content remains distinct from approved findings.
 4. Complete case closure checklist/sign-off and report version/history presentation.
-5. Add a formal accessibility audit and performance/load checks against large synthetic datasets.
-6. Keep deployment and all live-evidence use blocked until the backend security and operations gates are reviewed.
+5. Add connected graph/timeline/findings/report E2E coverage and large-result handling.
+6. Add a formal accessibility audit and performance/load checks against large synthetic datasets.
+7. Keep deployment and all live-evidence use blocked until the backend security and operations gates are reviewed.
 
 
 ## Existing detailed roadmap (historical planning)
