@@ -564,4 +564,3 @@ def test_password_hashing_rejects_short_passwords_and_wrong_hashes():
     assert verify_password(hashed, "a sufficiently long test password")
     assert not verify_password(hashed, "incorrect password")
     assert not verify_password("not-an-argon2-hash", "a sufficiently long test password")
-\n
