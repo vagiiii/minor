@@ -313,3 +313,24 @@ Run these commands from the repository:
     npm run dev
 
 **Frontend definition of done:** every required view and interaction works, real services are used where available, demo states remain clearly labelled, loading/empty/error/forbidden states exist, accessibility and responsive checks pass, and automated checks are green.
+
+## Connected-mode implementation update — 16 December 2026
+
+The React application now has explicit connected-mode implementations for persisted findings, reports, the forensic processing panel, the backend intelligence graph, and the parser-derived timeline. Demo mode retains its clearly labelled synthetic examples. The connected views must never fall back to demo fixtures after an API error.
+
+### Connected frontend acceptance checklist
+
+- [x] Findings list and creation use the authenticated case findings API; each new finding requires a case-owned evidence source and rationale.
+- [x] Draft findings can be submitted; submitted findings expose reviewer accept/reject actions backed by the reviewer/admin endpoint.
+- [x] Report snapshots are generated from persisted case/evidence/accepted-finding records and can be exported as JSON.
+- [x] Intelligence graph view reads backend evidence/indicator nodes and exact-match edges; labels the limited relationship semantics.
+- [x] Timeline view reads parser-derived events and displays timestamp, evidence ID, source file, line, run and digest.
+- [x] Forensic processing view lists runs, starts supported profiles and displays source-linked artifacts and limitations.
+- [ ] Add end-to-end coverage for connected graph, parsed timeline, finding create/submit/review and report generation/export.
+- [ ] Add user-visible pagination/large-result handling for large findings, reports and graph/timeline responses when backend pagination is available.
+- [ ] Complete responsive browser QA at desktop/tablet/mobile widths and keyboard/screen-reader review for the connected views.
+- [ ] Replace placeholder display identity with a backend identity/session endpoint before production; current bearer-token connection only verifies access to protected case/evidence routes.
+
+### Important limitations
+
+The current backend has no AI task execution API, no authentication/login/refresh/revocation or `/me` endpoint, and no assignment/permissions payload for case-specific access. AI agent screens therefore remain task-specification previews and must not claim that an agent executed. Reports currently return JSON snapshots, not signed PDF/official reports. Graph edges are exact indicator matches and are not proof of attribution. The parsed timeline is limited to the formats actually supported by the deterministic processor.
