@@ -1308,3 +1308,57 @@ def test_gpt_disk_parser_checks_header_and_entry_crcs(tmp_path):
     invalid = parse_disk_partition_metadata(str(path))
     assert invalid["supported"] is False
     assert not any(item[0] == "disk_partition" for item in invalid["artifacts"])
+
+
+def _synthetic_pcapng(endian="<"):
+    import struct
+    pack = lambda fmt, *values: struct.pack(endian + fmt, *values)
+    def block(kind, body):
+        length = 12 + len(body)
+        assert length % 4 == 0
+        return pack("II", kind, length) + body + pack("I", length)
+    bom = b"\\x4d\\x3c\\x2b\\x1a" if endian == "<" else b"\\x1a\\x2b\\x3c\\x4d"
+    section = block(0x0A0D0D0A, bom + pack("HHq", 1, 0, -1))
+    interface = block(1, pack("HHI", 1, 0, 65535))
+    # Ethernet / IPv4 / UDP, with a documentation-range source and destination.
+    ethernet = b"\\x00" * 12 + b"\\x08\\x00"
+    ip = bytearray(20)
+    ip[0] = 0x45
+    struct.pack_into("!H", ip, 2, 28)
+    ip[8], ip[9] = 64, 17
+    ip[12:16] = bytes([192, 0, 2, 10])
+    ip[16:20] = bytes([198, 51, 100, 20])
+    udp = struct.pack("!HHHH", 12345, 443, 8, 0)
+    packet = ethernet + bytes(ip) + udp
+    enhanced = block(6, pack("IIIII", 0, 0, 1_000_000, len(packet), len(packet))
+                     + packet + b"\\x00" * ((-len(packet)) % 4))
+    return section + interface + enhanced
+
+
+@pytest.mark.parametrize("endian", ["<", ">"])
+def test_pcapng_enhanced_ethernet_packets_are_decoded_in_both_byte_orders(tmp_path, endian):
+    from minor.forensic import parse_pcapng
+
+    path = tmp_path / "capture.pcapng"
+    path.write_bytes(_synthetic_pcapng(endian))
+    result = parse_pcapng(str(path), 1024 * 1024)
+    assert result["supported"] is True
+    packet = next(item for item in result["artifacts"] if item[0] == "network_packet")
+    assert packet[1] == "192.0.2.10 -> 198.51.100.20"
+    endpoint = next(item for item in result["artifacts"] if item[0] == "network_endpoint")
+    assert endpoint[4]["source_port"] == 12345
+    assert endpoint[4]["destination_port"] == 443
+    assert any("PCAPNG" in item for item in result["limitations"])
+
+
+def test_pcapng_rejects_truncated_blocks_and_bad_section_magic(tmp_path):
+    from minor.forensic import parse_pcapng
+
+    path = tmp_path / "bad.pcapng"
+    path.write_bytes(_synthetic_pcapng()[:-3])
+    result = parse_pcapng(str(path), 1024 * 1024)
+    assert result["supported"] is False or any("truncated" in item.lower() for item in result["limitations"])
+
+    path.write_bytes(b"\\x0a\\x0d\\x0d\\x0a" + b"\\x00" * 20)
+    invalid = parse_pcapng(str(path), 1024)
+    assert invalid["supported"] is False
