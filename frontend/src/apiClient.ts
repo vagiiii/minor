@@ -256,6 +256,10 @@ export class TraceDfApi {
     return { items: payload.items.map(mapCase), pagination: payload.pagination };
   }
 
+  async listCaseMembers(caseId: string): Promise<{ case_id: string; items: Array<{ username: string; assigned_by: string; assigned_at: string }> }> {
+    return this.request("/api/cases/" + encodeURIComponent(caseId) + "/members");
+  }
+
   async assignCaseMember(caseId: string, username: string): Promise<{ case_id: string; username: string; assigned_by: string; assigned_at: string }> {
     return this.request("/api/cases/" + encodeURIComponent(caseId) + "/members", {
       method: "POST",
