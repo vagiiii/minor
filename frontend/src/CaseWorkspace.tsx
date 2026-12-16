@@ -94,6 +94,15 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [reportBusy, setReportBusy] = useState(false);
   const [reportError, setReportError] = useState("");
   const [reportNotice, setReportNotice] = useState("");
+  const [findingRecords, setFindingRecords] = useState<Array<{finding_id:string;title:string;statement:string;status:string;confidence:string;sources:Array<{evidence_id:string;rationale:string}>}>>([]);
+  const [findingTitle, setFindingTitle] = useState("");
+  const [findingStatement, setFindingStatement] = useState("");
+  const [findingConfidence, setFindingConfidence] = useState<"low"|"moderate"|"high"|"undetermined">("undetermined");
+  const [findingSourceId, setFindingSourceId] = useState("");
+  const [findingRationale, setFindingRationale] = useState("");
+  const [findingBusy, setFindingBusy] = useState(false);
+  const [findingError, setFindingError] = useState("");
+  const [findingNotice, setFindingNotice] = useState("");
   const [auditQuery, setAuditQuery] = useState("");
   const [selectedAuditId, setSelectedAuditId] = useState<string | null>(null);
   const [eventsRevision, setEventsRevision] = useState(0);
@@ -175,6 +184,43 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
       });
     return () => { active = false; };
   }, [section, session?.mode, session?.api, selectedProcessingRunId]);
+
+  useEffect(() => {
+    if (section !== "findings" || session?.mode !== "api" || !session.api) return;
+    let active = true;
+    setFindingError("");
+    session.api.listFindings(caseId)
+      .then((payload) => { if (active) setFindingRecords(payload.items as typeof findingRecords); })
+      .catch((cause: unknown) => { if (active) setFindingError(cause instanceof Error ? cause.message : "Could not load findings."); });
+    return () => { active = false; };
+  }, [caseId, section, session?.mode, session?.api]);
+
+  const createServerFinding = async () => {
+    if (!session?.api || session.mode !== "api" || findingBusy) return;
+    setFindingBusy(true); setFindingError(""); setFindingNotice("");
+    try {
+      const created = await session.api.createFinding(caseId, {
+        title: findingTitle.trim(), statement: findingStatement.trim(), confidence: findingConfidence,
+        sources: [{ evidence_id: findingSourceId, rationale: findingRationale.trim() }],
+        limitations: ["Requires independent investigator review against the original source."],
+      }) as typeof findingRecords[number];
+      setFindingRecords((current) => [created, ...current]);
+      setFindingTitle(""); setFindingStatement(""); setFindingRationale("");
+      setFindingNotice("Source-linked finding draft saved by the backend. It has not been approved.");
+    } catch (cause) { setFindingError(cause instanceof Error ? cause.message : "Could not create finding."); }
+    finally { setFindingBusy(false); }
+  };
+
+  const submitServerFinding = async (findingId: string) => {
+    if (!session?.api || findingBusy) return;
+    setFindingBusy(true); setFindingError(""); setFindingNotice("");
+    try {
+      const updated = await session.api.submitFinding(findingId) as typeof findingRecords[number];
+      setFindingRecords((current) => current.map((item) => item.finding_id === findingId ? updated : item));
+      setFindingNotice("Finding submitted for independent reviewer decision.");
+    } catch (cause) { setFindingError(cause instanceof Error ? cause.message : "Could not submit finding."); }
+    finally { setFindingBusy(false); }
+  };
 
   useEffect(() => {
     if (section !== "reports" || session?.mode !== "api" || !session.api) return;
@@ -521,18 +567,21 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
           <div className="module-callout"><Bot size={16}/><div><strong>Investigator oversight remains mandatory.</strong><span>Every result must include task inputs, model/tool provenance, source references and a review decision.</span></div></div>
         </section>}
 {section === "findings" && <section className="panel case-module-panel">
-          <div className="panel-header"><div><div className="panel-kicker">INVESTIGATOR REVIEW <span>07.01</span></div><h2>Case findings</h2></div><span className="module-tag tag-amber">Draft only</span></div>
-          {caseId==="TRC-2026-001" ? <>
-            <article className="case-record-placeholder"><span className="module-kicker">FND-004 · DRAFT FIXTURE</span><strong>Chronology requires verification</strong><p>Example finding record. It has no verified evidence references and is not a conclusion.</p><span className="module-tag tag-amber">DRAFT — NOT VALIDATED</span></article>
-            <div className="finding-preparation">
-              <div className="finding-preparation-head"><span className="module-kicker">REVIEW PREPARATION</span><span className="module-record-count">{findingChecks.length} / 3 CHECKS</span></div>
-              <div className="finding-checklist">{["Supporting source references located","Limitations and assumptions acknowledged","Alternative explanations considered"].map((label)=><label key={label}><input type="checkbox" checked={findingChecks.includes(label)} onChange={(event)=>{setFindingChecks((current)=>event.target.checked?[...current,label]:current.filter((value)=>value!==label));setFindingPrepared(false);}}/><span>{label}</span></label>)}</div>
-              <label className="finding-review-note">Investigator preparation note<textarea rows={3} maxLength={500} value={findingNote} onChange={(event)=>{setFindingNote(event.target.value);setFindingPrepared(false);}} placeholder="Record what should be checked before this draft is considered."/></label>
-              <div className="module-modal-actions"><button type="button" className="button-primary" onClick={()=>setFindingPrepared(true)}>Save local review preparation</button><span className="module-record-count">{findingPrepared?"PREPARED IN THIS SESSION":"NOT SAVED"}</span></div>
-              {findingPrepared&&<p className="finding-prepared-note" role="status">Preparation saved in this component session only. No finding approval or audit event has been created.</p>}
+          <div className="panel-header"><div><div className="panel-kicker">SOURCE-LINKED CONCLUSIONS <span>07.01</span></div><h2>Investigator findings</h2></div><span className="module-record-count">{session?.mode === "api" ? "BACKEND WORKFLOW" : "DEMO ONLY"}</span></div>
+          {session?.mode === "api" && session.api ? <>
+            <p className="case-module-intro">Create a draft only when it is tied to evidence in this case. Submission requests an independent reviewer decision; it does not approve the finding.</p>
+            <div className="case-report-builder">
+              <label className="report-preparation-note">Finding title<input maxLength={200} value={findingTitle} onChange={(event)=>setFindingTitle(event.target.value)} /></label>
+              <label className="report-preparation-note">Statement<textarea rows={4} maxLength={10000} value={findingStatement} onChange={(event)=>setFindingStatement(event.target.value)} /></label>
+              <label className="report-preparation-note">Confidence<select value={findingConfidence} onChange={(event)=>setFindingConfidence(event.target.value as typeof findingConfidence)}><option value="undetermined">Undetermined</option><option value="low">Low</option><option value="moderate">Moderate</option><option value="high">High</option></select></label>
+              <label className="report-preparation-note">Source evidence<select value={findingSourceId} onChange={(event)=>setFindingSourceId(event.target.value)}><option value="">Select evidence…</option>{apiEvidenceRecords.map((record)=><option key={record.id} value={record.id}>{record.id} · {record.name}</option>)}</select></label>
+              <label className="report-preparation-note">Source rationale<input maxLength={2000} value={findingRationale} onChange={(event)=>setFindingRationale(event.target.value)} placeholder="Explain exactly what this source supports."/></label>
+              <button type="button" className="button-primary" disabled={findingBusy||!findingTitle.trim()||!findingStatement.trim()||!findingSourceId||!findingRationale.trim()} onClick={()=>void createServerFinding()}>{findingBusy?"Saving…":"Save source-linked finding draft"}</button>
             </div>
-          </> : <EmptyCaseState title="No findings recorded" detail="Investigator-reviewed findings will be stored and linked to source artifacts here."/>}
-          <div className="module-callout"><LockKeyhole size={16}/><div><strong>Formal review controls are unavailable.</strong><span>Approval, rejection, reviewer identity and immutable review history must come from the authenticated backend.</span></div></div>
+            {findingError&&<p className="login-error" role="alert">{findingError}</p>}
+            {findingNotice&&<p className="report-preview-status" role="status">{findingNotice}</p>}
+            {findingRecords.length ? <div className="module-record-list">{findingRecords.map((finding)=><article className="case-record-placeholder" key={finding.finding_id}><span className="module-kicker">{finding.finding_id} · {finding.status.toUpperCase()}</span><strong>{finding.title}</strong><p>{finding.statement}</p><p>Confidence: {finding.confidence} · Sources: {finding.sources.map((source)=>source.evidence_id).join(", ")}</p>{finding.status==="draft"&&<button type="button" className="secondary-button" disabled={findingBusy} onClick={()=>void submitServerFinding(finding.finding_id)}>Submit for reviewer decision</button>}</article>)}</div> : <EmptyCaseState title="No persisted findings" detail="Create a source-linked draft above. Accepted findings can be included in generated report snapshots."/>}
+          </> : <div className="module-callout"><LockKeyhole size={16}/><div><strong>Demo records are not findings.</strong><span>Sign in to the Flask API to create persisted, source-linked drafts and submit them for reviewer decisions. Demo preparation does not create approvals or audit events.</span></div></div>}
         </section>}
 {section === "reports" && <section className="panel case-module-panel">
           <div className="panel-header"><div><div className="panel-kicker">CASE DOCUMENTS <span>08.01</span></div><h2>Investigation reports</h2></div><span className="module-record-count">{session?.mode === "api" ? "SERVER REPORTS" : "DEMO OUTLINE"}</span></div>
