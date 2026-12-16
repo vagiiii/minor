@@ -317,7 +317,7 @@ def parse_classic_pcap(path, max_bytes):
     return {"artifacts": arts, "limitations": limits, "supported": True}
 
 
-def parse_disk_partition_metadata(path, max_entries=4096, max_table_bytes=4 * 1024 * 1024):
+def parse_disk_partition_metadata(path, max_bytes=4 * 1024 * 1024, max_entries=4096, max_table_bytes=4 * 1024 * 1024):
     """Inspect MBR/GPT partition metadata read-only; never mount or extract filesystem data."""
     artifacts, limitations = [], []
     try:
@@ -363,7 +363,7 @@ def parse_disk_partition_metadata(path, max_entries=4096, max_table_bytes=4 * 10
                     if entry_count > max_entries or entry_size < 128 or entry_size > 1024 or entry_size % 8:
                         raise ValueError("GPT partition entry table exceeds supported bounds")
                     table_bytes = entry_count * entry_size
-                    if table_bytes > max_table_bytes or entries_lba * 512 + table_bytes > size:
+                    if table_bytes > min(max_table_bytes, max_bytes) or entries_lba * 512 + table_bytes > size:
                         raise ValueError("GPT partition entry table is outside image bounds")
                     image.seek(entries_lba * 512)
                     table = image.read(table_bytes)
