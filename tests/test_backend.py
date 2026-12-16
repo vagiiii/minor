@@ -1511,3 +1511,51 @@ def test_pcapng_simple_packet_respects_interface_snaplen(tmp_path):
     result = parse_pcapng(str(path), 1024 * 1024)
     assert result["supported"] is True
     assert any("truncated" in item.lower() or "oversized" in item.lower() for item in result["limitations"])
+
+
+def test_classic_pcap_rejects_captured_length_greater_than_original(tmp_path):
+    import struct
+    from minor.forensic import parse_classic_pcap
+
+    path = tmp_path / "bad-length.pcap"
+    header = struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+    record = struct.pack("<IIII", 1, 0, 100, 50)
+    path.write_bytes(header + record)
+    result = parse_classic_pcap(str(path), 1024)
+    assert result["supported"] is True
+    assert result["artifacts"] == []
+    assert any("captured length greater" in item for item in result["limitations"])
+
+
+def test_classic_pcap_rejects_invalid_timestamp_fraction(tmp_path):
+    import struct
+    from minor.forensic import parse_classic_pcap
+
+    path = tmp_path / "bad-fraction.pcap"
+    header = struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+    record = struct.pack("<IIII", 1, 1_000_000, 0, 0)
+    path.write_bytes(header + record)
+    result = parse_classic_pcap(str(path), 1024)
+    assert result["supported"] is True
+    assert any("invalid timestamp fraction" in item for item in result["limitations"])
+
+
+def test_pcapng_malformed_interface_option_is_reported_not_raised(tmp_path):
+    import struct
+    from minor.forensic import parse_pcapng
+
+    path = tmp_path / "bad-option.pcapng"
+    base = _synthetic_pcapng()
+    # IDB option code 9 claims eight bytes but only four option bytes remain.
+    endian = "<"
+    section_len = struct.unpack_from("<I", base, 4)[0]
+    interface_offset = section_len
+    interface_len = struct.unpack_from("<I", base, interface_offset + 4)[0]
+    malformed = bytearray(base[:interface_offset + interface_len])
+    malformed[interface_offset + 16:interface_offset + 20] = struct.pack("<HH", 9, 8)
+    malformed[interface_offset + interface_len - 4:interface_offset + interface_len] = struct.pack("<I", interface_len)
+    malformed += base[interface_offset + interface_len:]
+    path.write_bytes(malformed)
+    result = parse_pcapng(str(path), 1024 * 1024)
+    assert result["supported"] is False
+    assert any("interface options" in item.lower() for item in result["limitations"])
