@@ -1331,7 +1331,8 @@ def _synthetic_pcapng(endian="<", resolution=None, ticks=1_000_000):
     ip[16:20] = bytes([198, 51, 100, 20])
     udp = struct.pack("!HHHH", 12345, 443, 8, 0)
     packet = ethernet + bytes(ip) + udp
-    enhanced = block(6, pack("IIIII", 0, 0, ticks, len(packet), len(packet))
+    enhanced = block(6, pack("IIIII", 0, (ticks >> 32) & 0xFFFFFFFF,
+                                  ticks & 0xFFFFFFFF, len(packet), len(packet))
                      + packet + b"\x00" * ((-len(packet)) % 4))
     return section + interface + enhanced
 
