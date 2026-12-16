@@ -3,6 +3,10 @@
 Disk images, memory dumps, PCAPNG, and specialist mobile artefacts remain identification-only.
 """
 import codecs
+import csv
+import io
+import json
+import xml.etree.ElementTree as ET
 import re
 import ipaddress
 import struct
@@ -72,6 +76,19 @@ def identify(head):
         if head.startswith(sig):
             return {"mime": mime, "label": label, "is_text": False, "basis": "magic"}
     if text:
+        sample = head.decode("utf-8", "replace").lstrip("\\ufeff\\r\\n\\t ")
+        if sample.startswith(("{", "[")):
+            return {"mime": "application/json", "label": "JSON document", "is_text": True, "basis": "content"}
+        if sample.startswith("<?xml") or (sample.startswith("<") and re.match(r"<[A-Za-z_][^>]*>", sample)):
+            return {"mime": "application/xml", "label": "XML document", "is_text": True, "basis": "content"}
+        first_lines = [line for line in sample.splitlines()[:5] if line.strip()]
+        if len(first_lines) >= 2:
+            try:
+                dialect = csv.Sniffer().sniff("\\n".join(first_lines), delimiters=",;\\t|")
+                if len(next(csv.reader([first_lines[0]], dialect))) > 1:
+                    return {"mime": "text/csv", "label": "CSV document", "is_text": True, "basis": "content"}
+            except csv.Error:
+                pass
         return {"mime": "text/plain", "label": "UTF-8 text", "is_text": True, "basis": "content"}
     return {"mime": "application/octet-stream", "label": "Unknown binary", "is_text": False, "basis": "content"}
 
@@ -365,9 +382,113 @@ def parse_zip_metadata(path, max_bytes):
     return {"artifacts": artifacts, "limitations": limitations, "supported": True}
 
 
+def _structured_strings(value, path="$", depth=0, budget=None):
+    """Yield bounded (field path, scalar text) pairs from parsed JSON/XML values."""
+    if budget is None:
+        budget = [10_000]
+    if budget[0] <= 0 or depth > 32:
+        return
+    budget[0] -= 1
+    if isinstance(value, dict):
+        for key, child in list(value.items())[:2_000]:
+            yield from _structured_strings(child, f"{path}.{str(key)[:200]}", depth + 1, budget)
+    elif isinstance(value, list):
+        for index, child in enumerate(value[:2_000]):
+            yield from _structured_strings(child, f"{path}[{index}]", depth + 1, budget)
+    elif isinstance(value, (str, int, float, bool)) and value is not None:
+        yield path[:1000], str(value)[:4000]
+
+
+def parse_structured_document(path, mime, max_bytes, tz, year, modules):
+    """Parse bounded JSON/XML/CSV records; no external resources or entity expansion."""
+    artifacts, limitations, found = [], [], {}
+    try:
+        with open(path, "rb") as source:
+            raw = source.read(max_bytes + 1)
+        if len(raw) > max_bytes:
+            raw = raw[:max_bytes]
+            limitations.append(f"Structured document truncated at {max_bytes} bytes.")
+        text = raw.decode("utf-8-sig", "strict")
+        if mime == "application/json":
+            document = json.loads(text)
+            strings = list(_structured_strings(document))
+        elif mime == "application/xml":
+            if re.search(r"<!\\s*(?:DOCTYPE|ENTITY)", text, re.IGNORECASE):
+                raise ValueError("DTD and entity declarations are not supported")
+            root = ET.fromstring(text)
+            def xml_values(element, path_name="$", depth=0, budget=None):
+                if budget is None:
+                    budget = [10_000]
+                if budget[0] <= 0 or depth > 32:
+                    return
+                budget[0] -= 1
+                if element.text and element.text.strip():
+                    yield path_name[:1000], element.text.strip()[:4000]
+                for child in list(element)[:2_000]:
+                    yield from xml_values(child, path_name + "/" + str(child.tag)[:200], depth + 1, budget)
+            strings = list(xml_values(root, "$/" + str(root.tag)))
+        elif mime == "text/csv":
+            reader = csv.DictReader(io.StringIO(text, newline=""))
+            if not reader.fieldnames:
+                raise ValueError("CSV header row is missing")
+            strings = []
+            for row_number, row in enumerate(reader, start=2):
+                if row_number > 10_001:
+                    limitations.append("CSV row count capped at 10,000.")
+                    break
+                for key, value in list(row.items())[:500]:
+                    if value is not None:
+                        strings.append((f"row[{row_number}].{str(key)[:200]}", value[:4000]))
+        else:
+            raise ValueError("unsupported structured document type")
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ET.ParseError, csv.Error, ValueError) as exc:
+        return {"artifacts": [], "limitations": [
+            f"Structured document parsing failed safely: {type(exc).__name__}."
+        ], "supported": False}
+
+    if len(strings) >= 10_000:
+        limitations.append("Structured field count capped at 10,000.")
+    for field_path, value in strings[:10_000]:
+        artifacts.append(("structured_field", value[:1000], None, None,
+                          {"field_path": field_path, "source_format": mime}))
+        if "log_events" in modules:
+            parsed = parse_timestamp(value, tz, year)
+            if parsed:
+                artifacts.append(("log_event", value[:500], None, fmt_ts(parsed[0]),
+                                  {**parsed[1], "field_path": field_path, "source_format": mime}))
+        if "indicators" in modules:
+            for kind, rx in INDICATOR_PATTERNS.items():
+                for hit in rx.findall(value):
+                    indicator = hit.rstrip(".,;)") if kind == "url" else hit
+                    if kind == "ipv6_candidate":
+                        try:
+                            indicator = str(ipaddress.IPv6Address(indicator))
+                        except ValueError:
+                            continue
+                        indicator_type = "ipv6"
+                    else:
+                        indicator_type = kind
+                    if indicator_type in ("email", "md5", "sha1", "sha256"):
+                        indicator = indicator.lower()
+                    record = found.setdefault((indicator_type, indicator), {"count": 0, "fields": []})
+                    record["count"] += 1
+                    if len(record["fields"]) < 20 and field_path not in record["fields"]:
+                        record["fields"].append(field_path)
+    for (kind, value), metadata in sorted(found.items()):
+        artifacts.append(("indicator", value, None, None,
+                          {"indicator_type": kind, **metadata, "source_format": mime}))
+    limitations.append("Structured extraction is bounded and schema-agnostic; field paths preserve source location. Validate every extracted value against the original evidence.")
+    return {"artifacts": artifacts, "limitations": limitations, "supported": True}
+
+
 def process_file(path, ident, modules, tz, year, max_bytes):
     """Returns {"artifacts": [(type, value, line_no, ts, data)], "limitations": [...], "supported": bool}."""
     arts, limits = [], []
+    if ident.get("mime") in ("application/json", "application/xml", "text/csv") and "identify" in modules:
+        result = parse_structured_document(path, ident["mime"], max_bytes, tz, year, modules)
+        result["artifacts"].insert(0, ("file_identification", ident["label"], None, None,
+                                      {"mime": ident["mime"], "basis": ident["basis"]}))
+        return result
     if ident.get("mime") == "application/x-sqlite3" and "identify" in modules:
         result = parse_sqlite_metadata(path)
         result["artifacts"].insert(0, ("file_identification", ident["label"], None, None,
