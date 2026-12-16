@@ -435,6 +435,18 @@ def test_historical_graph_requires_explicit_investigator_link(client, admin_toke
     assert any(node["type"] == "historical_case" for node in graph.get_json()["nodes"])
     assert graph.get_json()["edges"][0]["relation"] == "historical_context_reference"
 
+    reviewed = client.post(
+        f"/api/cases/{case_id}/historical-links/{reference_id}/review",
+        json={"decision": "accepted", "note": "Synthetic test review; investigator confirmed relevance."},
+        headers=headers(reviewer_token),
+    )
+    assert reviewed.status_code == 200
+    assert reviewed.get_json()["review_status"] == "accepted"
+    audit = client.get("/api/custody/verify", headers=headers(admin_token))
+    assert audit.status_code == 200
+    assert audit.get_json()["valid"] is True
+    assert audit.get_json()["events_checked"] >= 2
+
 
 def create_user_token(app, username: str, role: str) -> str:
     result = app.test_cli_runner().invoke(args=["create-user", username, role])
