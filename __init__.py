@@ -5,7 +5,7 @@ import click
 from flask import Flask, g, jsonify, request
 
 from . import analysis, cases, custody, db as dbm, evidence, findings_reports, historical_cases, historical_intelligence, processing, agents
-from .auth import ROLES, create_user, require_role, hash_password, verify_password, issue_password_login
+from .auth import ROLES, create_user, require_role, hash_password, verify_password, issue_password_login, hash_token
 
 
 def create_app(config=None):
@@ -56,6 +56,21 @@ def create_app(config=None):
     @require_role()
     def current_identity():
         return jsonify({"username": g.user, "role": g.role})
+
+    @app.post("/api/auth/logout")
+    @require_role()
+    def logout():
+        authorization = request.headers.get("Authorization", "")
+        token = authorization[7:].strip()
+        db = dbm.get_db()
+        cursor = db.execute(
+            "UPDATE users SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL",
+            (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"), hash_token(token)),
+        )
+        db.commit()
+        if cursor.rowcount != 1:
+            return jsonify({"error": "token already revoked"}), 401
+        return jsonify({"status": "revoked"})
 
     @app.errorhandler(404)
     def not_found(_e):
