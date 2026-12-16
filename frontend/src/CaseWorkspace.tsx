@@ -166,7 +166,8 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     const result = task.result && typeof task.result === "object" ? task.result as Record<string, unknown>
       : task.output && typeof task.output === "object" ? task.output as Record<string, unknown> : {};
     const raw = Array.isArray(result.suggested_findings) ? result.suggested_findings[0]
-      : result.suggested_finding ?? result.finding ?? (Array.isArray(result.findings) ? result.findings[0] : null);
+      : result.suggested_finding ?? result.finding ?? (Array.isArray(result.findings) ? result.findings[0]
+      : Array.isArray(result.observations) ? result.observations[0] : null);
     if (!raw || typeof raw !== "object") return null;
     const finding = raw as Record<string, unknown>;
     const sources = Array.isArray(finding.sources) ? finding.sources : [];
@@ -176,10 +177,17 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     const statement = typeof finding.statement === "string" ? finding.statement.trim() : typeof finding.description === "string" ? finding.description.trim() : "";
     const rationale = typeof finding.source_rationale === "string" ? finding.source_rationale.trim()
       : typeof finding.rationale === "string" ? finding.rationale.trim()
-      : typeof firstSource?.rationale === "string" ? String(firstSource.rationale).trim() : "";
-    if (!title || !statement || !rationale || !apiEvidenceRecords.some((record) => record.id === evidenceId)) return null;
+      : typeof firstSource?.rationale === "string" ? String(firstSource.rationale).trim()
+      : typeof finding.message === "string" ? "Agent observation: " + finding.message : "";
+    const observationStatement = typeof finding.value === "string"
+      ? "The processing result recorded the following value: " + finding.value
+      : typeof finding.message === "string" ? finding.message
+      : typeof finding.interpretation === "string" ? finding.interpretation : "";
+    const finalTitle = title || (typeof finding.kind === "string" ? "Agent observation: " + finding.kind.replaceAll("_", " ") : "");
+    const finalStatement = statement || observationStatement;
+    if (!finalTitle || !finalStatement || !rationale || !apiEvidenceRecords.some((record) => record.id === evidenceId)) return null;
     const confidence = ["low","moderate","high","undetermined"].includes(String(finding.confidence)) ? String(finding.confidence) as typeof findingConfidence : "undetermined";
-    return { title, statement, rationale, evidenceId, confidence };
+    return { title: finalTitle, statement: finalStatement, rationale, evidenceId, confidence };
   };
 
   const prepareFindingFromAgent = (task: Record<string, unknown>) => {
@@ -191,7 +199,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     setFindingLimitations("Agent-generated suggestion; independently verify against original source.");
     setFindingSourceId(suggestion.evidenceId);
     setFindingConfidence(suggestion.confidence);
-    setFindingNotice("Agent suggestion copied into the finding editor. Verify every statement and source against the original evidence before saving.");
+    setFindingNotice("Agent observation copied into an editable finding draft. This is not a finding yet: inspect the original evidence and rewrite or discard unsupported wording before saving.");
     onNavigate("/cases/" + encodeURIComponent(caseId) + "/findings");
   };
 
