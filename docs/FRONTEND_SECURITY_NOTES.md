@@ -76,3 +76,14 @@ Keyboard focus styling covers buttons, inputs, selects, textareas, links and exp
 ## 11. Custody-chain concurrency and limitations — 17 December 2026
 
 Custody appends acquire a SQLite `BEGIN IMMEDIATE` write transaction before reading the previous event hash, serializing concurrent appends across the API and worker processes that share the same database. A process-local thread lock is also retained. This is a tamper-evident hash chain, not a digitally signed or externally anchored log; a privileged database/file administrator could rewrite the database and recompute the chain. Trusted timestamping, external anchoring, signed event identities, independent backups and restore verification remain production-hardening requirements.
+
+
+## 12. Accessibility and parser hardening update — 17 December 2026
+
+The authenticated shell now provides a keyboard-visible skip-to-main-content link, a named investigator navigation landmark and a focusable main landmark. Mobile navigation supports Escape dismissal and restores focus to its trigger. Visible focus indicators include forced-colour mode; reduced-motion preferences are respected. CI includes responsive viewport, keyboard navigation, login-label, heading, alert and skip-link assertions.
+
+These are automated accessibility checks, not a WCAG conformance certification. Manual screen-reader review (NVDA/Firefox or Chrome and VoiceOver/Safari where available), zoom/reflow, contrast in all states, and review of complex modal/dialog focus behaviour remain required before a human accessibility sign-off. A CI pass cannot substitute for that review.
+
+The video metadata adapter now constrains FFprobe probe size, analysis duration, allocation and selected output fields, with a wall-clock timeout and output-size cap. In-process MediaInfo parsing is deliberately disabled for untrusted video because its native adapter does not expose a reliable timeout; FFprobe or the bounded Mutagen MP4 fallback is used instead. EXIF and GPS tag enumeration is capped. This trades some format coverage for safer handling in the current API/worker architecture.
+
+No real evidence should be used in this development environment. Parser isolation, operating-system resource quotas, malware scanning policy, immutable evidence storage, external custody anchoring and deployment security remain separate pre-production controls.
