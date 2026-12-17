@@ -1241,7 +1241,12 @@ def process_file(path, ident, modules, tz, year, max_bytes):
     try:
         from .metadata_extractors import extract_metadata
         metadata_result = extract_metadata(path, ident.get("filename", ""), max_bytes, ident.get("mime"))
-        result["artifacts"].extend(metadata_result.get("artifacts", []))
+        metadata_artifacts = metadata_result.get("artifacts", [])
+        result["artifacts"].extend(metadata_artifacts)
+        from .metadata_analysis import analyse_metadata
+        result["artifacts"].extend(
+            analyse_metadata(metadata_artifacts, ident.get("filename", ""), ident.get("mime", ""))
+        )
         result["limitations"].extend(metadata_result.get("limitations", []))
         result["supported"] = bool(result.get("supported") or metadata_result.get("supported"))
     except Exception as exc:
