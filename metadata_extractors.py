@@ -15,6 +15,8 @@ from pathlib import Path
 
 MAX_METADATA_ITEMS = 500
 MAX_VALUE_CHARS = 2000
+MAX_IMAGE_PIXELS = 100_000_000
+MAX_IMAGE_FRAMES = 10_000
 MAX_DOCX_ARCHIVE_ENTRIES = 2000
 MAX_DOCX_MEMBER_EXPANDED_BYTES = 32 * 1024 * 1024
 MAX_DOCX_TOTAL_EXPANDED_BYTES = 100 * 1024 * 1024
@@ -41,9 +43,15 @@ def _image(path: str):
     try:
         with Image.open(path) as image:
             source = f"image/{(image.format or 'unknown').lower()}"
-            for key, value in (("Image format", image.format), ("Image width", image.width),
-                               ("Image height", image.height), ("Image mode", image.mode),
-                               ("Image frames", getattr(image, "n_frames", 1))):
+            width, height = int(image.width), int(image.height)
+            frame_count = int(getattr(image, "n_frames", 1))
+            if width <= 0 or height <= 0 or width * height > MAX_IMAGE_PIXELS:
+                return [], [f"Image dimensions exceed the {MAX_IMAGE_PIXELS}-pixel metadata safety limit."], False
+            if frame_count <= 0 or frame_count > MAX_IMAGE_FRAMES:
+                return [], [f"Image frame count exceeds the {MAX_IMAGE_FRAMES}-frame metadata safety limit."], False
+            for key, value in (("Image format", image.format), ("Image width", width),
+                               ("Image height", height), ("Image mode", image.mode),
+                               ("Image frames", frame_count)):
                 row = _artifact(key, value, source)
                 if row: artifacts.append(row)
             exif = image.getexif()
