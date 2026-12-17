@@ -1976,3 +1976,30 @@ def test_evidence_withdrawal_hides_item_but_preserves_original_hash_and_custody(
         assert stored["deleted_at"] is not None
         assert (Path(app.config["QUARANTINE_DIR"]) / stored["stored_name"]).exists()
         assert db.execute("SELECT 1 FROM custody_events WHERE evidence_id=? AND action='evidence_withdrawn'", (evidence_id,)).fetchone()
+
+
+def test_withdrawn_case_hides_evidence_and_blocks_processing(client, admin_token, app):
+    case_id = create_case(client, admin_token, "Withdrawn parent case")
+    uploaded = upload_text(client, admin_token, case_id, b"case withdrawal processing guard\n")
+    evidence_id = uploaded.get_json()["evidence_id"]
+    assert client.delete(f"/api/cases/{case_id}", headers=headers(admin_token)).status_code == 200
+
+    assert client.get(f"/api/evidence/{evidence_id}", headers=headers(admin_token)).status_code == 404
+    assert client.get(f"/api/evidence?case_id={case_id}", headers=headers(admin_token)).status_code == 200
+    assert client.get(f"/api/processing?evidence_id={evidence_id}", headers=headers(admin_token)).status_code == 404
+    assert client.post("/api/processing", json={"evidence_id": evidence_id, "profile": "identify"},
+                       headers=headers(admin_token)).status_code == 404
+    assert client.post("/api/processing/enqueue", json={"evidence_id": evidence_id, "profile": "identify"},
+                       headers=headers(admin_token)).status_code == 404
+
+
+def test_withdrawn_evidence_cannot_be_added_to_finding_sources(client, admin_token):
+    case_id = create_case(client, admin_token)
+    uploaded = upload_text(client, admin_token, case_id, b"finding source withdrawal guard\n")
+    evidence_id = uploaded.get_json()["evidence_id"]
+    assert client.delete(f"/api/evidence/{evidence_id}", headers=headers(admin_token)).status_code == 200
+    response = client.post(f"/api/cases/{case_id}/findings", json={
+        "title": "Synthetic finding", "statement": "A test-only observation.",
+        "sources": [{"evidence_id": evidence_id, "rationale": "Test source."}],
+    }, headers=headers(admin_token))
+    assert response.status_code == 400
