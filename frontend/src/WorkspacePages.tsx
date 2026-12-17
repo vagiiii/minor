@@ -674,16 +674,15 @@ function ConnectedReportsPage({ initialCaseId }: { initialCaseId?: string } = {}
     catch(cause){setError(cause instanceof Error?cause.message:"Report generation failed.");}
     finally{setBusy(false);}
   };
-  const exportReport=async(item:Record<string,unknown>)=>{
+  const exportReport=async(item:Record<string,unknown>,format:"md"|"json"|"pdf"|"docx")=>{
     if(!session?.api)return;
     setError("");
     try{
-      const markdown=await session.api.exportReportMarkdown(String(item.report_id??""));
-      const blob=new Blob([markdown],{type:"text/markdown;charset=utf-8"});
+      const blob=await session.api.exportReport(String(item.report_id??""),format);
       const url=window.URL.createObjectURL(blob);const anchor=document.createElement("a");
-      anchor.href=url;anchor.download=String(item.report_id??"trace-df-report")+".md";
+      anchor.href=url;anchor.download=String(item.report_id??"trace-df-report")+"."+format;
       document.body.appendChild(anchor);anchor.click();anchor.remove();window.URL.revokeObjectURL(url);
-    }catch(cause){setError(cause instanceof Error?cause.message:"Markdown export failed.");}
+    }catch(cause){setError(cause instanceof Error?cause.message:"Report export failed.");}
   };
   return <>
     <ModuleHeader number="08" title="Reports and documentation" description="Generate versioned report snapshots from persisted case data." action={<Tag>Connected API</Tag>} />
@@ -691,10 +690,10 @@ function ConnectedReportsPage({ initialCaseId }: { initialCaseId?: string } = {}
       <label>Case<select aria-label="Reports case" value={caseId} onChange={(event)=>setCaseId(event.target.value)}>{cases.map((item)=><option key={item.id} value={item.id}>{item.id} · {item.name}</option>)}</select></label>
       <label>Report title<input value={title} maxLength={200} onChange={(event)=>setTitle(event.target.value)} /></label>
       <button className="button-primary" disabled={busy||!caseId||!title.trim()} onClick={()=>void generate()}>{busy?"Generating…":"Generate report snapshot"}</button>
-      {loading?<div className="module-empty">Loading reports…</div>:items.map((item)=><article className="report-row" key={String(item.report_id)}><div><strong>{String(item.title)}</strong><small>{String(item.report_id)} · version {String(item.version)} · {String(item.status)}</small><small>Created by {String(item.created_by)} · {String(item.created_at)}</small></div><button className="secondary-button" onClick={()=>void exportReport(item)}>Export Markdown</button></article>)}
+      {loading?<div className="module-empty">Loading reports…</div>:items.map((item)=><article className="report-row" key={String(item.report_id)}><div><strong>{String(item.title)}</strong><small>{String(item.report_id)} · version {String(item.version)} · {String(item.status)}</small><small>Created by {String(item.created_by)} · {String(item.created_at)}</small></div><div className="report-export-actions"><button className="secondary-button" onClick={()=>void exportReport(item,"md")}>Export Markdown</button><button className="secondary-button" onClick={()=>void exportReport(item,"json")}>Export JSON</button><button className="secondary-button" onClick={()=>void exportReport(item,"pdf")}>Export PDF</button><button className="secondary-button" onClick={()=>void exportReport(item,"docx")}>Export DOCX</button></div></article>)}
       {!loading&&!items.length&&<div className="module-empty">No generated reports for this case yet.</div>}
       {error&&<p role="alert" className="login-error">{error}</p>}{notice&&<p role="status" className="report-preview-status">{notice}</p>}
-      <div className="module-callout"><ShieldCheck size={16}/><div><strong>Report limitations</strong><span>The backend report snapshot includes case metadata, evidence register and accepted findings. Markdown export is unsigned and is not a signed expert report or PDF.</span></div></div>
+      <div className="module-callout"><ShieldCheck size={16}/><div><strong>Report limitations</strong><span>The backend report snapshot includes case metadata, evidence register and accepted findings. All exports are unsigned drafts and do not certify findings or establish admissibility.</span></div></div>
     </Panel>
   </>;
 }
