@@ -70,31 +70,6 @@ jobs:
               db.commit()
           PY
 
-      - name: Start isolated Flask API and processing worker
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd ..
-          mkdir -p "$RUNNER_TEMP/trace-df-e2e-logs"
-          nohup env PYTHONPATH="$GITHUB_WORKSPACE/.." TRACEDF_DATA="$RUNNER_TEMP/trace-df-e2e-data" \
-            python -m flask --app minor:create_app run --host 127.0.0.1 --port 5000 \
-            > "$RUNNER_TEMP/trace-df-e2e-logs/api.log" 2>&1 &
-          echo $! > "$RUNNER_TEMP/trace-df-e2e-logs/api.pid"
-          nohup env PYTHONPATH="$GITHUB_WORKSPACE/.." TRACEDF_DATA="$RUNNER_TEMP/trace-df-e2e-data" \
-            python -m flask --app minor:create_app worker --poll-seconds 1 \
-            > "$RUNNER_TEMP/trace-df-e2e-logs/worker.log" 2>&1 &
-          echo $! > "$RUNNER_TEMP/trace-df-e2e-logs/worker.pid"
-          for attempt in $(seq 1 40); do
-            if curl --fail --silent http://127.0.0.1:5000/api/health >/dev/null; then
-              exit 0
-            fi
-            sleep 1
-          done
-          cat "$RUNNER_TEMP/trace-df-e2e-logs/api.log"
-          cat "$RUNNER_TEMP/trace-df-e2e-logs/worker.log"
-          echo "Flask API did not become ready."
-          exit 1
-
       - name: Install frontend dependencies
         run: npm install --no-audit --no-fund
 
