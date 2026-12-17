@@ -321,7 +321,7 @@ test("creates a server case and advances its persisted lifecycle from the case r
     }
     if (path === "/api/cases/CASE-002/status" && method === "PATCH") {
       statusCalls += 1;
-      expect(route.request().postDataJSON()).toEqual({ status: "in_progress" });
+      expect(route.request().postDataJSON()).toEqual({ status: "in_progress", acknowledged: false });
       cases = cases.map((item) => item.case_id === "CASE-002" ? { ...item, status: "in_progress" } : item);
       return { body: cases.find((item) => item.case_id === "CASE-002") };
     }
@@ -341,7 +341,7 @@ test("creates a server case and advances its persisted lifecycle from the case r
   await page.getByRole("button", { name: "Cases log" }).click();
   await expect(page.getByRole("button", { name: /Open Operation Vertical Slice, case CASE-002/ })).toBeVisible();
   await page.getByRole("button", { name: "Move Operation Vertical Slice to In progress" }).click();
-  await expect(page.locator(".cases-directory-row").filter({ hasText: "Operation Vertical Slice" }).getByText("Processing", { exact: true })).toBeVisible();
+  await expect(page.locator(".cases-directory-row").filter({ hasText: "Operation Vertical Slice" }).getByText("In progress", { exact: true })).toBeVisible();
   expect(createCalls).toBe(1);
   expect(statusCalls).toBe(1);
   expect(authorizationHeaders.length).toBeGreaterThan(0);
@@ -521,7 +521,7 @@ test("renders the connected intelligence graph from persisted API nodes and edge
     if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
     if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
     if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
-    if (path === "/api/graph" && method === "GET") {
+    if (path === "/api/graph?case_id=CASE-001" && method === "GET") {
       graphCalls += 1;
       return { body: {
         case_id: "CASE-001",
@@ -554,7 +554,7 @@ test("renders parsed timeline events with evidence digest, run and timestamp ass
     if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
     if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
     if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
-    if (path === "/api/timeline" && method === "GET") {
+    if (path === "/api/timeline?case_id=CASE-001" && method === "GET") {
       timelineCalls += 1;
       return { body: {
         case_id: "CASE-001", timezone: "UTC", count: 1,
@@ -621,7 +621,7 @@ test("renders per-evidence custody events and administrator hash-chain verificat
   await expect(page.getByText("Custody hash chain verified")).toBeVisible();
   await expect(page.getByText("12 events checked; no broken link detected.")).toBeVisible();
   await expect(page.getByText("acquired", { exact: false }).first()).toBeVisible();
-  await expect(page.getByText("e2e-investigator", { exact: true })).toBeVisible();
+  await expect(page.getByText("e2e-investigator", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("b".repeat(64))).toBeVisible();
   await expect(page.getByText(/Read-only custody history/)).toBeVisible();
   expect(custodyCalls).toBe(1);
@@ -701,7 +701,7 @@ test("submits evidence-scoped agent tasks and reloads persisted task results", a
   await enterConnectedMode(page);
   await page.getByRole("button", { name: "Cases log" }).click();
   await page.getByRole("button", { name: /Open API Training Investigation, case CASE-001/ }).click();
-  await page.getByRole("navigation", { name: "Case workspace sections" }).getByRole("button", { name: /AI agents|Agents/ }).click();
+  await page.getByRole("navigation", { name: "Case workspace sections" }).getByRole("button", { name: "AI operations" }).click();
   await page.getByRole("combobox", { name: "Agent task" }).selectOption("evidence_inventory");
   await page.getByRole("textbox", { name: "Task objective" }).fill("Inventory registered evidence");
   await page.getByRole("button", { name: "Run agent task" }).click();
