@@ -80,7 +80,7 @@ def list_cases():
         "updated": "c.updated_at DESC, c.id DESC",
         "created": "c.created_at DESC, c.id DESC",
         "name": "c.title COLLATE NOCASE ASC, c.id ASC",
-        "evidence": "(SELECT COUNT(*) FROM evidence e WHERE e.case_id=c.case_id) DESC, c.id DESC",
+        "evidence": "(SELECT COUNT(*) FROM evidence e WHERE e.case_id=c.case_id AND e.deleted_at IS NULL) DESC, c.id DESC",
     }
     sort = request.args.get("sort", "updated")
     if sort not in sort_columns:
