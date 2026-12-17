@@ -1897,7 +1897,7 @@ def test_processing_history_and_artifacts_are_case_membership_scoped(client, adm
 
     # Reviewer is authenticated but has not been assigned to this case.
     assert client.get("/api/processing", headers=headers(reviewer_token)).get_json() == []
-    assert client.get(f"/api/processing?evidence_id={evidence_id}", headers=headers(reviewer_token)).get_json() == []
+    assert client.get(f"/api/processing?evidence_id={evidence_id}", headers=headers(reviewer_token)).status_code == 404
     assert client.get(f"/api/processing/{run_id}", headers=headers(reviewer_token)).status_code == 404
     assert client.get(f"/api/artifacts?run_id={run_id}", headers=headers(reviewer_token)).status_code == 404
     assert client.get(f"/api/artifacts?evidence_id={evidence_id}", headers=headers(reviewer_token)).status_code == 404
