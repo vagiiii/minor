@@ -82,7 +82,8 @@ def require_role(*roles):
             run_id = kwargs.get("run_id") or request.args.get("run_id")
             finding_id = kwargs.get("finding_id")
             report_id = kwargs.get("report_id")
-            body = request.get_json(silent=True) or {}
+            body = request.get_json(silent=True)
+            body = body if isinstance(body, dict) else {}
             evidence_id = evidence_id or body.get("evidence_id")
             if not case_id and evidence_id:
                 resource = db.execute("SELECT case_id FROM evidence WHERE evidence_id=?", (evidence_id,)).fetchone()
