@@ -105,7 +105,7 @@ Open a **fourth** PowerShell terminal:
 
 \`\`\`powershell
 cd .\minor\frontend
-npm ci
+npm install --no-audit --no-fund
 npm run dev -- --host 127.0.0.1 --port 5173
 \`\`\`
 
@@ -157,7 +157,7 @@ Then:
 
 \`\`\`powershell
 cd .\minor\frontend
-npm ci
+npm install --no-audit --no-fund
 npm run typecheck
 npm run build
 npx playwright install chromium
