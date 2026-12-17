@@ -133,3 +133,31 @@ def test_metadata_triage_flags_inconsistent_document_timestamps():
     triage = from_package.analyse_metadata(artifacts, "training.pdf", "application/pdf")
     assert any(row[4]["indicator_id"] == "TIMESTAMP_ORDER_INCONSISTENT"
                for row in triage if row[0] == "forensic_indicator")
+
+
+def test_metasleuth_signature_check_uses_binary_magic_bytes(tmp_path):
+    from importlib import import_module
+    metasleuth = import_module(REPO_ROOT.name + ".metasleuth_analysis")
+    image = tmp_path / "renamed.jpg"
+    image.write_bytes(b"\\x89PNG\\r\\n\\x1a\\n" + b"synthetic-png-data")
+    findings = metasleuth.analyse_file(str(image), image.name, [], "image/png")
+    assert any(
+        row[0] == "forensic_indicator"
+        and row[4].get("indicator_id") == "FILE_SIGNATURE_EXTENSION_MISMATCH"
+        and row[4].get("detected_format") == "PNG"
+        for row in findings
+    )
+    assert any(row[0] == "metasleuth_assessment" for row in findings)
+
+
+def test_metasleuth_does_not_flag_matching_jpeg_signature(tmp_path):
+    from importlib import import_module
+    metasleuth = import_module(REPO_ROOT.name + ".metasleuth_analysis")
+    image = tmp_path / "valid.jpg"
+    image.write_bytes(b"\\xff\\xd8\\xff" + b"synthetic-jpeg-data")
+    findings = metasleuth.analyse_file(str(image), image.name, [], "image/jpeg")
+    assert not any(
+        row[0] == "forensic_indicator"
+        and row[4].get("indicator_id") == "FILE_SIGNATURE_EXTENSION_MISMATCH"
+        for row in findings
+    )
