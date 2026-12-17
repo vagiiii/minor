@@ -46,7 +46,7 @@ def sha256_file(path):
 
 
 def get_evidence(db, evidence_id):
-    return db.execute("SELECT * FROM evidence WHERE evidence_id=?", (evidence_id,)).fetchone()
+    return db.execute("SELECT * FROM evidence WHERE evidence_id=? AND deleted_at IS NULL", (evidence_id,)).fetchone()
 
 
 def can_access_evidence(db, ev):
@@ -187,13 +187,13 @@ def list_evidence():
     ).fetchone():
         return err("resource not found", 404)
     if case_id:
-        rows = db.execute("SELECT * FROM evidence WHERE case_id=? ORDER BY id", (case_id,))
+        rows = db.execute("SELECT * FROM evidence WHERE case_id=? AND deleted_at IS NULL ORDER BY id", (case_id,))
     elif g.role == "admin":
-        rows = db.execute("SELECT * FROM evidence ORDER BY id")
+        rows = db.execute("SELECT * FROM evidence WHERE deleted_at IS NULL ORDER BY id")
     else:
         rows = db.execute(
             "SELECT e.* FROM evidence e JOIN case_members m ON m.case_id=e.case_id "
-            "WHERE m.username=? ORDER BY e.id", (g.user,))
+            "WHERE m.username=? AND e.deleted_at IS NULL ORDER BY e.id", (g.user,))
     return jsonify([ev_dict(r) for r in rows])
 
 
@@ -203,6 +203,27 @@ def read_evidence(evidence_id):
     db = get_db()
     row = get_evidence(db, evidence_id)
     return jsonify(ev_dict(row)) if can_access_evidence(db, row) else err("resource not found", 404)
+
+
+@bp.delete("/<evidence_id>")
+@require_role(*WRITE)
+def withdraw_evidence(evidence_id):
+    """Withdraw evidence from active use while retaining bytes, hashes and custody history."""
+    db = get_db()
+    ev = get_evidence(db, evidence_id)
+    if not can_access_evidence(db, ev):
+        return err("resource not found", 404)
+    now = now_iso()
+    db.execute("UPDATE evidence SET deleted_at=?, status='withdrawn' WHERE evidence_id=?",
+               (now, evidence_id))
+    record(db, ev["case_id"], evidence_id, "evidence_withdrawn", g.user, {
+        "original_name": ev["original_name"], "sha256": ev["sha256"],
+        "bytes_retained": True, "fingerprints_retained": True,
+        "reason": "Withdrawn from active analysis; original and provenance retained.",
+    })
+    db.commit()
+    return jsonify({"evidence_id": evidence_id, "deleted": True, "withdrawn": True,
+                    "deleted_at": now, "original_retained": True, "custody_retained": True})
 
 
 @bp.post("/<evidence_id>/verify")
