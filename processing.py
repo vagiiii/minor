@@ -205,14 +205,15 @@ def list_processing_jobs():
 @require_role()
 def list_runs():
     db, evidence_id = get_db(), request.args.get("evidence_id")
+    sql = ("SELECT r.* FROM processing_runs r JOIN evidence e ON e.evidence_id=r.evidence_id")
+    args = []
+    if g.role != "admin":
+        sql += " JOIN case_members m ON m.case_id=e.case_id WHERE m.username=?"
+        args.append(g.user)
     if evidence_id:
-        rows = db.execute("SELECT * FROM processing_runs WHERE evidence_id=? ORDER BY id", (evidence_id,))
-    elif g.role == "admin":
-        rows = db.execute("SELECT * FROM processing_runs ORDER BY id")
-    else:
-        rows = db.execute(
-            "SELECT r.* FROM processing_runs r JOIN evidence e ON e.evidence_id=r.evidence_id "
-            "JOIN case_members m ON m.case_id=e.case_id WHERE m.username=? ORDER BY r.id", (g.user,))
+        sql += (" AND e.evidence_id=?" if args else " WHERE e.evidence_id=?")
+        args.append(evidence_id)
+    rows = db.execute(sql + " ORDER BY r.id", args)
     return jsonify([run_dict(r) for r in rows])
 
 
@@ -220,8 +221,14 @@ def list_runs():
 @require_role()
 def read_run(run_id):
     db = get_db()
-    row = db.execute("SELECT * FROM processing_runs WHERE run_id=?", (run_id,)).fetchone()
-    if not row:
+    row = db.execute(
+        "SELECT r.*, e.case_id FROM processing_runs r JOIN evidence e ON e.evidence_id=r.evidence_id "
+        "WHERE r.run_id=?", (run_id,)
+    ).fetchone()
+    if not row or (g.role != "admin" and not db.execute(
+        "SELECT 1 FROM case_members WHERE case_id=? AND username=?",
+        (row["case_id"], g.user),
+    ).fetchone()):
         return err("run not found", 404)
     out = run_dict(row)
     out["artifact_counts"] = {r["type"]: r["n"] for r in db.execute(
@@ -248,7 +255,13 @@ def list_artifacts():
         if evidence_id and run["evidence_id"] != evidence_id:
             return err("resource not found", 404)
         evidence_id = run["evidence_id"]
-    else:
+    evidence = db.execute("SELECT case_id FROM evidence WHERE evidence_id=?", (evidence_id,)).fetchone()
+    if not evidence or (g.role != "admin" and not db.execute(
+        "SELECT 1 FROM case_members WHERE case_id=? AND username=?",
+        (evidence["case_id"], g.user),
+    ).fetchone()):
+        return err("resource not found", 404)
+    if not run_id:
         r = db.execute("SELECT run_id FROM processing_runs WHERE evidence_id=? AND status='completed'"
                        " ORDER BY id DESC LIMIT 1", (evidence_id,)).fetchone()
         if not r:
