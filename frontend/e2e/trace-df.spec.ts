@@ -753,7 +753,7 @@ test("maps real cited agent observations into artifact-linked finding drafts", a
   await expect(page.getByRole("heading", { name: "Investigator findings" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Statement" })).toHaveValue("A synthetic marker was recorded in the acquired source.");
   await expect(page.getByRole("combobox", { name: "Source evidence" })).toHaveValue("EVD-001");
-  await expect(page.getByRole("textbox", { name: "Source rationale" })).toContainText("TASK-SUGGESTION-001");
+  await expect(page.getByRole("textbox", { name: "Source rationale" })).toHaveValue(/TASK-SUGGESTION-001/);
   await page.getByRole("button", { name: "Save source-linked finding draft" }).click();
   await expect(page.getByText("Source-linked finding draft saved and reloaded from the backend. It has not been approved.")).toBeVisible();
   expect(submittedSources).toHaveLength(1);
@@ -796,7 +796,7 @@ test("keeps the investigator workspace usable at mobile, tablet and desktop widt
   await page.keyboard.press("Enter");
   const navigation = page.getByRole("navigation", { name: "Main navigation" });
   await expect(navigation).toBeVisible();
-  const closeNavigation = page.getByRole("button", { name: "Close navigation" });
+  const closeNavigation = page.locator("#main-sidebar").getByRole("button", { name: "Close navigation" });
   await expect(closeNavigation).toBeVisible();
   await closeNavigation.focus();
   await page.keyboard.press("Enter");
