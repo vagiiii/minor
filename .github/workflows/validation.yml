@@ -31,6 +31,37 @@ jobs:
         with:
           node-version: "22.x"
 
+      - name: Set up Python for real Flask browser acceptance
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install backend runtime dependencies
+        run: python -m pip install --upgrade pip && pip install -r ../requirements.txt
+
+      - name: Provision isolated synthetic browser-test investigator
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd ..
+          export PYTHONPATH=..
+          export TRACEDF_DATA="$RUNNER_TEMP/trace-df-e2e-data"
+          python - <<'PY'
+          from minor import create_app
+          from minor.auth import create_user, hash_password
+          from minor.db import get_db
+
+          app = create_app()
+          with app.app_context():
+              db = get_db()
+              create_user(db, "trace-e2e", "investigator", 2)
+              db.execute(
+                  "UPDATE users SET password_hash=? WHERE username=?",
+                  (hash_password("TraceDf-E2E-Password-2026!"), "trace-e2e"),
+              )
+              db.commit()
+          PY
+
       - name: Install frontend dependencies
         run: npm install --no-audit --no-fund
 
