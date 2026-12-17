@@ -50,7 +50,7 @@ def _run(db, case_id, agent_id):
 
     if agent_id == "artifact_review":
         rows = db.execute(
-            """SELECT a.id, a.evidence_id, a.run_id, a.type, a.value, a.line_no, a.ts,
+            """SELECT a.id, a.evidence_id, a.run_id, a.type, a.value, a.line_no, a.ts, a.data_json,
                       e.original_name
                FROM artifacts a JOIN evidence e ON e.evidence_id=a.evidence_id
                JOIN processing_runs r ON r.run_id=a.run_id
@@ -58,12 +58,22 @@ def _run(db, case_id, agent_id):
                AND r.id=(SELECT MAX(r2.id) FROM processing_runs r2
                          WHERE r2.evidence_id=e.evidence_id AND r2.status='completed')
                ORDER BY a.id LIMIT 1000""", (case_id,))
-        observations = [
-            {"kind": row["type"], "artifact_id": row["id"], "evidence_ref": row["evidence_id"],
-             "source_file": row["original_name"], "run_id": row["run_id"],
-             "line_no": row["line_no"], "timestamp": row["ts"], "value": row["value"]}
-            for row in rows
-        ]
+        observations = []
+        for row in rows:
+            data = json.loads(row["data_json"] or "{}")
+            safe_data = {
+                key: data[key] for key in (
+                    "key", "source_format", "latitude", "longitude", "observation",
+                    "indicator_type", "count", "field_path", "format",
+                    "timezone_assumed", "year_assumed", "direction", "packet_number",
+                ) if key in data
+            }
+            observations.append({
+                "kind": row["type"], "artifact_id": row["id"], "evidence_ref": row["evidence_id"],
+                "source_file": row["original_name"], "run_id": row["run_id"],
+                "line_no": row["line_no"], "timestamp": row["ts"], "value": row["value"],
+                "metadata_key": data.get("key"), "artifact_metadata": safe_data,
+            })
         return {"summary": f"Reviewed {len(observations)} extracted artifact(s) from completed processing runs.",
                 "observations": observations, "counts": {"artifacts": len(observations)}}
 

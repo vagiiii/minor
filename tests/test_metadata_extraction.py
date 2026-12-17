@@ -1,12 +1,17 @@
+import importlib
+import sys
 from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT.parent) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT.parent))
+backend_package = importlib.import_module(REPO_ROOT.name)
+forensic = importlib.import_module(REPO_ROOT.name + ".forensic")
+extract_metadata = importlib.import_module(REPO_ROOT.name + ".metadata_extractors").extract_metadata
 
 from PIL import Image
 from docx import Document
 from pypdf import PdfWriter
-
-from tracedf import forensic
-from tracedf.metadata_extractors import extract_metadata
-
 
 def _make_image(path: Path):
     Image.new("RGB", (32, 24), "red").save(path, format="JPEG")

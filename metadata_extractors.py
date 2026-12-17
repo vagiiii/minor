@@ -241,26 +241,28 @@ def _video(path: str):
         return artifacts, [f"MediaInfo metadata extraction failed safely: {type(exc).__name__}."], False
 
 
-def extract_metadata(path: str, filename: str, max_bytes: int = 50 * 1024 * 1024):
-    """Extract bounded metadata based on extension and content; return artifact tuples."""
+def extract_metadata(path: str, filename: str, max_bytes: int = 50 * 1024 * 1024,
+                     detected_mime: str | None = None):
+    """Extract bounded metadata using detected content type, with extension fallback."""
     extension = Path(filename or path).suffix.lower()
     size = os.path.getsize(path)
-    source = extension.lstrip(".") or "unknown"
+    mime = (detected_mime or "").lower()
+    source = mime or extension.lstrip(".") or "unknown"
     common = [
         ("file_metadata", os.path.basename(filename or path), None, None,
          {"key": "Evidence filename", "source_format": source}),
         ("file_metadata", str(size), None, None,
          {"key": "Evidence size (bytes)", "source_format": source}),
     ]
-    if extension in (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"):
+    if mime.startswith("image/") or extension in (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"):
         artifacts, limits, supported = _image(path)
-    elif extension == ".pdf":
+    elif mime == "application/pdf" or extension == ".pdf":
         artifacts, limits, supported = _pdf(path)
     elif extension == ".docx":
         artifacts, limits, supported = _docx(path)
-    elif extension in (".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".wma"):
+    elif mime.startswith("audio/") or extension in (".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".wma"):
         artifacts, limits, supported = _audio(path)
-    elif extension in (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm"):
+    elif mime.startswith("video/") or extension in (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm"):
         artifacts, limits, supported = _video(path)
     else:
         return {"artifacts": common, "limitations": [], "supported": False}

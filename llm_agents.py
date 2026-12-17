@@ -14,24 +14,42 @@ class LLMConfigurationError(RuntimeError):
     pass
 
 
+def _provider_settings():
+    api_key = os.environ.get("TRACE_DF_LLM_API_KEY", "").strip()
+    model = os.environ.get("TRACE_DF_LLM_MODEL", "").strip()
+    base_url = os.environ.get("TRACE_DF_LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+    parsed = urlsplit(base_url)
+    local_loopback = (
+        parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost", "::1")
+        and not parsed.username and not parsed.password and not parsed.query and not parsed.fragment
+    )
+    remote_https = (
+        parsed.scheme == "https" and bool(parsed.hostname)
+        and not parsed.username and not parsed.password and not parsed.query and not parsed.fragment
+    )
+    return api_key, model, base_url, bool(model and (local_loopback or (remote_https and api_key)))
+
+
 def configured():
-    return bool(os.environ.get("TRACE_DF_LLM_API_KEY") and os.environ.get("TRACE_DF_LLM_MODEL"))
+    return _provider_settings()[3]
 
 
 def synthesize(case_id, evidence_context):
     """Request a bounded, cited synthesis from an OpenAI-compatible chat-completions API."""
-    api_key = os.environ.get("TRACE_DF_LLM_API_KEY", "")
-    model = os.environ.get("TRACE_DF_LLM_MODEL", "")
-    base_url = os.environ.get("TRACE_DF_LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-    if not api_key or not model:
-        raise LLMConfigurationError("LLM is not configured; set TRACE_DF_LLM_API_KEY and TRACE_DF_LLM_MODEL.")
+    api_key, model, base_url, is_configured = _provider_settings()
+    if not is_configured:
+        raise LLMConfigurationError(
+            "LLM is not configured. Set a model and either an HTTPS provider URL plus API key, "
+            "or a loopback Ollama URL such as http://127.0.0.1:11434/v1."
+        )
     if len(api_key) > 4096 or len(model) > 200 or len(base_url) > 500:
         raise LLMConfigurationError("LLM configuration exceeds allowed length.")
     parsed_url = urlsplit(base_url)
-    if (parsed_url.scheme != "https" or not parsed_url.hostname
+    local_loopback = parsed_url.scheme == "http" and parsed_url.hostname in ("127.0.0.1", "localhost", "::1")
+    if ((parsed_url.scheme != "https" and not local_loopback) or not parsed_url.hostname
             or parsed_url.username or parsed_url.password
             or parsed_url.query or parsed_url.fragment):
-        raise LLMConfigurationError("LLM endpoint must be a valid HTTPS base URL without embedded credentials, query or fragment.")
+        raise LLMConfigurationError("Remote LLM endpoints must use HTTPS; HTTP is permitted only for localhost/loopback Ollama.")
     payload = {
         "model": model,
         "temperature": 0,
@@ -63,7 +81,7 @@ def synthesize(case_id, evidence_context):
     request = urllib.request.Request(
         base_url + "/chat/completions",
         data=request_body,
-        headers={"Authorization": "Bearer " + api_key,
+        headers={**({"Authorization": "Bearer " + api_key} if api_key else {}),
                  "Content-Type": "application/json"},
         method="POST",
     )

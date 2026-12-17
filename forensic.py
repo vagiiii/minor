@@ -1240,7 +1240,7 @@ def process_file(path, ident, modules, tz, year, max_bytes):
         return result
     try:
         from .metadata_extractors import extract_metadata
-        metadata_result = extract_metadata(path, ident.get("filename", ""), max_bytes)
+        metadata_result = extract_metadata(path, ident.get("filename", ""), max_bytes, ident.get("mime"))
         result["artifacts"].extend(metadata_result.get("artifacts", []))
         result["limitations"].extend(metadata_result.get("limitations", []))
         result["supported"] = bool(result.get("supported") or metadata_result.get("supported"))

@@ -42,7 +42,7 @@ The current `main` branch contains an initial Flask backend at the repository ro
 | Evidence intake | Multipart upload to a quarantine directory | Development implementation; security hardening still required |
 | Integrity | SHA-256 acquisition digest and re-verification | Detects changes to stored originals; does not establish authenticity/admissibility |
 | Chain of custody | Hash-linked event records and verification | Application log, not blockchain or digitally signed evidence |
-| Processing | Bounded UTF-8 and JSON/XML/CSV field extraction; classic PCAP and PCAPNG Ethernet IPv4/IPv6 header, VLAN, TCP/UDP metadata and DNS-question extraction; MBR/GPT partition metadata with CRC validation, bounded MBR extended-partition EBR-chain enumeration; bounded NTFS/FAT/exFAT/ext superblock geometry; ZIP central-directory and SQLite schema metadata | No filesystem traversal, file recovery, packet reassembly, payload decoding, archive extraction, SQLite row queries, memory image parsing or EWF adapter |
+| Processing | Bounded UTF-8 and JSON/XML/CSV field extraction; image dimensions/EXIF/GPS; PDF document properties; DOCX core properties; audio technical metadata/tags; MP4/MOV/video and audio stream metadata through FFprobe or MediaInfo; classic PCAP/PCAPNG headers and bounded DNS questions; MBR/GPT partition metadata; bounded filesystem geometry; ZIP central-directory and SQLite schema metadata | No filesystem recovery, packet reassembly, payload decoding, archive extraction, SQLite row queries, full memory image parsing or EWF adapter |
 | Timeline | Events derived from supported completed processing artifacts | Limited to what the current parser extracts |
 | Correlation | Exact indicator type/value matches across evidence items | A match is a lead for review, not proof of a relationship |
 | Graph | Evidence and shared-indicator nodes/edges | No graph database or semantic entity-resolution engine |
@@ -64,7 +64,7 @@ The current `main` branch contains an initial Flask backend at the repository ro
 
 The backend implementation is **Python/Flask, not Java/Spring Boot**. The frontend uses React and TypeScript. These are independent code areas until API authentication, DTOs and integration are agreed and tested.
 
-Volatility 3, The Sleuth Kit, a graph database, and Docker are candidates for future evaluation and are not integrated. An optional OpenAI-compatible chat-completions adapter now exists for LLM synthesis: it is disabled unless `TRACE_DF_LLM_API_KEY` and `TRACE_DF_LLM_MODEL` are configured, requires HTTPS, sends bounded structured summaries rather than original evidence, validates exact source references, and stores output as an unapproved human-review task. No provider key is committed.
+Volatility 3, The Sleuth Kit, a graph database, and Docker are candidates for future evaluation and are not integrated. An optional OpenAI-compatible chat-completions adapter supports hosted HTTPS providers and local loopback Ollama (`http://127.0.0.1:11434/v1`). It sends bounded extracted metadata/artifact summaries rather than original evidence bytes, validates exact source references, and stores output as an unapproved human-review task. No provider key is committed.
 
 ## 4. Current Python API
 
@@ -117,11 +117,11 @@ The API enforces a transition table. The frontend prototype currently has its ow
 
 ## 5. Current forensic processing boundaries
 
-The current deterministic processor can identify a number of file signatures and extract pattern-based indicators and timestamps from supported UTF-8 text.
+The current deterministic processor identifies supported file signatures and extracts pattern-based indicators/timestamps from UTF-8 text, plus bounded metadata from common image, PDF, DOCX, audio and video containers. Video extraction uses FFprobe when installed or MediaInfo when its native library is available.
 
 It can identify formats including common images/documents, ZIP containers, PE/ELF executables, SQLite, gzip, PCAP/PCAPNG and EWF. Bounded adapters now inspect ZIP central-directory metadata without extracting members, SQLite schema metadata using an immutable read-only connection, MBR/GPT partition-table metadata (GPT header and entry CRCs verified), limited NTFS/FAT12/16/32/exFAT/ext2/3/4 boot/superblock geometry, and classic-PCAP/PCAPNG Ethernet IPv4/IPv6 base headers, VLAN tags, TCP/UDP metadata and DNS questions. Text extraction includes validated IPv6 and MD5/SHA-1/SHA-256 indicators. Identification does not mean the file is fully parsed.
 
-PCAPNG support is limited to bounded Ethernet Enhanced Packet Blocks and supported interface metadata. Filesystem support is limited to boot/superblock geometry; directory traversal, file recovery, journals and unallocated-space analysis are not implemented. Full EWF parsing, memory analysis with Volatility 3, packet reassembly, TCP stream reconstruction, payload decoding, and autonomous LLM tool orchestration remain unimplemented.
+PCAPNG support is limited to bounded Ethernet Enhanced Packet Blocks and supported interface metadata. Filesystem support is limited to boot/superblock geometry; directory traversal, file recovery, journals and unallocated-space analysis are not implemented. Full EWF parsing, full memory analysis with Volatility 3, packet reassembly, TCP stream reconstruction, payload decoding, and autonomous LLM tool orchestration remain unimplemented.
 
 Exact indicator matches and extracted timestamps should be treated as investigative leads. They must retain source references and be reviewed by an investigator.
 
