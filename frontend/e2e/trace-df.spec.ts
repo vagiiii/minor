@@ -83,6 +83,17 @@ async function installApiMock(
 }
 
 async function enterConnectedMode(page: Page) {
+  await page.route(API_BASE + "/api/auth/login", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        access_token: TEST_TOKEN,
+        token_type: "Bearer",
+        expires_at: "2026-12-17T00:00:00Z",
+      }),
+    });
+  });
   await page.getByLabel("Investigator ID").fill("e2e-investigator");
   await page.getByLabel("Password").fill("synthetic-e2e-password");
   await page.getByRole("button", { name: /Sign in securely/ }).click();
@@ -773,6 +784,7 @@ test("keeps the authenticated investigator workspace usable at mobile, tablet an
   }
 
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("main")).toBeVisible();
   const openNavigation = page.getByRole("button", { name: "Open navigation" });
   await expect(openNavigation).toBeVisible();
   await openNavigation.focus();
