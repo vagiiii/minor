@@ -206,7 +206,7 @@ def change_status(case_id):
     if new == "closed":
         if body.get("acknowledged") is not True:
             return err("explicit investigator acknowledgement is required to close a case", 400)
-        evidence_count = db.execute("SELECT COUNT(*) FROM evidence WHERE case_id=?", (case_id,)).fetchone()[0]
+        evidence_count = db.execute("SELECT COUNT(*) FROM evidence WHERE case_id=? AND deleted_at IS NULL", (case_id,)).fetchone()[0]
         finding_rows = db.execute("SELECT status FROM findings WHERE case_id=?", (case_id,)).fetchall()
         report_count = db.execute(
             "SELECT COUNT(*) FROM reports WHERE case_id=? AND status='generated'", (case_id,)
@@ -231,7 +231,7 @@ def manifest(case_id):
     if not get_case(db, case_id):
         return err("case not found", 404)
     items = [dict(r) for r in db.execute(
-        "SELECT evidence_id, original_name, size, sha256, added_at FROM evidence WHERE case_id=? ORDER BY id",
+        "SELECT evidence_id, original_name, size, sha256, added_at FROM evidence WHERE case_id=? AND deleted_at IS NULL ORDER BY id",
         (case_id,))]
     return jsonify({"case_id": case_id, "generated_at": now_iso(), "evidence": items,
                     "manifest_sha256": sha256_hex(canon(items).encode())})
