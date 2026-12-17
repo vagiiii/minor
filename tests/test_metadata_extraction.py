@@ -392,7 +392,7 @@ def test_ffprobe_video_adapter_fails_closed_on_timeout(tmp_path, monkeypatch):
     artifacts, limitations, supported = metadata_module._video(str(path))
     assert supported is False
     assert artifacts == []
-    assert any("TimeoutExpired" in item for item in limitations)
+    assert any("25-second" in item for item in limitations)
 
 
 def test_ffprobe_video_adapter_reports_missing_tool_without_invoking_subprocess(tmp_path, monkeypatch):
