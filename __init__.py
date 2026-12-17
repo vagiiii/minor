@@ -35,10 +35,12 @@ def create_app(config=None):
 
     @app.post("/api/auth/login")
     def password_login():
-        body = request.get_json(silent=True) or {}
+        body = request.get_json(silent=True)
+        body = body if isinstance(body, dict) else {}
         username = body.get("username")
         password = body.get("password")
-        if not isinstance(username, str) or not isinstance(password, str):
+        if (not isinstance(username, str) or not isinstance(password, str)
+                or len(username) > 100 or len(password) > 1024):
             return jsonify({"error": "Invalid username or password"}), 401
         username = username.strip()
         if not username or not password:
