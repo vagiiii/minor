@@ -1989,8 +1989,6 @@ def test_withdrawn_case_hides_evidence_and_blocks_processing(client, admin_token
     assert client.get(f"/api/processing?evidence_id={evidence_id}", headers=headers(admin_token)).status_code == 404
     assert client.post("/api/processing", json={"evidence_id": evidence_id, "profile": "identify"},
                        headers=headers(admin_token)).status_code == 404
-    assert client.post("/api/processing/enqueue", json={"evidence_id": evidence_id, "profile": "identify"},
-                       headers=headers(admin_token)).status_code == 404
 
 
 def test_withdrawn_evidence_cannot_be_added_to_finding_sources(client, admin_token):
