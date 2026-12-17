@@ -1881,3 +1881,32 @@ def test_worker_restart_requeues_interrupted_job_and_preserves_attempt_history(c
     assert completed.status_code == 200
     assert completed.get_json()["status"] == "completed"
     assert completed.get_json()["attempts"] == 2
+
+
+def test_processing_history_and_artifacts_are_case_membership_scoped(client, admin_token, reviewer_token):
+    case_id = create_case(client, admin_token)
+    uploaded = upload_text(client, admin_token, case_id, b"198.51.100.77 scoped artifact\n")
+    evidence_id = uploaded.get_json()["evidence_id"]
+    run = client.post(
+        "/api/processing",
+        json={"evidence_id": evidence_id, "profile": "indicators"},
+        headers=headers(admin_token),
+    )
+    assert run.status_code == 201
+    run_id = run.get_json()["run_id"]
+
+    # Reviewer is authenticated but has not been assigned to this case.
+    assert client.get("/api/processing", headers=headers(reviewer_token)).get_json() == []
+    assert client.get(f"/api/processing?evidence_id={evidence_id}", headers=headers(reviewer_token)).get_json() == []
+    assert client.get(f"/api/processing/{run_id}", headers=headers(reviewer_token)).status_code == 404
+    assert client.get(f"/api/artifacts?run_id={run_id}", headers=headers(reviewer_token)).status_code == 404
+    assert client.get(f"/api/artifacts?evidence_id={evidence_id}", headers=headers(reviewer_token)).status_code == 404
+
+    client.post(
+        f"/api/cases/{case_id}/members",
+        json={"username": "test-reviewer"},
+        headers=headers(admin_token),
+    )
+    assert client.get(f"/api/processing?evidence_id={evidence_id}", headers=headers(reviewer_token)).status_code == 200
+    assert client.get(f"/api/processing/{run_id}", headers=headers(reviewer_token)).status_code == 200
+    assert client.get(f"/api/artifacts?run_id={run_id}", headers=headers(reviewer_token)).status_code == 200
