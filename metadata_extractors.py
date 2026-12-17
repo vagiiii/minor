@@ -340,7 +340,7 @@ def _video(path: str):
             for key in ("format_name", "format_long_name", "duration", "size", "bit_rate", "tags"):
                 value = fmt.get(key)
                 if isinstance(value, dict):
-                    for tag, tag_value in list(value.items())[:100]:
+                    for tag, tag_value in itertools.islice(value.items(), 100):
                         row = _artifact(f"Container tag: {tag}", tag_value, "video")
                         if row: artifacts.append(row)
                 else:
@@ -353,7 +353,7 @@ def _video(path: str):
                             "channel_layout", "pix_fmt", "bits_per_sample", "bit_rate", "duration", "tags"):
                     value = stream.get(key)
                     if isinstance(value, dict):
-                        for tag, tag_value in list(value.items())[:50]:
+                        for tag, tag_value in itertools.islice(value.items(), 50):
                             row = _artifact(f"{prefix} tag: {tag}", tag_value, "video")
                             if row: artifacts.append(row)
                     else:
