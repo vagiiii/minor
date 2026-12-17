@@ -53,6 +53,9 @@ test("login form remains keyboard operable and responsive at mobile width", asyn
   await expect(page.getByLabel("Investigator ID")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByLabel("Password")).toBeFocused();
+  // The submit button is intentionally disabled until credentials are entered.
+  await page.getByLabel("Investigator ID").fill("synthetic-investigator");
+  await page.getByLabel("Password").fill("synthetic-password-for-keyboard-check");
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: /Sign in securely/ })).toBeFocused();
 
