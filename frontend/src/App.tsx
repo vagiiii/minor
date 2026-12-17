@@ -233,7 +233,7 @@ function App() {
         </header>
         <div className="page-content">
           <AnimatePresence mode="wait" initial={false}>
-            <motion.div key={activePath} className="route-frame" initial={reducedMotion?false:{opacity:0,y:12,filter:"blur(5px)"}} animate={{opacity:1,y:0,filter:"blur(0px)"}} exit={reducedMotion?undefined:{opacity:0,y:-8,filter:"blur(4px)"}} transition={transition}>
+            <motion.div key={route.kind === "case" ? "case:" + route.caseId : activePath} className="route-frame" initial={reducedMotion?false:{opacity:0,y:12,filter:"blur(5px)"}} animate={{opacity:1,y:0,filter:"blur(0px)"}} exit={reducedMotion?undefined:{opacity:0,y:-8,filter:"blur(4px)"}} transition={transition}>
               {renderContent()}
             </motion.div>
           </AnimatePresence>
