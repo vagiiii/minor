@@ -191,7 +191,7 @@ def _parse_iso6709(value):
         value = value.decode("utf-8", "replace")
     text = str(value or "").strip()
     match = re.search(
-        r"([+-]\\d{1,3}(?:\\.\\d+)?)([+-]\\d{1,3}(?:\\.\\d+)?)(?:[+-]\\d+(?:\\.\\d+)?)?/?",
+        r"([+-]\d{1,3}(?:\.\d+)?)([+-]\d{1,3}(?:\.\d+)?)(?:[+-]\d+(?:\.\d+)?)?/?",
         text,
     )
     if not match:
