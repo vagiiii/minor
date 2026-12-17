@@ -2001,3 +2001,14 @@ def test_withdrawn_evidence_cannot_be_added_to_finding_sources(client, admin_tok
         "sources": [{"evidence_id": evidence_id, "rationale": "Test source."}],
     }, headers=headers(admin_token))
     assert response.status_code == 400
+
+
+def test_tiff_signature_identification_supports_both_byte_orders():
+    from minor.forensic import identify
+
+    little_endian = b"II*\x00" + b"\x00" * 32
+    big_endian = b"MM\x00*" + b"\x00" * 32
+
+    assert identify(little_endian, "camera.tif")["mime"] == "image/tiff"
+    assert identify(big_endian, "scan.tiff")["mime"] == "image/tiff"
+    assert identify(b"II*\\x00" + b"\x00" * 32, "not-a-tiff.bin")["mime"] != "image/tiff"
