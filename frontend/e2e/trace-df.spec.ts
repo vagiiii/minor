@@ -799,4 +799,10 @@ test("keeps the investigator workspace usable at mobile, tablet and desktop widt
   await closeNavigation.focus();
   await page.keyboard.press("Enter");
   await expect(navigation).toBeHidden();
+  await expect(openNavigation).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(closeNavigation).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(navigation).toBeHidden();
+  await expect(openNavigation).toBeFocused();
 });
