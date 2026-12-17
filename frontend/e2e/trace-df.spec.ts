@@ -99,6 +99,17 @@ async function enterConnectedMode(page: Page) {
   await page.getByRole("button", { name: /Sign in securely/ }).click();
 }
 
+test("provides a visible skip link and moves keyboard focus to main content", async ({ page }) => {
+  await enterConnectedMode(page);
+  await page.keyboard.press("Tab");
+  const skipLink = page.getByRole("link", { name: "Skip to main content" });
+  await expect(skipLink).toBeFocused();
+  await expect(skipLink).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#main-content")).toBeFocused();
+  await expect(page.getByRole("main")).toBeVisible();
+});
+
 test("protects deep links and requires investigator credentials without exposing demo access", async ({ page }) => {
   let unexpectedApiRequests = 0;
   await page.route(API_BASE + "/**", async (route) => {
