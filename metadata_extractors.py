@@ -241,7 +241,7 @@ def _audio(path: str):
     try:
         completed = subprocess.run(
             command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, timeout=15, check=False, shell=False,
+            stderr=subprocess.DEVNULL, timeout=15, check=False, shell=False,
         )
         if completed.returncode != 0:
             return artifacts, ["FFprobe could not parse this audio file; check its container/codec."], False
@@ -356,7 +356,7 @@ def _video(path: str):
         ]
         try:
             completed = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                       stderr=subprocess.PIPE, timeout=25, check=False, shell=False)
+                                       stderr=subprocess.DEVNULL, timeout=25, check=False, shell=False)
             if completed.returncode != 0:
                 return artifacts, ["FFprobe could not parse this media file; check its container/codec."], False
             if len(completed.stdout) > 2 * 1024 * 1024:
@@ -390,18 +390,10 @@ def _video(path: str):
             return artifacts, ["FFprobe exceeded the 25-second metadata extraction time limit."], False
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             return artifacts, [f"FFprobe metadata extraction failed safely: {type(exc).__name__}."], False
-    # pymediainfo's in-process native parser does not expose a reliable
-    # wall-clock timeout. Do not invoke it on untrusted evidence in the API
-    # process; FFprobe is used above with explicit resource/time limits.
-    limitations.append(
-        "MediaInfo in-process parsing is disabled because its native adapter does not provide a reliable timeout; use bounded FFprobe or the Mutagen MP4 fallback."
-    )
-
-    fallback_artifacts, fallback_limitations, fallback_supported = _video_mutagen(path)
-    if fallback_supported:
-        return fallback_artifacts, limitations + fallback_limitations, True
-    return fallback_artifacts, limitations + fallback_limitations + [
-        "Install FFprobe (recommended) or the MediaInfo native library for full video stream metadata."
+    # Do not invoke in-process MediaInfo or Mutagen parsers on untrusted
+    # evidence: neither adapter offers a reliable wall-clock/resource boundary.
+    return artifacts, [
+        "Video metadata extraction is unavailable: install FFprobe. In-process MediaInfo and Mutagen parsing are disabled for untrusted evidence because they do not provide enforceable parser timeouts."
     ], False
 
 
