@@ -2082,7 +2082,7 @@ def test_phase_three_correlation_uses_normalized_keys_but_preserves_original_occ
     assert response.status_code == 200
     findings = response.get_json()["findings"]
     ipv6 = next(item for item in findings if item["details"]["indicator_type"] == "ipv6")
-    domain = next(item for item in findings if item["details"]["indicator_type"] == "domain")
+    url = next(item for item in findings if item["details"]["indicator_type"] == "url")
     assert ipv6["details"]["normalized_value"] == "2001:db8::1"
     assert domain["details"]["normalized_value"] == "example.test"
     assert len(ipv6["evidence_refs"]) == 2
