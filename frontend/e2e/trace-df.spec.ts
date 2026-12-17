@@ -113,6 +113,12 @@ test("exposes labeled login controls, a primary heading and an announced authent
 });
 
 test("provides a visible skip link and moves keyboard focus to main content", async ({ page }) => {
+  await installApiMock(page, async (path, method) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
+    if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
   await enterConnectedMode(page);
   await page.keyboard.press("Tab");
   const skipLink = page.getByRole("link", { name: "Skip to main content" });
