@@ -1,30 +1,16 @@
 import { useState, type FormEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Activity, ArrowUpRight, Fingerprint, LockKeyhole, Radio, ShieldCheck, Sparkles, UserRound } from "lucide-react";
-import { signInDemo, signInWithApi } from "./sessionStore";
+import { Activity, ArrowUpRight, Fingerprint, LockKeyhole, Radio, ShieldCheck } from "lucide-react";
+import { signInWithApi } from "./sessionStore";
 import { configuredApiBaseUrl, loginWithPassword } from "./apiClient";
-import { investigatorProfiles } from "./demoData";
-
-type LoginMode = "demo" | "connected";
 
 export function LoginPage({ onAuthenticated }: { onAuthenticated: () => void }) {
   const systemReducedMotion = useReducedMotion();
   const reducedMotion = Boolean(systemReducedMotion);
-  const [mode, setMode] = useState<LoginMode>("demo");
-  const [profileId, setProfileId] = useState(investigatorProfiles[0].id);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  const enterDemo = () => {
-    try {
-      signInDemo(profileId);
-      onAuthenticated();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not open the demo profile.");
-    }
-  };
 
   const connectApi = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -86,40 +72,16 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: () => void }) 
           <div className="login-card-heading">
             <span className="login-card-index">INVESTIGATOR PORTAL <b>/ AUTH 01</b></span>
             <h2>Welcome back.</h2>
-            <p>Sign in with your assigned investigator credentials, or open the demo workspace.</p>
+            <p>Sign in with your assigned investigator credentials to access your investigation workspace.</p>
           </div>
-          <div className="login-mode-switch" role="tablist" aria-label="Sign-in mode">
-            <button type="button" role="tab" aria-selected={mode === "demo"} className={mode === "demo" ? "login-mode-active" : ""} onClick={() => {setMode("demo");setError("");}}><UserRound size={14}/> Demo workspace</button>
-            <button type="button" role="tab" aria-selected={mode === "connected"} className={mode === "connected" ? "login-mode-active" : ""} onClick={() => {setMode("connected");setError("");}}><LockKeyhole size={14}/> Investigator sign in</button>
-          </div>
-
-          <AnimatePresence mode="wait" initial={false}>
-            {mode === "demo" ? (
-              <motion.div key="demo" className="login-mode-content" initial={reducedMotion ? false : { opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} exit={reducedMotion ? undefined : { opacity: 0, x: 10 }} transition={transition}>
-                <div className="login-field-heading"><span>SELECT INVESTIGATOR PROFILE</span><small>Demo data only</small></div>
-                <div className="login-profile-options">
-                  {investigatorProfiles.map((profile,index)=>(
-                    <button type="button" key={profile.id} className={"login-profile-option "+(profile.id===profileId?"login-profile-selected":"")} aria-pressed={profile.id===profileId} onClick={()=>setProfileId(profile.id)}>
-                      <span className={"login-profile-avatar avatar-tone-"+index}>{profile.initials}</span>
-                      <span className="login-profile-copy"><strong>{profile.displayName}</strong><small>{profile.roleLabel} · {profile.department}</small></span>
-                      <span className="login-profile-radio"><i/></span>
-                    </button>
-                  ))}
-                </div>
-                <button type="button" className="login-submit" onClick={enterDemo}>Enter demo workspace <ArrowUpRight size={16}/></button>
-                <div className="login-demo-note"><Sparkles size={14}/><span><strong>Demonstration session</strong><small>No account is created and no backend authentication is performed.</small></span></div>
-              </motion.div>
-            ) : (
-              <motion.form key="connected" className="login-mode-content login-connected-form" onSubmit={connectApi} initial={reducedMotion ? false : { opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} exit={reducedMotion ? undefined : { opacity: 0, x: -10 }} transition={transition}>
-                <label>Investigator ID<input value={username} onChange={(event)=>setUsername(event.target.value)} maxLength={100} autoComplete="username" placeholder="Enter your investigator ID" required/></label>
-                <label>Password<input type="password" value={password} onChange={(event)=>setPassword(event.target.value)} autoComplete="current-password" placeholder="Enter your password" required/></label>
-                <div className="login-security-note"><LockKeyhole size={14}/><span>Your password is sent only to the configured TRACE-DF API. Session tokens remain in memory and are cleared on logout or reload.</span></div>
-                <button type="submit" className="login-submit" disabled={busy || !username.trim() || !password}>{busy?<><span className="login-spinner"/> Verifying credentials…</>:<>Sign in securely <ArrowUpRight size={16}/></>}</button>
-              </motion.form>
-            )}
-          </AnimatePresence>
+          <form className="login-mode-content login-connected-form" onSubmit={connectApi}>
+            <label>Investigator ID<input value={username} onChange={(event)=>setUsername(event.target.value)} maxLength={100} autoComplete="username" placeholder="Enter your investigator ID" required/></label>
+            <label>Password<input type="password" value={password} onChange={(event)=>setPassword(event.target.value)} autoComplete="current-password" placeholder="Enter your password" required/></label>
+            <div className="login-security-note"><LockKeyhole size={14}/><span>Your password is sent only to the configured TRACE-DF API. Session tokens remain in memory and are cleared on logout or reload.</span></div>
+            <button type="submit" className="login-submit" disabled={busy || !username.trim() || !password}>{busy?<><span className="login-spinner"/> Verifying credentials…</>:<>Sign in securely <ArrowUpRight size={16}/></>}</button>
+          </form>
           {error && <p className="login-error" role="alert">{error}</p>}
-          <div className="login-card-footer"><span><Radio size={12}/> LOCAL / CONNECTED BY CHOICE</span><span>SESSION ACCESS</span></div>
+          <div className="login-card-footer"><span><Radio size={12}/> SECURE INVESTIGATOR ACCESS</span><span>SESSION ACCESS</span></div>
         </motion.section>
       </section>
       <footer className="login-footer"><span>© TRACE-DF · ACADEMIC PROJECT / 2026–2027</span><span>SECURITY CONTROLS DEPEND ON THE CONNECTED BACKEND</span></footer>
