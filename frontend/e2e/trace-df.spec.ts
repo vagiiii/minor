@@ -714,25 +714,32 @@ test("submits evidence-scoped agent tasks and reloads persisted task results", a
 });
 
 
-test("promotes a source-grounded agent suggestion into an editable finding draft", async ({ page }) => {
-  await installApiMock(page, async (path, method) => {
+test("maps real cited agent observations into artifact-linked finding drafts", async ({ page }) => {
+  let submittedSources: Array<{evidence_id:string;artifact_id?:number;rationale:string}> = [];
+  await installApiMock(page, async (path, method, route) => {
     if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
     if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
     if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
     if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
     if (path === "/api/agents/tasks?case_id=CASE-001" && method === "GET") return { body: { items: [{
-      task_id: "TASK-SUGGESTION-001", agent_id: "artifact_review", status: "completed",
-      objective: "Review synthetic evidence",
-      result: { suggested_finding: {
-        title: "Suspicious marker observed",
-        statement: "The source contains a marker requiring investigator interpretation.",
+      task_id: "TASK-SUGGESTION-001", agent_id: "llm_synthesis", status: "completed",
+      objective: "Review cited synthetic evidence",
+      result: { observations: [{
+        claim: "A synthetic marker was recorded in the acquired source.",
+        classification: "observation",
+        source_refs: ["EVD-001", "17"],
+        artifact_id: 17,
         confidence: "moderate",
-        evidence_id: "EVD-001",
-        source_rationale: "Marker is present in the original registered text file.",
-      } },
+        requires_human_review: true,
+      }] },
       provenance: { source: "synthetic-e2e" },
     }] } };
     if (path === "/api/cases/CASE-001/findings" && method === "GET") return { body: { case_id: "CASE-001", items: [] } };
+    if (path === "/api/cases/CASE-001/findings" && method === "POST") {
+      const body = route.request().postDataJSON() as {sources:Array<{evidence_id:string;artifact_id?:number;rationale:string}>};
+      submittedSources = body.sources;
+      return {status:201,body:{finding_id:"FND-AGENT-001",case_id:"CASE-001",title:"Agent observation",statement:"A synthetic marker was recorded in the acquired source.",status:"draft",confidence:"moderate",sources:body.sources,reviews:[]}};
+    }
     return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
   });
   await page.goto("/");
@@ -742,8 +749,13 @@ test("promotes a source-grounded agent suggestion into an editable finding draft
   await page.getByRole("navigation", { name: "Case workspace sections" }).getByRole("button", { name: "AI operations" }).click();
   await page.getByRole("button", { name: "Prepare source-linked finding draft" }).click();
   await expect(page.getByRole("heading", { name: "Investigator findings" })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Finding title" })).toHaveValue("Suspicious marker observed");
-  await expect(page.getByRole("textbox", { name: "Statement" })).toHaveValue("The source contains a marker requiring investigator interpretation.");
+  await expect(page.getByRole("textbox", { name: "Statement" })).toHaveValue("A synthetic marker was recorded in the acquired source.");
   await expect(page.getByRole("combobox", { name: "Source evidence" })).toHaveValue("EVD-001");
-  await expect(page.getByRole("textbox", { name: "Source rationale" })).toHaveValue("Marker is present in the original registered text file.");
+  await expect(page.getByRole("textbox", { name: "Source rationale" })).toContainText("TASK-SUGGESTION-001");
+  await page.getByRole("button", { name: "Save source-linked finding draft" }).click();
+  await expect(page.getByText("Source-linked finding draft saved and reloaded from the backend. It has not been approved.")).toBeVisible();
+  expect(submittedSources).toHaveLength(1);
+  expect(submittedSources[0].evidence_id).toBe("EVD-001");
+  expect(submittedSources[0].artifact_id).toBe(17);
+  expect(submittedSources[0].rationale).toContain("TASK-SUGGESTION-001");
 });
