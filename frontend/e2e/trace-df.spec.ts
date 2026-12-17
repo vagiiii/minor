@@ -341,7 +341,7 @@ test("creates a server case and advances its persisted lifecycle from the case r
   await page.getByRole("button", { name: "Cases log" }).click();
   await expect(page.getByRole("button", { name: /Open Operation Vertical Slice, case CASE-002/ })).toBeVisible();
   await page.getByRole("button", { name: "Move Operation Vertical Slice to In progress" }).click();
-  await expect(page.locator(".cases-directory-row").filter({ hasText: "Operation Vertical Slice" }).getByText("In progress", { exact: true })).toBeVisible();
+  await expect(page.locator(".cases-directory-row").filter({ hasText: "Operation Vertical Slice" }).getByText("Processing", { exact: true })).toBeVisible();
   expect(createCalls).toBe(1);
   expect(statusCalls).toBe(1);
   expect(authorizationHeaders.length).toBeGreaterThan(0);
@@ -521,7 +521,7 @@ test("renders the connected intelligence graph from persisted API nodes and edge
     if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
     if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
     if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
-    if (path === "/api/graph?case_id=CASE-001" && method === "GET") {
+    if (path === "/api/graph" && method === "GET") {
       graphCalls += 1;
       return { body: {
         case_id: "CASE-001",
@@ -554,7 +554,7 @@ test("renders parsed timeline events with evidence digest, run and timestamp ass
     if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
     if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
     if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
-    if (path === "/api/timeline?case_id=CASE-001" && method === "GET") {
+    if (path === "/api/timeline" && method === "GET") {
       timelineCalls += 1;
       return { body: {
         case_id: "CASE-001", timezone: "UTC", count: 1,
@@ -622,6 +622,7 @@ test("renders per-evidence custody events and administrator hash-chain verificat
   await expect(page.getByText("12 events checked; no broken link detected.")).toBeVisible();
   await expect(page.getByText("acquired", { exact: false }).first()).toBeVisible();
   await expect(page.getByText("e2e-investigator", { exact: true }).first()).toBeVisible();
+  await page.getByText("Inspect hashes and event details").click();
   await expect(page.getByText("b".repeat(64))).toBeVisible();
   await expect(page.getByText(/Read-only custody history/)).toBeVisible();
   expect(custodyCalls).toBe(1);
@@ -676,7 +677,7 @@ test("submits evidence-scoped agent tasks and reloads persisted task results", a
     if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
     if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
     if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
-    if (path === "/api/agents/tasks?case_id=CASE-001" && method === "GET") {
+    if (path === "/api/agents/tasks" && method === "GET") {
       taskReads += 1;
       return { body: { items: agentRuns ? [{
         task_id: "TASK-001", case_id: "CASE-001", agent_id: "evidence_inventory",
@@ -721,7 +722,7 @@ test("maps real cited agent observations into artifact-linked finding drafts", a
     if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
     if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
     if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
-    if (path === "/api/agents/tasks?case_id=CASE-001" && method === "GET") return { body: { items: [{
+    if (path === "/api/agents/tasks" && method === "GET") return { body: { items: [{
       task_id: "TASK-SUGGESTION-001", agent_id: "llm_synthesis", status: "completed",
       objective: "Review cited synthetic evidence",
       result: { observations: [{
@@ -794,7 +795,7 @@ test("keeps the investigator workspace usable at mobile, tablet and desktop widt
   await page.keyboard.press("Enter");
   const navigation = page.getByRole("navigation", { name: "Main navigation" });
   await expect(navigation).toBeVisible();
-  const closeNavigation = page.getByRole("button", { name: "Close navigation" });
+  const closeNavigation = navigation.getByRole("button", { name: "Close navigation" });
   await expect(closeNavigation).toBeVisible();
   await closeNavigation.focus();
   await page.keyboard.press("Enter");
