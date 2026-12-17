@@ -139,7 +139,7 @@ def test_metasleuth_signature_check_uses_binary_magic_bytes(tmp_path):
     from importlib import import_module
     metasleuth = import_module(REPO_ROOT.name + ".metasleuth_analysis")
     image = tmp_path / "renamed.jpg"
-    image.write_bytes(b"\\x89PNG\\r\\n\\x1a\\n" + b"synthetic-png-data")
+    image.write_bytes(b"\x89PNG\r\n\x1a\n" + b"synthetic-png-data")
     findings = metasleuth.analyse_file(str(image), image.name, [], "image/png")
     assert any(
         row[0] == "forensic_indicator"
@@ -154,7 +154,7 @@ def test_metasleuth_does_not_flag_matching_jpeg_signature(tmp_path):
     from importlib import import_module
     metasleuth = import_module(REPO_ROOT.name + ".metasleuth_analysis")
     image = tmp_path / "valid.jpg"
-    image.write_bytes(b"\\xff\\xd8\\xff" + b"synthetic-jpeg-data")
+    image.write_bytes(b"\xff\xd8\xff" + b"synthetic-jpeg-data")
     findings = metasleuth.analyse_file(str(image), image.name, [], "image/jpeg")
     assert not any(
         row[0] == "forensic_indicator"
