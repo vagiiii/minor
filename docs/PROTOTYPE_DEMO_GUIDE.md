@@ -20,14 +20,15 @@ Do not describe unsupported disk recovery, memory forensics, packet reassembly, 
 
 ## 1. Start the backend (Windows PowerShell)
 
-Run from the repository parent directory:
+First, clone the feature branch and open a PowerShell terminal in the **parent folder that contains the `minor` repository folder**. The commands below assume the repository folder is named `minor`:
 
 ```powershell
+git clone --branch work/trace-df-auth-and-ux https://github.com/vagiiii/minor.git minor
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install -r requirements.txt
-$env:TRACEDF_DATA = "$PWD\data"
+pip install -r .\minor\requirements.txt
+$env:TRACEDF_DATA = "$PWD\minor\data"
 $env:TRACEDF_CORS_ORIGIN = "http://127.0.0.1:5173"
 flask --app minor:create_app run --host 127.0.0.1 --port 5000
 ```
@@ -36,7 +37,7 @@ Keep this terminal open. Check `http://127.0.0.1:5000/api/health`; it should ret
 
 ## 2. Create demonstration accounts
 
-In a second PowerShell terminal, activate the same virtual environment and run:
+In a second PowerShell terminal opened in the same repository-parent folder, activate the same virtual environment and run:
 
 ```powershell
 flask --app minor:create_app create-user demo-admin admin
@@ -54,7 +55,7 @@ Use unique passwords of at least 12 characters. The password prompt is hidden. D
 In a third terminal:
 
 ```powershell
-cd frontend
+cd .\minor\frontend
 npm ci
 npm run dev -- --host 127.0.0.1 --port 5173
 ```
@@ -97,22 +98,24 @@ If a module reports that a feature is unsupported or there is no data, explain t
 
 ## 6. Pre-presentation checks
 
-From the repository parent:
+From the repository parent folder, with the virtual environment active:
 
 ```powershell
 python -m pytest -q
 ```
 
-From `frontend/`:
+Then run the frontend checks:
 
 ```powershell
+cd .\minor\frontend
+npm ci
 npm run typecheck
 npm run build
 npx playwright install chromium
 npm run test:e2e
 ```
 
-The latest recorded CI run on 17 December 2026 passed backend tests, Python syntax checks, frontend typecheck/build, and documentation checks, but failed 8 of 16 Playwright tests. Do not claim the browser suite is green until a new run confirms it.
+The browser suite is also run automatically once for each pull-request update. Check the latest [PR #4 checks](https://github.com/vagiiii/minor/pull/4) rather than starting another run manually. A green CI browser run validates the Playwright test scenarios; it does not replace starting the local application and demonstrating the live backend workflow.
 
 ## Prototype boundary
 
