@@ -4,6 +4,21 @@ const isCI = Boolean(
   (globalThis as typeof globalThis & { process?: { env?: { CI?: string } } }).process?.env?.CI,
 );
 
+const webServers = [
+  {
+    command: "npm run dev -- --host 127.0.0.1 --port 5173 --strictPort",
+    url: "http://127.0.0.1:5173",
+    reuseExistingServer: !isCI,
+    timeout: 120_000,
+  },
+  ...(isCI ? [{
+    command: "cd .. && export PYTHONPATH=.. && export TRACEDF_DATA=$RUNNER_TEMP/trace-df-e2e-data && export TRACEDF_CORS_ORIGIN=http://127.0.0.1:5173 && flask --app minor:create_app run --host 127.0.0.1 --port 5000",
+    url: "http://127.0.0.1:5000/api/health",
+    reuseExistingServer: false,
+    timeout: 120_000,
+  }] : []),
+];
+
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
@@ -11,8 +26,8 @@ export default defineConfig({
   retries: isCI ? 1 : 0,
   workers: 1,
   reporter: "list",
-  timeout: 30_000,
-  expect: { timeout: 7_000 },
+  timeout: 45_000,
+  expect: { timeout: 10_000 },
   outputDir: "test-results",
   use: {
     baseURL: "http://127.0.0.1:5173",
@@ -21,10 +36,5 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  webServer: {
-    command: "npm run dev -- --host 127.0.0.1 --port 5173 --strictPort",
-    url: "http://127.0.0.1:5173",
-    reuseExistingServer: !isCI,
-    timeout: 120_000,
-  },
+  webServer: webServers,
 });
