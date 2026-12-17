@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { Activity, ArrowUpRight, Fingerprint, LockKeyhole, Radio, ShieldCheck } from "lucide-react";
 import { signInWithApi } from "./sessionStore";
 import { configuredApiBaseUrl, loginWithPassword } from "./apiClient";
