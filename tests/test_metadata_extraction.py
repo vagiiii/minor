@@ -441,3 +441,58 @@ def test_ffprobe_video_adapter_limits_probe_and_selected_metadata_fields(tmp_pat
     assert "-show_entries" in command
     assert calls[0][1]["timeout"] == 25
     assert calls[0][1]["shell"] is False
+
+
+def test_video_adapter_does_not_invoke_unbounded_in_process_mediainfo(tmp_path, monkeypatch):
+    path = tmp_path / "clip.mp4"
+    path.write_bytes(b"synthetic video")
+    monkeypatch.setattr(metadata_module.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(
+        metadata_module,
+        "_video_mutagen",
+        lambda _path: ([], ["MP4 fallback unavailable"], False),
+    )
+    import pymediainfo
+    called = False
+
+    def forbidden_parse(*_args, **_kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("in-process MediaInfo must not parse untrusted media")
+
+    monkeypatch.setattr(pymediainfo.MediaInfo, "parse", forbidden_parse)
+    artifacts, limitations, supported = metadata_module._video(str(path))
+    assert supported is False
+    assert artifacts == []
+    assert called is False
+    assert any("does not provide a reliable timeout" in item for item in limitations)
+
+
+def test_exif_and_gps_tag_enumeration_is_bounded(tmp_path, monkeypatch):
+    path = tmp_path / "many-tags.jpg"
+    _make_image(path)
+
+    class FakeExif(dict):
+        def get_ifd(self, _tag):
+            return {i: "x" for i in range(5000)}
+
+    class FakeImage:
+        format = "JPEG"
+        width = 32
+        height = 24
+        mode = "RGB"
+        n_frames = 1
+
+        def __enter__(self): return self
+        def __exit__(self, *_args): return False
+        def getexif(self): return FakeExif({i: "x" for i in range(5000)})
+
+    class FakePILImage:
+        @staticmethod
+        def open(_path): return FakeImage()
+
+    import PIL
+    monkeypatch.setattr(PIL, "Image", FakePILImage, raising=False)
+    artifacts, limitations, supported = metadata_module._image(str(path))
+    assert supported is True
+    assert len(artifacts) <= metadata_module.MAX_METADATA_ITEMS + 10
