@@ -91,6 +91,11 @@ test("real Flask reviewer acceptance: source-linked finding, review decision and
   expect(createdCase.status()).toBe(201);
   const caseId = (await createdCase.json()).case_id as string;
 
+  const deniedBeforeAssignment = await request.get(api + "/api/cases/" + caseId, {
+    headers: reviewerHeaders,
+  });
+  expect(deniedBeforeAssignment.status()).toBe(404);
+
   const assigned = await request.post(api + "/api/cases/" + caseId + "/members", {
     headers: investigatorHeaders,
     data: { username: "trace-e2e-reviewer" },
