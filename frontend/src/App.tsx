@@ -199,8 +199,9 @@ function App() {
 
   return (
     <div className={"app-shell " + (density === "Compact" ? "density-compact " : "") + (!motionEnabled ? "motion-disabled" : "")}>
-      <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
-      <aside id="main-sidebar" className={"sidebar " + (mobileNavOpen ? "sidebar-open" : "")}>
+      <a className="skip-link" href="#main-content">Skip to main content</a>
+      <div className="ambient ambient-one" aria-hidden="true"/><div className="ambient ambient-two" aria-hidden="true"/>
+      <aside id="main-sidebar" aria-label="Investigator workspace navigation" className={"sidebar " + (mobileNavOpen ? "sidebar-open" : "")}>
         <div className="brand-row">
           <div className="brand-mark"><Hexagon size={22} strokeWidth={1.7}/><span/></div>
           <div><div className="brand-name">TRACE<span>-DF</span></div><div className="brand-caption">FORENSIC INTELLIGENCE</div></div>
@@ -226,7 +227,7 @@ function App() {
         </button>
       </aside>
       {mobileNavOpen&&<button className="mobile-backdrop" aria-label="Close navigation" onClick={()=>setMobileNavOpen(false)}/>}
-      <main className="main-area">
+      <main id="main-content" className="main-area" tabIndex={-1}>
         <header className="topbar">
           <div className="breadcrumbs"><button ref={mobileMenuButtonRef} className="mobile-menu icon-button" aria-label="Open navigation" aria-controls="main-sidebar" aria-expanded={mobileNavOpen} onClick={()=>setMobileNavOpen(true)}><Menu size={19}/></button><span>TRACE-DF</span><ChevronRight size={14}/><strong>{title}</strong><span className="topbar-separator">/</span><span className="environment-label">{session.mode === "api" ? "CONNECTED API" : "DEMO SESSION"}</span></div>
           <div className="topbar-actions"><span className="topbar-scope-label">{route.kind==="case" ? route.caseId : session.profile.displayName}</span><button className="icon-button notification-button" aria-label="Notifications unavailable in this build" title="Notifications require a backend event service" disabled><Bell size={17}/></button><button type="button" className="topbar-avatar topbar-profile-button" onClick={()=>navigate("/profile")} aria-label="Open investigator profile">{session.profile.initials}</button><button type="button" className="icon-button topbar-signout" onClick={handleSignOut} title="Sign out"><LogOut size={16}/></button></div>
