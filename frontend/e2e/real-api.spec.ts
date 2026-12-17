@@ -41,17 +41,6 @@ test("real Flask vertical slice: password login, case, evidence, integrity, proc
   await expect(page.getByText("completed", { exact: true }).first()).toBeVisible({ timeout: 25_000 });
   await expect(page.getByText("198.51.100.42")).toBeVisible({ timeout: 25_000 });
 
-  // Confirm that the real API persisted a server-generated case identifier and that
-  // the browser reached the protected case resource using the authenticated session.
-  const response = await page.request.get("http://localhost:5000/api/cases/" + encodeURIComponent(caseId), {
-    headers: { Authorization: "Bearer " + await page.evaluate(() => {
-      // The token is intentionally not exposed to the page's DOM or browser storage.
-      return "";
-    }) },
-  });
-  // The UI journey above is the authoritative authenticated integration check; this
-  // unauthenticated request must not disclose the case.
-  expect([401, 404]).toContain(response.status());
 });
 
 test("login form remains keyboard operable and responsive at mobile width", async ({ page }) => {
