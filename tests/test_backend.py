@@ -1910,3 +1910,25 @@ def test_processing_history_and_artifacts_are_case_membership_scoped(client, adm
     assert client.get(f"/api/processing?evidence_id={evidence_id}", headers=headers(reviewer_token)).status_code == 200
     assert client.get(f"/api/processing/{run_id}", headers=headers(reviewer_token)).status_code == 200
     assert client.get(f"/api/artifacts?run_id={run_id}", headers=headers(reviewer_token)).status_code == 200
+
+
+def test_evidence_detail_verification_and_custody_are_case_membership_scoped(client, admin_token, reviewer_token):
+    case_id = create_case(client, admin_token)
+    uploaded = upload_text(client, admin_token, case_id, b"synthetic evidence access boundary\n")
+    assert uploaded.status_code == 201
+    evidence_id = uploaded.get_json()["evidence_id"]
+
+    assert client.get(f"/api/evidence/{evidence_id}", headers=headers(reviewer_token)).status_code == 404
+    assert client.post(f"/api/evidence/{evidence_id}/verify", headers=headers(reviewer_token)).status_code == 404
+    assert client.get(f"/api/evidence/{evidence_id}/custody", headers=headers(reviewer_token)).status_code == 404
+    assert client.get(f"/api/evidence?case_id={case_id}", headers=headers(reviewer_token)).status_code == 404
+
+    assigned = client.post(
+        f"/api/cases/{case_id}/members",
+        json={"username": "test-reviewer"},
+        headers=headers(admin_token),
+    )
+    assert assigned.status_code == 201
+    assert client.get(f"/api/evidence/{evidence_id}", headers=headers(reviewer_token)).status_code == 200
+    assert client.post(f"/api/evidence/{evidence_id}/verify", headers=headers(reviewer_token)).status_code == 200
+    assert client.get(f"/api/evidence/{evidence_id}/custody", headers=headers(reviewer_token)).status_code == 200
