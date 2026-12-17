@@ -85,11 +85,19 @@ def create_app(config=None):
         return jsonify({"error": "file too large"}), 413
 
     @app.after_request
-    def cors(resp):
+    def security_and_cors_headers(resp):
+        # API responses contain case/evidence metadata and authentication state.
+        # Prevent MIME sniffing, framing and intermediary/browser caching by default.
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        resp.headers["Cache-Control"] = "no-store"
         if app.config["CORS_ORIGIN"]:
             resp.headers["Access-Control-Allow-Origin"] = app.config["CORS_ORIGIN"]
             resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
             resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, DELETE, OPTIONS"
+            resp.headers["Vary"] = "Origin"
         return resp
 
     @app.cli.command("worker")
