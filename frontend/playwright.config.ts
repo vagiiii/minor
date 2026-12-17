@@ -6,7 +6,7 @@ const isCI = Boolean(
 
 const webServers = [
   {
-    command: "VITE_TRACE_DF_API_URL=http://127.0.0.1:5000 npm run dev -- --host 127.0.0.1 --port 5173 --strictPort",
+    command: "VITE_TRACE_DF_API_URL=http://localhost:5000 npm run dev -- --host 127.0.0.1 --port 5173 --strictPort",
     url: "http://127.0.0.1:5173",
     reuseExistingServer: !isCI,
     timeout: 120_000,
