@@ -496,3 +496,65 @@ def test_exif_and_gps_tag_enumeration_is_bounded(tmp_path, monkeypatch):
     artifacts, limitations, supported = metadata_module._image(str(path))
     assert supported is True
     assert len(artifacts) <= metadata_module.MAX_METADATA_ITEMS + 10
+
+
+def test_audio_metadata_uses_bounded_shell_free_ffprobe(tmp_path, monkeypatch):
+    path = tmp_path / "synthetic.wav"
+    path.write_bytes(b"synthetic audio")
+    calls = []
+
+    class Completed:
+        returncode = 0
+        stdout = b'{"format":{"format_name":"wav","duration":"1.0"},"streams":[{"codec_type":"audio","codec_name":"pcm_s16le","sample_rate":"48000","channels":2}]}'
+        stderr = b""
+
+    monkeypatch.setattr(metadata_module.shutil, "which", lambda _name: "/usr/bin/ffprobe")
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        return Completed()
+
+    monkeypatch.setattr(metadata_module.subprocess, "run", fake_run)
+    artifacts, limitations, supported = metadata_module._audio(str(path))
+    assert supported is True
+    assert any(row[4].get("key") == "Audio stream 1: codec_name" for row in artifacts)
+    assert calls[0][1]["timeout"] == 15
+    assert calls[0][1]["shell"] is False
+    assert calls[0][1]["stdin"] is metadata_module.subprocess.DEVNULL
+    assert "-probesize" in calls[0][0]
+
+
+def test_audio_metadata_fails_closed_on_ffprobe_timeout(tmp_path, monkeypatch):
+    path = tmp_path / "slow.wav"
+    path.write_bytes(b"synthetic audio")
+    monkeypatch.setattr(metadata_module.shutil, "which", lambda _name: "/usr/bin/ffprobe")
+    monkeypatch.setattr(
+        metadata_module.subprocess, "run",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            metadata_module.subprocess.TimeoutExpired("ffprobe", 15)
+        ),
+    )
+    artifacts, limitations, supported = metadata_module._audio(str(path))
+    assert supported is False
+    assert artifacts == []
+    assert any("15-second" in item for item in limitations)
+
+
+def test_audio_metadata_does_not_fall_back_to_unbounded_mutagen(tmp_path, monkeypatch):
+    path = tmp_path / "clip.mp3"
+    path.write_bytes(b"synthetic audio")
+    monkeypatch.setattr(metadata_module.shutil, "which", lambda _name: None)
+    import mutagen
+    called = False
+
+    def forbidden(*_args, **_kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("unbounded Mutagen audio parsing must not be invoked")
+
+    monkeypatch.setattr(mutagen, "File", forbidden)
+    artifacts, limitations, supported = metadata_module._audio(str(path))
+    assert supported is False
+    assert artifacts == []
+    assert called is False
+    assert any("FFprobe" in item for item in limitations)
