@@ -103,12 +103,13 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [reportBusy, setReportBusy] = useState(false);
   const [reportError, setReportError] = useState("");
   const [reportNotice, setReportNotice] = useState("");
-  const [findingRecords, setFindingRecords] = useState<Array<{finding_id:string;title:string;statement:string;status:string;confidence:string;sources:Array<{evidence_id:string;rationale:string}>}>>([]);
+  const [findingRecords, setFindingRecords] = useState<Array<{finding_id:string;title:string;statement:string;status:string;confidence:string;sources:Array<{evidence_id:string;rationale:string;artifact_id?:number}>}>>([]);
   const [findingTitle, setFindingTitle] = useState("");
   const [editingFindingId, setEditingFindingId] = useState<string | null>(null);
   const [findingStatement, setFindingStatement] = useState("");
   const [findingConfidence, setFindingConfidence] = useState<"low"|"moderate"|"high"|"undetermined">("undetermined");
   const [findingSourceId, setFindingSourceId] = useState("");
+  const [findingSourceArtifactId, setFindingSourceArtifactId] = useState<number | undefined>(undefined);
   const [findingRationale, setFindingRationale] = useState("");
   const [findingLimitations, setFindingLimitations] = useState("Requires independent investigator review against the original source.");
   const [findingBusy, setFindingBusy] = useState(false);
@@ -166,29 +167,44 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const extractAgentFinding = (task: Record<string, unknown>) => {
     const result = task.result && typeof task.result === "object" ? task.result as Record<string, unknown>
       : task.output && typeof task.output === "object" ? task.output as Record<string, unknown> : {};
+    const observations = Array.isArray(result.observations) ? result.observations : [];
     const raw = Array.isArray(result.suggested_findings) ? result.suggested_findings[0]
       : result.suggested_finding ?? result.finding ?? (Array.isArray(result.findings) ? result.findings[0]
-      : Array.isArray(result.observations) ? result.observations[0] : null);
+      : observations[0] ?? null);
     if (!raw || typeof raw !== "object") return null;
     const finding = raw as Record<string, unknown>;
-    const sources = Array.isArray(finding.sources) ? finding.sources : [];
-    const firstSource = sources.find((source) => source && typeof source === "object") as Record<string, unknown> | undefined;
-    const evidenceId = String(finding.evidence_id ?? finding.source_evidence_id ?? firstSource?.evidence_id ?? "");
-    const title = typeof finding.title === "string" ? finding.title.trim() : "";
-    const statement = typeof finding.statement === "string" ? finding.statement.trim() : typeof finding.description === "string" ? finding.description.trim() : "";
-    const rationale = typeof finding.source_rationale === "string" ? finding.source_rationale.trim()
-      : typeof finding.rationale === "string" ? finding.rationale.trim()
-      : typeof firstSource?.rationale === "string" ? String(firstSource.rationale).trim()
-      : typeof finding.message === "string" ? "Agent observation: " + finding.message : "";
-    const observationStatement = typeof finding.value === "string"
-      ? "The processing result recorded the following value: " + finding.value
-      : typeof finding.message === "string" ? finding.message
-      : typeof finding.interpretation === "string" ? finding.interpretation : "";
-    const finalTitle = title || (typeof finding.kind === "string" ? "Agent observation: " + finding.kind.replaceAll("_", " ") : "");
-    const finalStatement = statement || observationStatement;
-    if (!finalTitle || !finalStatement || !rationale || !apiEvidenceRecords.some((record) => record.id === evidenceId)) return null;
-    const confidence = ["low","moderate","high","undetermined"].includes(String(finding.confidence)) ? String(finding.confidence) as typeof findingConfidence : "undetermined";
-    return { title: finalTitle, statement: finalStatement, rationale, evidenceId, confidence };
+    const sourceRefs = Array.isArray(finding.source_refs) ? finding.source_refs.map(String) : [];
+    const explicitEvidenceIds = [
+      finding.evidence_id, finding.source_evidence_id, finding.evidence_ref,
+      ...(Array.isArray(finding.evidence_refs) ? finding.evidence_refs : []),
+      ...sourceRefs,
+    ].filter((value): value is string => typeof value === "string" && apiEvidenceRecords.some((record) => record.id === value));
+    const uniqueEvidenceIds = [...new Set(explicitEvidenceIds)];
+    // Single-source finding records cannot faithfully represent a multi-evidence correlation.
+    if (uniqueEvidenceIds.length !== 1) return null;
+    const evidenceId = uniqueEvidenceIds[0];
+    const artifactValue = finding.artifact_id ?? sourceRefs.find((ref) => /^\\d+$/.test(ref));
+    const artifactId = typeof artifactValue === "number" && Number.isSafeInteger(artifactValue) && artifactValue > 0
+      ? artifactValue : typeof artifactValue === "string" && /^\\d+$/.test(artifactValue) ? Number(artifactValue) : undefined;
+    const title = typeof finding.title === "string" ? finding.title.trim()
+      : typeof finding.kind === "string" ? "Agent observation: " + finding.kind.replaceAll("_", " ")
+      : typeof finding.classification === "string" ? "Agent " + finding.classification : "";
+    const statement = typeof finding.statement === "string" ? finding.statement.trim()
+      : typeof finding.description === "string" ? finding.description.trim()
+      : typeof finding.claim === "string" ? finding.claim.trim()
+      : typeof finding.value === "string" ? "The processing result recorded this value: " + finding.value
+      : typeof finding.message === "string" ? finding.message.trim()
+      : typeof finding.interpretation === "string" ? finding.interpretation.trim() : "";
+    const suppliedRationale = typeof finding.source_rationale === "string" ? finding.source_rationale.trim()
+      : typeof finding.rationale === "string" ? finding.rationale.trim() : "";
+    const rationale = suppliedRationale || (
+      "Agent task " + String(task.task_id ?? task.id ?? "unknown") +
+      " cited this evidence record. This is an investigative lead only; verify the original evidence and the exact source location before relying on it."
+    );
+    if (!title || !statement || !apiEvidenceRecords.some((record) => record.id === evidenceId)) return null;
+    const confidence = ["low","moderate","high","undetermined"].includes(String(finding.confidence))
+      ? String(finding.confidence) as typeof findingConfidence : "undetermined";
+    return { title, statement, rationale, evidenceId, artifactId, confidence };
   };
 
   const prepareFindingFromAgent = (task: Record<string, unknown>) => {
@@ -199,6 +215,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     setFindingRationale(suggestion.rationale.slice(0, 2000));
     setFindingLimitations("Agent-generated suggestion; independently verify against original source.");
     setFindingSourceId(suggestion.evidenceId);
+    setFindingSourceArtifactId(suggestion.artifactId);
     setFindingConfidence(suggestion.confidence);
     setFindingNotice("Agent observation copied into an editable finding draft. This is not a finding yet: inspect the original evidence and rewrite or discard unsupported wording before saving.");
     onNavigate("/cases/" + encodeURIComponent(caseId) + "/findings");
@@ -423,12 +440,12 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     try {
       await session.api.createFinding(caseId, {
         title: findingTitle.trim(), statement: findingStatement.trim(), confidence: findingConfidence,
-        sources: [{ evidence_id: findingSourceId, rationale: findingRationale.trim() }],
+        sources: [{ evidence_id: findingSourceId, ...(findingSourceArtifactId !== undefined ? { artifact_id: findingSourceArtifactId } : {}), rationale: findingRationale.trim() }],
         limitations: findingLimitations.split("\n").map((value) => value.trim()).filter(Boolean),
       });
       const latest = await session.api.listFindings(caseId);
       setFindingRecords(latest.items as typeof findingRecords);
-      setFindingTitle(""); setFindingStatement(""); setFindingRationale(""); setFindingSourceId(""); setFindingLimitations("Requires independent investigator review against the original source.");
+      setFindingTitle(""); setFindingStatement(""); setFindingRationale(""); setFindingSourceId(""); setFindingSourceArtifactId(undefined); setFindingLimitations("Requires independent investigator review against the original source.");
       setFindingNotice("Source-linked finding draft saved and reloaded from the backend. It has not been approved.");
     } catch (cause) { setFindingError(cause instanceof Error ? cause.message : "Could not create finding."); }
     finally { setFindingBusy(false); }
@@ -442,6 +459,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     setFindingStatement(finding.statement);
     setFindingConfidence(finding.confidence as typeof findingConfidence);
     setFindingSourceId(source.evidence_id);
+    setFindingSourceArtifactId(source.artifact_id);
     setFindingRationale(source.rationale);
     setFindingLimitations(Array.isArray((finding as unknown as {limitations?:string[]}).limitations)
       ? (finding as unknown as {limitations:string[]}).limitations.join("\n") : "");
@@ -456,12 +474,12 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
         title: findingTitle.trim(), statement: findingStatement.trim(),
         confidence: findingConfidence,
         limitations: findingLimitations.split("\n").map((value)=>value.trim()).filter(Boolean),
-        sources: [{ evidence_id: findingSourceId, rationale: findingRationale.trim() }],
+        sources: [{ evidence_id: findingSourceId, ...(findingSourceArtifactId !== undefined ? { artifact_id: findingSourceArtifactId } : {}), rationale: findingRationale.trim() }],
       });
       const latest = await session.api.listFindings(caseId);
       setFindingRecords(latest.items as typeof findingRecords);
       setEditingFindingId(null); setFindingTitle(""); setFindingStatement("");
-      setFindingRationale(""); setFindingSourceId("");
+      setFindingRationale(""); setFindingSourceId(""); setFindingSourceArtifactId(undefined);
       setFindingNotice("Revised finding saved as a draft. It must be submitted and independently reviewed again.");
     } catch(cause) { setFindingError(cause instanceof Error ? cause.message : "Could not save finding revision."); }
     finally { setFindingBusy(false); }
@@ -912,10 +930,10 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
               <label className="report-preparation-note">Finding title<input maxLength={200} value={findingTitle} onChange={(event)=>setFindingTitle(event.target.value)} /></label>
               <label className="report-preparation-note">Statement<textarea rows={4} maxLength={10000} value={findingStatement} onChange={(event)=>setFindingStatement(event.target.value)} /></label>
               <label className="report-preparation-note">Confidence<select value={findingConfidence} onChange={(event)=>setFindingConfidence(event.target.value as typeof findingConfidence)}><option value="undetermined">Undetermined</option><option value="low">Low</option><option value="moderate">Moderate</option><option value="high">High</option></select></label>
-              <label className="report-preparation-note">Source evidence<select value={findingSourceId} onChange={(event)=>setFindingSourceId(event.target.value)}><option value="">Select evidence…</option>{apiEvidenceRecords.map((record)=><option key={record.id} value={record.id}>{record.id} · {record.name}</option>)}</select></label>
+              <label className="report-preparation-note">Source evidence<select value={findingSourceId} onChange={(event)=>{setFindingSourceId(event.target.value);setFindingSourceArtifactId(undefined);}}><option value="">Select evidence…</option>{apiEvidenceRecords.map((record)=><option key={record.id} value={record.id}>{record.id} · {record.name}</option>)}</select></label>
               <label className="report-preparation-note">Source rationale<input maxLength={2000} value={findingRationale} onChange={(event)=>setFindingRationale(event.target.value)} placeholder="Explain exactly what this source supports."/></label>
               <label className="report-preparation-note">Limitations (one per line)<textarea rows={3} maxLength={4000} value={findingLimitations} onChange={(event)=>setFindingLimitations(event.target.value)} placeholder="Record uncertainty, gaps, alternative explanations and verification still required."/></label>
-              <div className="module-modal-actions">{editingFindingId&&<button type="button" className="secondary-button" disabled={findingBusy} onClick={()=>{setEditingFindingId(null);setFindingTitle("");setFindingStatement("");setFindingRationale("");setFindingSourceId("");}}>Cancel revision</button>}<button type="button" className="button-primary" disabled={findingBusy||!findingTitle.trim()||!findingStatement.trim()||!findingSourceId||!findingRationale.trim()} onClick={()=>void (editingFindingId?saveFindingRevision():createServerFinding())}>{findingBusy?"Saving…":editingFindingId?"Save revised draft":"Save source-linked finding draft"}</button></div>
+              <div className="module-modal-actions">{editingFindingId&&<button type="button" className="secondary-button" disabled={findingBusy} onClick={()=>{setEditingFindingId(null);setFindingTitle("");setFindingStatement("");setFindingRationale("");setFindingSourceId("");setFindingSourceArtifactId(undefined);}}>Cancel revision</button>}<button type="button" className="button-primary" disabled={findingBusy||!findingTitle.trim()||!findingStatement.trim()||!findingSourceId||!findingRationale.trim()} onClick={()=>void (editingFindingId?saveFindingRevision():createServerFinding())}>{findingBusy?"Saving…":editingFindingId?"Save revised draft":"Save source-linked finding draft"}</button></div>
             </div>
             {findingError&&<p className="login-error" role="alert">{findingError}</p>}
             {findingNotice&&<p className="report-preview-status" role="status">{findingNotice}</p>}
