@@ -8,7 +8,7 @@ test("real Flask vertical slice: password login, case, evidence, integrity, proc
   await page.getByLabel("Password").fill("TraceDf-E2E-Password-2026!");
   await page.getByRole("button", { name: /Sign in securely/ }).click();
 
-  await expect(page.getByRole("button", { name: "Cases log" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cases log", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Cases log" }).click();
   await page.getByRole("button", { name: "New case" }).click();
   await page.getByLabel("Case title").fill("Real Flask Acceptance Case");
@@ -17,7 +17,7 @@ test("real Flask vertical slice: password login, case, evidence, integrity, proc
 
   await expect(page).toHaveURL(/\/cases\/CASE-\d+\/overview$/);
   const caseId = new URL(page.url()).pathname.split("/")[2];
-  await expect(page.getByRole("heading", { name: "Real Flask Acceptance Case." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Real Flask Acceptance Case/ })).toBeVisible();
 
   const caseNavigation = page.getByRole("navigation", { name: "Case workspace sections" });
   await caseNavigation.getByRole("button", { name: "Evidence" }).click();
