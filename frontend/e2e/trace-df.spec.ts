@@ -99,6 +99,18 @@ async function enterConnectedMode(page: Page) {
   await page.getByRole("button", { name: /Sign in securely/ }).click();
 }
 
+test("exposes labeled login controls, a primary heading and an announced authentication error", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("main")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByLabel("Investigator ID")).toHaveAttribute("autocomplete", "username");
+  await expect(page.getByLabel("Password")).toHaveAttribute("autocomplete", "current-password");
+  await page.getByLabel("Investigator ID").fill("synthetic-investigator");
+  await page.getByLabel("Password").fill("incorrect-synthetic-password");
+  await page.getByRole("button", { name: /Sign in securely/ }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+});
+
 test("provides a visible skip link and moves keyboard focus to main content", async ({ page }) => {
   await enterConnectedMode(page);
   await page.keyboard.press("Tab");
