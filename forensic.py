@@ -1247,6 +1247,11 @@ def process_file(path, ident, modules, tz, year, max_bytes):
         result["artifacts"].extend(
             analyse_metadata(metadata_artifacts, ident.get("filename", ""), ident.get("mime", ""))
         )
+        from .metasleuth_analysis import analyse_file as analyse_metasleuth
+        result["artifacts"].extend(
+            analyse_metasleuth(path, ident.get("filename", ""), metadata_artifacts,
+                               ident.get("mime", ""))
+        )
         result["limitations"].extend(metadata_result.get("limitations", []))
         result["supported"] = bool(result.get("supported") or metadata_result.get("supported"))
     except Exception as exc:
