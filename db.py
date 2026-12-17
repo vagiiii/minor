@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS evidence(
   size INTEGER NOT NULL, sha256 TEXT NOT NULL, md5 TEXT, sha1 TEXT, mime TEXT,
   classification TEXT NOT NULL DEFAULT 'unclassified', status TEXT NOT NULL DEFAULT 'quarantined',
   metadata_json TEXT NOT NULL DEFAULT '{}', added_by TEXT NOT NULL, added_at TEXT NOT NULL,
-  last_verified_at TEXT);
+  last_verified_at TEXT, deleted_at TEXT);
 CREATE TABLE IF NOT EXISTS custody_events(
   id INTEGER PRIMARY KEY AUTOINCREMENT, case_id TEXT, evidence_id TEXT, action TEXT NOT NULL,
   actor TEXT NOT NULL, details_json TEXT NOT NULL, ts TEXT NOT NULL,
@@ -176,6 +176,11 @@ def init_db(app):
             db.execute("ALTER TABLE evidence ADD COLUMN md5 TEXT")
         if "sha1" not in evidence_columns:
             db.execute("ALTER TABLE evidence ADD COLUMN sha1 TEXT")
+        if "deleted_at" not in evidence_columns:
+            db.execute("ALTER TABLE evidence ADD COLUMN deleted_at TEXT")
+        case_columns = {row["name"] for row in db.execute("PRAGMA table_info(cases)")}
+        if "deleted_at" not in case_columns:
+            db.execute("ALTER TABLE cases ADD COLUMN deleted_at TEXT")
         user_columns = {row["name"] for row in db.execute("PRAGMA table_info(users)")}
         if "expires_at" not in user_columns:
             db.execute("ALTER TABLE users ADD COLUMN expires_at TEXT")
