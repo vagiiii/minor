@@ -207,7 +207,7 @@ function App() {
           <button ref={mobileCloseButtonRef} className="icon-button mobile-close" aria-label="Close navigation" onClick={()=>setMobileNavOpen(false)}><X size={18}/></button>
         </div>
         <div className="workspace-switcher"><div className="workspace-avatar">TF</div><div className="workspace-copy"><strong>Investigation unit</strong><span>{session.mode === "api" ? "Connected API workspace" : "Academic demo workspace"}</span></div><ChevronDown size={15}/></div>
-        <nav className="main-nav" aria-label="Main navigation">
+        <nav className="main-nav" aria-label="Main navigation" aria-hidden={!mobileNavOpen && window.matchMedia("(max-width: 900px)").matches}>
           {(["PRIMARY","INVESTIGATION TOOLS","ADMINISTRATION"] as const).map(group=>(
             <div className="nav-group" key={group}>
               <div className="nav-heading">{group}</div>
