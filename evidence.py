@@ -22,12 +22,27 @@ def evidence_path(ev):
     return os.path.join(current_app.config["QUARANTINE_DIR"], ev["stored_name"])
 
 
-def sha256_file(path):
-    h = hashlib.sha256()
+def file_hashes(path):
+    """Calculate conventional forensic fingerprints in one bounded streaming pass.
+
+    SHA-256 remains the primary integrity digest. MD5 and SHA-1 are retained only
+    as compatibility/search fingerprints for legacy forensic tooling.
+    """
+    digests = {
+        "sha256": hashlib.sha256(),
+        "sha1": hashlib.sha1(),
+        "md5": hashlib.md5(),
+    }
     with open(path, "rb") as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+            for digest in digests.values():
+                digest.update(chunk)
+    return {name: digest.hexdigest() for name, digest in digests.items()}
+
+
+def sha256_file(path):
+    """Backward-compatible SHA-256 helper."""
+    return file_hashes(path)["sha256"]
 
 
 def get_evidence(db, evidence_id):
@@ -54,16 +69,32 @@ def ev_dict(row):
 def check_integrity(db, ev, actor):
     """Re-hash the stored original and compare with the hash taken at acquisition."""
     path = evidence_path(ev)
-    actual = sha256_file(path) if os.path.exists(path) else None
-    status = "missing" if actual is None else ("verified" if actual == ev["sha256"] else "tampered")
+    actual = file_hashes(path) if os.path.exists(path) else None
+    mismatches = []
+    if actual is not None:
+        for algorithm in ("sha256", "sha1", "md5"):
+            expected = ev[algorithm] if algorithm in ev.keys() else None
+            if expected and expected.lower() != actual[algorithm].lower():
+                mismatches.append(algorithm)
+    status = "missing" if actual is None else ("tampered" if mismatches else "verified")
     now = now_iso()
     db.execute("UPDATE evidence SET status=?, last_verified_at=? WHERE evidence_id=?",
                (status, now, ev["evidence_id"]))
     record(db, ev["case_id"], ev["evidence_id"],
            "integrity_verified" if status == "verified" else "integrity_check_failed", actor,
-           {"expected": ev["sha256"], "actual": actual, "result": status})
-    return {"evidence_id": ev["evidence_id"], "expected_sha256": ev["sha256"], "actual_sha256": actual,
-            "match": status == "verified", "status": status, "checked_at": now}
+           {"expected": {key: ev[key] if key in ev.keys() else None for key in ("sha256", "sha1", "md5")},
+            "actual": actual, "mismatched_algorithms": mismatches, "result": status})
+    return {
+        "evidence_id": ev["evidence_id"],
+        "expected_sha256": ev["sha256"],
+        "actual_sha256": actual["sha256"] if actual else None,
+        "expected_sha1": ev["sha1"] if "sha1" in ev.keys() else None,
+        "actual_sha1": actual["sha1"] if actual else None,
+        "expected_md5": ev["md5"] if "md5" in ev.keys() else None,
+        "actual_md5": actual["md5"] if actual else None,
+        "mismatched_algorithms": mismatches,
+        "match": status == "verified", "status": status, "checked_at": now,
+    }
 
 
 def clean_name(raw):
@@ -90,10 +121,12 @@ def upload():
     final = None
     committed = False
     try:
-        sha, size, head = hashlib.sha256(), 0, b""
+        sha, sha1, md5, size, head = hashlib.sha256(), hashlib.sha1(), hashlib.md5(), 0, b""
         with open(tmp, "xb") as out:
             for chunk in iter(lambda: f.stream.read(1 << 20), b""):
                 sha.update(chunk)
+                sha1.update(chunk)
+                md5.update(chunk)
                 size += len(chunk)
                 if len(head) < 4096:
                     head += chunk[: 4096 - len(head)]
@@ -112,10 +145,10 @@ def upload():
         classification = (request.form.get("classification") or "unclassified").strip()[:50]
         now = now_iso()
         cur = db.execute(
-            "INSERT INTO evidence(case_id, original_name, size, sha256, mime, classification, metadata_json,"
-            " added_by, added_at) VALUES(?,?,?,?,?,?,?,?,?)",
-            (case["case_id"], name, size, sha.hexdigest(), ident["mime"], classification,
-             json.dumps(metadata), g.user, now))
+            "INSERT INTO evidence(case_id, original_name, size, sha256, md5, sha1, mime, classification, metadata_json,"
+            " added_by, added_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (case["case_id"], name, size, sha.hexdigest(), md5.hexdigest(), sha1.hexdigest(),
+             ident["mime"], classification, json.dumps(metadata), g.user, now))
         evidence_id = f"EVD-{cur.lastrowid:03d}"
         final = os.path.join(qdir, evidence_id)
         os.replace(tmp, final)
@@ -123,7 +156,8 @@ def upload():
         db.execute("UPDATE evidence SET evidence_id=?, stored_name=? WHERE id=?",
                    (evidence_id, evidence_id, cur.lastrowid))
         record(db, case["case_id"], evidence_id, "acquired", g.user,
-               {"original_name": name, "size": size, "sha256": sha.hexdigest()}, commit=False)
+               {"original_name": name, "size": size, "sha256": sha.hexdigest(),
+                "sha1": sha1.hexdigest(), "md5": md5.hexdigest()}, commit=False)
         record(db, case["case_id"], evidence_id, "quarantined", g.user,
                {"stored_as": evidence_id, "read_only": True}, commit=False)
         db.commit()
