@@ -5,11 +5,10 @@
 
 ## 1. Investigator access — what is and is not implemented
 
-- The login page has two explicit paths: a selectable **demo profile** and a **connected Flask bearer-token** session.
-- Demo profiles are presentation fixtures, not department accounts. They do not authenticate a person.
-- Connected access sends a bearer token to the backend. The frontend validates it by calling protected case/evidence list endpoints after a health check.
-- The Flask API exposes a protected `/api/me` endpoint returning the database-verified username and role. Tokens are provisioned through the CLI, expire after a configurable lifetime (12 hours by default), and can be revoked by username through the administrator CLI. There is still no username/password login, refresh flow, MFA, or institutional identity-provider integration.
-- A connected-session display name and role label are supplied by the user in the UI. They are **not server-verified identity claims**. Do not describe this as completed department-wide user account login.
+- The login page uses investigator ID and password fields and calls `POST /api/auth/login`; demo profile selection is not exposed on this connected login screen.
+- The backend verifies Argon2id password hashes and returns an expiring bearer token. The frontend immediately validates the session against protected API routes and retrieves the authoritative username and role from `GET /api/me`.
+- Tokens are stored only in JavaScript memory, expire after eight hours for password login, and can be revoked by signing out (current token) or the administrator CLI (all tokens for a username). CLI-provisioned legacy bearer tokens have a configurable expiry. There is no refresh flow, MFA or institutional identity-provider integration.
+- The displayed identity and role are taken from the backend response; users cannot choose a role in the connected login flow.
 - The token remains in JavaScript memory only. It is not written to localStorage, sessionStorage, URL parameters or application logs, and is cleared on sign-out or page reload.
 - React route protection is only a user-interface convenience. All access control must be enforced by the Flask API on every request.
 
@@ -36,7 +35,7 @@
 1. **Identity and authorisation:** integrate a managed institutional identity provider/MFA; verify all token expiry/revocation, role checks and per-case ACLs under concurrency and deployment conditions.
 2. **Upload boundary:** server-side request limits, strict allow-listed formats, magic-byte inspection, generated storage names, path-traversal protection, quarantine, atomic writes and failure cleanup.
 3. **Forensic processing isolation:** parsers in restricted workers with least privilege, resource/time limits, no unnecessary network access and hostile-file handling.
-4. **Evidence integrity and custody:** server-calculated digests, append-only custody events, actor identity, trusted timestamps, concurrency controls, independent verification and documented preservation.
+4. **Evidence integrity and custody:** server-calculated digests, hash-linked custody events, actor identity, trusted timestamps, database-enforced append-only controls, independent verification and documented preservation. The current implementation serializes hash-chain appends but does not make the SQLite event table immutable against a database administrator or filesystem-level modification.
 5. **Transport and deployment:** HTTPS, restrictive CORS, security headers/CSP, secure secret management, hardened runtime configuration and CSRF protection if cookie sessions are introduced.
 6. **Data governance:** encryption at rest, access logging, retention/deletion policy, backup/restore tests, redaction of secrets and sensitive metadata from logs.
 7. **AI and reporting:** treat evidence/retrieved content as untrusted, isolate prompt context, validate structured outputs, require investigator review, and prevent untrusted HTML or scripts in previews/exports.
@@ -64,3 +63,16 @@ This is an application-level authorization improvement, not a complete productio
 ## 10. Verified identity and token lifecycle implementation — 16 December 2026
 
 Connected sessions now retrieve the username and role from the protected `/api/me` endpoint. The frontend no longer sends a user-entered display name or role as identity. New CLI-created bearer tokens default to a 12-hour expiry (configurable between 1 and 720 hours); the database stores only token hashes, and administrators can revoke every token for a username with the `revoke-token` CLI command. Existing schema installations receive expiry/revocation columns; legacy tokens are assigned a 12-hour expiry based on their original creation timestamp. Backend regression tests cover verified identity, expiry and revocation. This is not a substitute for managed SSO/MFA or a browser password-login/refresh flow.
+
+
+## 10. Password login and current acceptance coverage — 17 December 2026
+
+The connected login UI now authenticates with investigator ID and password. The Flask backend uses Argon2id password hashes, issues an eight-hour bearer token, exposes the verified identity through `/api/me`, and revokes the current token on logout. This does not provide MFA, refresh tokens, managed SSO, account lockout or production identity governance.
+
+The validation workflow provisions a disposable synthetic investigator in an isolated runner database and starts the Flask API and processing worker for the real-browser acceptance suite. The Playwright real-API scenario exercises password login, case creation, multipart evidence acquisition, server-side integrity verification and background processing. The same suite retains mocked UI tests for isolated frontend error/interaction cases. CI results must be inspected for the latest commit; a configured test is not evidence of a passing test until its run completes.
+
+Keyboard focus styling covers buttons, inputs, selects, textareas, links and explicit tabindex targets, including forced-colour mode. Reduced-motion preferences are respected. Automated browser checks are a smoke test only: screen-reader announcements, meaningful heading structure, modal focus management, zoom/reflow and manual assistive-technology testing remain required before Phase 1 accessibility acceptance.
+
+## 11. Custody-chain concurrency and limitations — 17 December 2026
+
+Custody appends acquire a SQLite `BEGIN IMMEDIATE` write transaction before reading the previous event hash, serializing concurrent appends across the API and worker processes that share the same database. A process-local thread lock is also retained. This is a tamper-evident hash chain, not a digitally signed or externally anchored log; a privileged database/file administrator could rewrite the database and recompute the chain. Trusted timestamping, external anchoring, signed event identities, independent backups and restore verification remain production-hardening requirements.
