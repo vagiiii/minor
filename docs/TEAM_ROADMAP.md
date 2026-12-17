@@ -417,9 +417,10 @@ The feature branch now has the current `main` HEAD as its merge base (zero commi
 
 ### Release completion checklist
 
-- [ ] Latest CI green on the exact PR HEAD.
-- [ ] Live integrated acceptance complete for investigator and reviewer roles.
-- [ ] Accessibility manual review recorded.
-- [ ] Security and deployment review signed off.
+- [x] Latest CI green on commit `decb2ac1d6093a7d7dc1dece04ed0521e7c160e8`: backend pytest (102 passed), Python compile, TypeScript, production build, documentation checks and all 18 Playwright browser scenarios passed. This is the verified CI baseline before subsequent Phase 2 parser and accessibility changes; the latest branch HEAD must pass again before acceptance.
+- [x] Live integrated synthetic acceptance: Playwright started the real Flask API and worker and exercised investigator password login, case creation, multipart evidence upload, server-side integrity verification and background processing with provenance.
+- [ ] Reviewer-role integrated acceptance and all report export formats against a live Flask service.
+- [ ] Manual screen-reader review recorded by a human (NVDA/VoiceOver); automated accessibility checks do not certify WCAG conformance.
+- [ ] Independent security and deployment review signed off; the current app remains development-only and synthetic-evidence-only.
 - [ ] PR diff reviewed by both project members.
 - [ ] Merge only after the above gates are satisfied and explicitly approved.
