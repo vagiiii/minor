@@ -13,13 +13,13 @@ const webServers = [
   },
   ...(isCI ? [
     {
-      command: "cd .. && export PYTHONPATH=.. && export TRACEDF_DATA=$RUNNER_TEMP/trace-df-e2e-data && export TRACEDF_CORS_ORIGIN=http://127.0.0.1:5173 && flask --app minor:create_app run --host 127.0.0.1 --port 5000",
+      command: "cd .. && export PYTHONPATH=.. && export TRACEDF_DATA=$RUNNER_TEMP/trace-df-e2e-data && export TRACEDF_CORS_ORIGIN=http://127.0.0.1:5173 && python -c \"from minor import create_app; create_app().run(host='127.0.0.1', port=5000)\"",
       url: "http://127.0.0.1:5000/api/health",
       reuseExistingServer: false,
       timeout: 120_000,
     },
     {
-      command: "cd .. && export PYTHONPATH=.. && export TRACEDF_DATA=$RUNNER_TEMP/trace-df-e2e-data && flask --app minor:create_app worker --poll-seconds 1",
+      command: "cd .. && export PYTHONPATH=.. && export TRACEDF_DATA=$RUNNER_TEMP/trace-df-e2e-data && python -c \"from minor import create_app; app=create_app(); app.cli.main(args=['worker', '--poll-seconds', '1'])\"",
       url: "http://127.0.0.1:5000/api/health",
       reuseExistingServer: false,
       timeout: 120_000,
