@@ -291,3 +291,24 @@ def test_image_metadata_rejects_excessive_animation_frames(tmp_path, monkeypatch
     assert artifacts == []
     assert supported is False
     assert any("frame metadata safety limit" in item for item in limitations)
+
+
+def test_pdf_metadata_rejects_excessive_page_count(tmp_path, monkeypatch):
+    path = tmp_path / "many-pages.pdf"
+    path.write_bytes(b"%PDF-synthetic")
+
+    class FakeReader:
+        is_encrypted = False
+        metadata = {}
+
+        def __init__(self, *_args, **_kwargs): pass
+
+        @property
+        def pages(self):
+            return [None] * (metadata_module.MAX_PDF_PAGES + 1)
+
+    import pypdf
+    monkeypatch.setattr(pypdf, "PdfReader", FakeReader)
+    artifacts, limitations, supported = metadata_module._pdf(str(path))
+    assert supported is False
+    assert any("page metadata safety limit" in item for item in limitations)
