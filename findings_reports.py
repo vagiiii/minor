@@ -22,9 +22,9 @@ def _finding(row, db):
     item = dict(row)
     item["limitations"] = json.loads(item.pop("limitations_json"))
     item["sources"] = [dict(source) for source in db.execute(
-        """SELECT fs.evidence_id, fs.artifact_id, fs.rationale, e.original_name
+        """SELECT fs.evidence_id, fs.artifact_id, fs.rationale, e.original_name, (e.deleted_at IS NOT NULL) AS withdrawn
            FROM finding_sources fs JOIN evidence e ON e.evidence_id=fs.evidence_id
-           WHERE fs.finding_id=? AND e.deleted_at IS NULL ORDER BY fs.id""", (item["finding_id"],))]
+           WHERE fs.finding_id=? ORDER BY fs.id""", (item["finding_id"],))]
     item["reviews"] = [dict(review) for review in db.execute(
         "SELECT decision, reviewer, note, created_at FROM finding_reviews WHERE finding_id=? ORDER BY id",
         (item["finding_id"],))]
