@@ -195,3 +195,45 @@ def test_docx_metadata_rejects_high_compression_ratio_archive(tmp_path):
     assert supported is False
     assert artifacts == []
     assert any("compression-ratio limit" in item for item in limitations)
+
+
+def test_iso6709_parser_rejects_valid_prefix_with_trailing_garbage():
+    assert parse_iso6709("+37.3317-122.0307/attacker-suffix") is None
+    assert parse_iso6709("prefix+37.3317-122.0307/") is None
+    assert parse_iso6709("+90.0000-180.0000/") == (90.0, -180.0)
+
+
+def test_image_exif_gps_rejects_out_of_range_coordinates(tmp_path, monkeypatch):
+    path = tmp_path / "invalid-gps.jpg"
+    _make_image(path)
+
+    class FakeExif(dict):
+        def get_ifd(self, _tag):
+            return {
+                2: (91.0, 0.0, 0.0),
+                4: (181.0, 0.0, 0.0),
+                1: "N",
+                3: "E",
+            }
+
+    class FakeImage:
+        format = "JPEG"
+        width = 32
+        height = 24
+        mode = "RGB"
+        n_frames = 1
+
+        def __enter__(self): return self
+        def __exit__(self, *_args): return False
+        def getexif(self): return FakeExif({34853: 1})
+
+    class FakePILImage:
+        @staticmethod
+        def open(_path): return FakeImage()
+
+    import PIL
+    monkeypatch.setattr(PIL, "Image", FakePILImage, raising=False)
+    artifacts, limitations, supported = metadata_module._image(str(path))
+    assert supported is True
+    assert not any(row[0] == "gps_coordinate" for row in artifacts)
+    assert any("invalid or incomplete" in item for item in limitations)
