@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Bell, Bot, ChevronDown, ChevronRight, CircleHelp, Clock3,
   FileChartColumn, FileCheck2, FileClock, FolderKanban, Fingerprint,
@@ -88,6 +88,9 @@ function App() {
     return path !== "/" && path !== "/login" ? path : "/dashboard";
   });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
+  const mobileCloseButtonRef = useRef<HTMLButtonElement>(null);
+  const hadMobileNavOpen = useRef(false);
   const [motionEnabled, setMotionEnabled] = useState(true);
   const [density, setDensity] = useState<"Comfortable" | "Compact">("Comfortable");
   const systemPrefersReducedMotion = useReducedMotion();
@@ -159,6 +162,21 @@ function App() {
     }
   }, [session, route.kind, requestedPath]);
 
+  useEffect(() => {
+    if (!mobileNavOpen) {
+      if (hadMobileNavOpen.current) mobileMenuButtonRef.current?.focus();
+      hadMobileNavOpen.current = false;
+      return;
+    }
+    hadMobileNavOpen.current = true;
+    mobileCloseButtonRef.current?.focus();
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileNavOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [mobileNavOpen]);
+
   const activePath = routePath(route);
   const title = route.kind === "dashboard" ? "Investigator dashboard"
     : route.kind === "cases" ? "Cases log"
@@ -182,11 +200,11 @@ function App() {
   return (
     <div className={"app-shell " + (density === "Compact" ? "density-compact " : "") + (!motionEnabled ? "motion-disabled" : "")}>
       <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
-      <aside className={"sidebar " + (mobileNavOpen ? "sidebar-open" : "")}>
+      <aside id="main-sidebar" className={"sidebar " + (mobileNavOpen ? "sidebar-open" : "")}>
         <div className="brand-row">
           <div className="brand-mark"><Hexagon size={22} strokeWidth={1.7}/><span/></div>
           <div><div className="brand-name">TRACE<span>-DF</span></div><div className="brand-caption">FORENSIC INTELLIGENCE</div></div>
-          <button className="icon-button mobile-close" aria-label="Close navigation" onClick={()=>setMobileNavOpen(false)}><X size={18}/></button>
+          <button ref={mobileCloseButtonRef} className="icon-button mobile-close" aria-label="Close navigation" onClick={()=>setMobileNavOpen(false)}><X size={18}/></button>
         </div>
         <div className="workspace-switcher"><div className="workspace-avatar">TF</div><div className="workspace-copy"><strong>Investigation unit</strong><span>{session.mode === "api" ? "Connected API workspace" : "Academic demo workspace"}</span></div><ChevronDown size={15}/></div>
         <nav className="main-nav" aria-label="Main navigation">
@@ -210,7 +228,7 @@ function App() {
       {mobileNavOpen&&<button className="mobile-backdrop" aria-label="Close navigation" onClick={()=>setMobileNavOpen(false)}/>}
       <main className="main-area">
         <header className="topbar">
-          <div className="breadcrumbs"><button className="mobile-menu icon-button" aria-label="Open navigation" onClick={()=>setMobileNavOpen(true)}><Menu size={19}/></button><span>TRACE-DF</span><ChevronRight size={14}/><strong>{title}</strong><span className="topbar-separator">/</span><span className="environment-label">{session.mode === "api" ? "CONNECTED API" : "DEMO SESSION"}</span></div>
+          <div className="breadcrumbs"><button ref={mobileMenuButtonRef} className="mobile-menu icon-button" aria-label="Open navigation" aria-controls="main-sidebar" aria-expanded={mobileNavOpen} onClick={()=>setMobileNavOpen(true)}><Menu size={19}/></button><span>TRACE-DF</span><ChevronRight size={14}/><strong>{title}</strong><span className="topbar-separator">/</span><span className="environment-label">{session.mode === "api" ? "CONNECTED API" : "DEMO SESSION"}</span></div>
           <div className="topbar-actions"><span className="topbar-scope-label">{route.kind==="case" ? route.caseId : session.profile.displayName}</span><button className="icon-button notification-button" aria-label="Notifications unavailable in this build" title="Notifications require a backend event service" disabled><Bell size={17}/></button><button type="button" className="topbar-avatar topbar-profile-button" onClick={()=>navigate("/profile")} aria-label="Open investigator profile">{session.profile.initials}</button><button type="button" className="icon-button topbar-signout" onClick={handleSignOut} title="Sign out"><LogOut size={16}/></button></div>
         </header>
         <div className="page-content">
