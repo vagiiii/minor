@@ -223,34 +223,53 @@ def _docx(path: str):
 
 
 def _audio(path: str):
+    """Read audio container metadata only through bounded FFprobe subprocess execution."""
     artifacts, limitations = [], []
+    executable = shutil.which("ffprobe")
+    if not executable:
+        return artifacts, [
+            "Audio metadata extraction is unavailable: install FFprobe. In-process Mutagen parsing is disabled for untrusted evidence because it has no enforceable parser timeout."
+        ], False
+    command = [
+        executable, "-v", "error",
+        "-probesize", "10M", "-analyzeduration", "10M", "-max_alloc", "64M",
+        "-show_entries",
+        "format=format_name,format_long_name,duration,size,bit_rate:"
+        "stream=index,codec_type,codec_name,sample_rate,channels,channel_layout,duration,bit_rate",
+        "-show_format", "-show_streams", "-of", "json", path,
+    ]
     try:
-        import mutagen
-    except ImportError:
-        return artifacts, ["Audio metadata adapter unavailable: install mutagen."], False
-    try:
-        audio = mutagen.File(path, easy=False)
-        if audio is None:
-            return artifacts, ["Mutagen could not identify the audio container."], False
-        info = getattr(audio, "info", None)
-        fields = {
-            "Audio duration seconds": getattr(info, "length", None),
-            "Audio bitrate bits per second": getattr(info, "bitrate", None),
-            "Audio sample rate Hz": getattr(info, "sample_rate", None),
-            "Audio channels": getattr(info, "channels", None),
-            "Audio codec": type(info).__name__ if info is not None else None,
-        }
-        for key, value in fields.items():
-            row = _artifact(key, value, "audio")
-            if row: artifacts.append(row)
-        tags = getattr(audio, "tags", None)
-        if tags:
-            for key, value in itertools.islice(tags.items(), MAX_METADATA_ITEMS):
-                row = _artifact(f"Audio tag: {key}", value, "audio")
-                if row: artifacts.append(row)
-    except Exception as exc:
-        return artifacts, [f"Audio metadata parsing failed safely: {type(exc).__name__}."], False
-    return artifacts[:MAX_METADATA_ITEMS], limitations, True
+        completed = subprocess.run(
+            command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, timeout=15, check=False, shell=False,
+        )
+        if completed.returncode != 0:
+            return artifacts, ["FFprobe could not parse this audio file; check its container/codec."], False
+        if len(completed.stdout) > 1024 * 1024:
+            return artifacts, ["FFprobe audio metadata response exceeded the 1 MiB safety limit."], False
+        payload = json.loads(completed.stdout.decode("utf-8"))
+        fmt = payload.get("format") or {}
+        for key in ("format_name", "format_long_name", "duration", "size", "bit_rate"):
+            row = _artifact(f"Audio container: {key}", fmt.get(key), "audio")
+            if row:
+                artifacts.append(row)
+        streams = payload.get("streams") or []
+        if len(streams) > 32:
+            limitations.append("Audio stream count exceeded the 32-stream metadata limit; additional streams were omitted.")
+        for index, stream in enumerate(streams[:32]):
+            prefix = f"Audio stream {index + 1}"
+            for key in ("codec_type", "codec_name", "sample_rate", "channels",
+                        "channel_layout", "duration", "bit_rate"):
+                row = _artifact(f"{prefix}: {key}", stream.get(key), "audio")
+                if row:
+                    artifacts.append(row)
+        if not artifacts:
+            return artifacts, ["FFprobe returned no readable audio metadata fields."], False
+        return artifacts[:MAX_METADATA_ITEMS], limitations, True
+    except subprocess.TimeoutExpired:
+        return artifacts, ["FFprobe exceeded the 15-second audio metadata extraction time limit."], False
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return artifacts, [f"FFprobe audio metadata extraction failed safely: {type(exc).__name__}."], False
 
 
 
