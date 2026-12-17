@@ -9,7 +9,7 @@ test("real Flask vertical slice: password login, case, evidence, integrity, proc
   await page.getByRole("button", { name: /Sign in securely/ }).click();
 
   await expect(page.getByRole("button", { name: "Cases log", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Cases log" }).click();
+  await page.getByRole("button", { name: "Cases log", exact: true }).click();
   await page.getByRole("button", { name: "New case" }).click();
   await page.getByLabel("Case title").fill("Real Flask Acceptance Case");
   await page.getByLabel("Investigation category").selectOption({ label: "Endpoint investigation" });
