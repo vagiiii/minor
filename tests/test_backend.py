@@ -84,6 +84,27 @@ def test_health_is_public_and_case_routes_require_auth(client):
     assert client.get("/api/cases").status_code == 401
 
 
+def test_security_headers_and_no_store_are_applied_to_api_responses(client):
+    response = client.get("/api/health")
+    assert response.status_code == 200
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["Referrer-Policy"] == "no-referrer"
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["Permissions-Policy"] == "camera=(), microphone=(), geolocation=()"
+
+
+def test_authorization_middleware_rejects_non_object_json_without_server_error(client, admin_token):
+    response = client.post(
+        "/api/processing/enqueue",
+        data='["not", "an", "object"]',
+        content_type="application/json",
+        headers=headers(admin_token),
+    )
+    assert response.status_code == 400
+    assert response.get_json()["error"]
+
+
 def test_case_lifecycle_and_role_restrictions(client, admin_token, reviewer_token):
     case_id = create_case(client, admin_token)
     assigned_reviewer = client.post(
