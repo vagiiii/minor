@@ -24,7 +24,7 @@ def _finding(row, db):
     item["sources"] = [dict(source) for source in db.execute(
         """SELECT fs.evidence_id, fs.artifact_id, fs.rationale, e.original_name
            FROM finding_sources fs JOIN evidence e ON e.evidence_id=fs.evidence_id
-           WHERE fs.finding_id=? ORDER BY fs.id""", (item["finding_id"],))]
+           WHERE fs.finding_id=? AND e.deleted_at IS NULL ORDER BY fs.id""", (item["finding_id"],))]
     item["reviews"] = [dict(review) for review in db.execute(
         "SELECT decision, reviewer, note, created_at FROM finding_reviews WHERE finding_id=? ORDER BY id",
         (item["finding_id"],))]
@@ -67,7 +67,7 @@ def create_finding(case_id):
         if not isinstance(source, dict) or not isinstance(source.get("evidence_id"), str):
             return err("each source requires an evidence_id")
         evidence = db.execute(
-            "SELECT evidence_id FROM evidence WHERE evidence_id=? AND case_id=?",
+            "SELECT evidence_id FROM evidence WHERE evidence_id=? AND case_id=? AND deleted_at IS NULL",
             (source["evidence_id"], case_id),
         ).fetchone()
         if not evidence:
@@ -75,7 +75,7 @@ def create_finding(case_id):
         artifact_id = source.get("artifact_id")
         if artifact_id is not None and not db.execute(
             """SELECT 1 FROM artifacts a JOIN evidence e ON e.evidence_id=a.evidence_id
-               WHERE a.id=? AND a.evidence_id=? AND e.case_id=?""",
+               WHERE a.id=? AND a.evidence_id=? AND e.case_id=? AND e.deleted_at IS NULL""",
             (artifact_id, source["evidence_id"], case_id),
         ).fetchone():
             return err("artifact must belong to the referenced evidence and case")
@@ -129,7 +129,7 @@ def revise_finding(finding_id):
         return err("limitations must be a list of strings up to 1000 characters each")
     if sources is None:
         sources = [dict(item) for item in db.execute(
-            "SELECT evidence_id, artifact_id, rationale FROM finding_sources WHERE finding_id=? ORDER BY id",
+            "SELECT fs.evidence_id, fs.artifact_id, fs.rationale FROM finding_sources fs JOIN evidence e ON e.evidence_id=fs.evidence_id WHERE fs.finding_id=? AND e.deleted_at IS NULL ORDER BY fs.id",
             (finding_id,))]
     if not isinstance(sources, list) or not sources:
         return err("at least one evidence source reference is required")
