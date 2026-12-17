@@ -22,10 +22,18 @@ DATE_FORMATS = (
 
 
 def _parse_date(value: str):
+    """Parse common metadata dates without silently discarding timezone offsets."""
     value = str(value or "").replace("'", "").strip()
+    if not value:
+        return None
+    iso_value = value[:-1] + "+00:00" if value.endswith(("Z", "z")) else value
+    try:
+        return datetime.fromisoformat(iso_value)
+    except ValueError:
+        pass
     for date_format in DATE_FORMATS:
         try:
-            return datetime.strptime(value[:19], date_format)
+            return datetime.strptime(value, date_format)
         except ValueError:
             continue
     return None
@@ -166,7 +174,15 @@ def analyse_metadata(artifacts, filename: str, mime: str):
     created = lower_keys.get("creation date") or lower_keys.get("created")
     modified = lower_keys.get("modified date") or lower_keys.get("modified")
     created_dt, modified_dt = _parse_date(created), _parse_date(modified)
-    if created_dt and modified_dt and modified_dt < created_dt:
+    comparable_timestamps = bool(created_dt and modified_dt) and (
+        (created_dt.tzinfo is None and modified_dt.tzinfo is None)
+        or (created_dt.tzinfo is not None and modified_dt.tzinfo is not None)
+    )
+    if comparable_timestamps and created_dt.tzinfo is not None:
+        from datetime import timezone
+        created_dt = created_dt.astimezone(timezone.utc)
+        modified_dt = modified_dt.astimezone(timezone.utc)
+    if comparable_timestamps and modified_dt < created_dt:
         add(
             "TIMESTAMP_ORDER_INCONSISTENT",
             "Document modification timestamp precedes its creation timestamp",
