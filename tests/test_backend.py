@@ -1932,3 +1932,47 @@ def test_evidence_detail_verification_and_custody_are_case_membership_scoped(cli
     assert client.get(f"/api/evidence/{evidence_id}", headers=headers(reviewer_token)).status_code == 200
     assert client.post(f"/api/evidence/{evidence_id}/verify", headers=headers(reviewer_token)).status_code == 200
     assert client.get(f"/api/evidence/{evidence_id}/custody", headers=headers(reviewer_token)).status_code == 200
+
+
+def test_case_withdrawal_is_admin_only_audited_and_retains_evidence(client, admin_token, reviewer_token, app):
+    case_id = create_case(client, admin_token, "Withdrawn synthetic case")
+    uploaded = upload_text(client, admin_token, case_id, b"retained forensic evidence\n")
+    assert uploaded.status_code == 201
+    evidence_id = uploaded.get_json()["evidence_id"]
+
+    forbidden = client.delete(f"/api/cases/{case_id}", headers=headers(reviewer_token))
+    assert forbidden.status_code == 403
+    response = client.delete(f"/api/cases/{case_id}", headers=headers(admin_token))
+    assert response.status_code == 200
+    assert response.get_json()["records_retained"] is True
+    assert client.get(f"/api/cases/{case_id}", headers=headers(admin_token)).status_code == 404
+    assert all(row["case_id"] != case_id for row in client.get("/api/cases", headers=headers(admin_token)).get_json())
+
+    with app.app_context():
+        from minor.db import get_db
+        db = get_db()
+        stored = db.execute("SELECT sha256, deleted_at FROM evidence WHERE evidence_id=?", (evidence_id,)).fetchone()
+        assert stored["sha256"] == uploaded.get_json()["sha256"]
+        assert stored["deleted_at"] is None
+        assert db.execute("SELECT 1 FROM custody_events WHERE case_id=? AND action='case_withdrawn'", (case_id,)).fetchone()
+
+
+def test_evidence_withdrawal_hides_item_but_preserves_original_hash_and_custody(client, admin_token, app):
+    case_id = create_case(client, admin_token)
+    uploaded = upload_text(client, admin_token, case_id, b"withdrawal fixture bytes\n")
+    assert uploaded.status_code == 201
+    evidence_id = uploaded.get_json()["evidence_id"]
+    response = client.delete(f"/api/evidence/{evidence_id}", headers=headers(admin_token))
+    assert response.status_code == 200
+    assert response.get_json()["original_retained"] is True
+    assert client.get(f"/api/evidence/{evidence_id}", headers=headers(admin_token)).status_code == 404
+    assert all(row["evidence_id"] != evidence_id for row in client.get(f"/api/evidence?case_id={case_id}", headers=headers(admin_token)).get_json())
+    with app.app_context():
+        from minor.db import get_db
+        db = get_db()
+        stored = db.execute("SELECT sha256, status, deleted_at, stored_name FROM evidence WHERE evidence_id=?", (evidence_id,)).fetchone()
+        assert stored["sha256"] == uploaded.get_json()["sha256"]
+        assert stored["status"] == "withdrawn"
+        assert stored["deleted_at"] is not None
+        assert (app.config["QUARANTINE_DIR"] / stored["stored_name"]).exists()
+        assert db.execute("SELECT 1 FROM custody_events WHERE evidence_id=? AND action='evidence_withdrawn'", (evidence_id,)).fetchone()
