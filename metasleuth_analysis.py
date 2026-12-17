@@ -5,7 +5,6 @@ are leads for examiner review, never proof of tampering or attribution.
 """
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 SIGNATURES = (
