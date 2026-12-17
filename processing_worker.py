@@ -35,10 +35,12 @@ def process_next_job(app):
             return False
 
         run_id = None
+        case_id = None
         try:
             ev = get_evidence(db, job["evidence_id"])
             if not ev:
                 raise RuntimeError("Evidence record no longer exists or has been withdrawn.")
+            case_id = ev["case_id"]
             integrity = check_integrity(db, ev, job["created_by"])
             if not integrity["match"]:
                 record(db, ev["case_id"], ev["evidence_id"], "processing_refused",
@@ -106,7 +108,7 @@ def process_next_job(app):
                 (str(exc)[:1000], now_iso(), job["job_id"]),
             )
             try:
-                record(db, None, job["evidence_id"], "processing_job_failed", job["created_by"],
+                record(db, case_id, job["evidence_id"], "processing_job_failed", job["created_by"],
                        {"job_id": job["job_id"], "run_id": run_id, "error": str(exc)[:500]})
             except Exception:
                 pass
