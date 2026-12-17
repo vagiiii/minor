@@ -89,7 +89,7 @@ async function enterConnectedMode(page: Page) {
   await page.getByRole("button", { name: /Sign in securely/ }).click();
 }
 
-test("protects a case deep link, supports keyboard login and saves a demo-only evidence draft", async ({ page }) => {
+test("protects deep links and requires investigator credentials without exposing demo access", async ({ page }) => {
   let unexpectedApiRequests = 0;
   await page.route(API_BASE + "/**", async (route) => {
     unexpectedApiRequests += 1;
@@ -97,41 +97,21 @@ test("protects a case deep link, supports keyboard login and saves a demo-only e
       status: 500,
       contentType: "application/json",
       headers: CORS_HEADERS,
-      body: JSON.stringify({ error: "Demo mode must not call the API." }),
+      body: JSON.stringify({ error: "No API request is expected before sign-in." }),
     });
   });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/cases/TRC-2026-001/evidence");
 
   await expect(page.getByRole("heading", { name: "Welcome back." })).toBeVisible();
+  await expect(page.getByLabel("Investigator ID")).toBeVisible();
+  await expect(page.getByLabel("Password")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Sign in securely/ })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /Enter demo workspace/i })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Vaidika Rai/ })).toHaveCount(0);
   expect(await page.evaluate(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(true);
-
-  const investigatorChoice = page.getByRole("button", { name: /Vaidika Rai/ });
-  await investigatorChoice.focus();
-  await page.keyboard.press("Enter");
-  await expect(investigatorChoice).toHaveAttribute("aria-pressed", "true");
-
-  const enterButton = page.getByRole("button", { name: /Enter demo workspace/ });
-  await enterButton.focus();
-  await page.keyboard.press("Enter");
-
-  await expect(page).toHaveURL(/\/cases\/TRC-2026-001\/evidence$/);
-  await expect(page.getByRole("heading", { name: /Northstar \/ Device Cluster/ })).toBeVisible();
-  await page.getByRole("button", { name: "Add evidence draft" }).click();
-  await expect(page.getByRole("heading", { name: "Register evidence metadata" })).toBeVisible();
-
-  await page.getByLabel("Evidence name").fill("playwright-demo-evidence.txt");
-  await page.getByLabel("Source / acquisition location").fill("Synthetic Playwright training fixture");
-  await page.getByLabel("Collected by").fill("Vaidika Rai");
-  await page.getByLabel("Acquired at").fill("2026-12-15T08:30");
-  await page.getByRole("button", { name: "Save local draft" }).click();
-
-  await expect(page.getByText(/Local metadata draft saved/)).toBeVisible();
-  await expect(page.getByText("playwright-demo-evidence.txt")).toBeVisible();
-  await expect(page.getByText("Local draft — not uploaded")).toBeVisible();
   expect(unexpectedApiRequests).toBe(0);
 });
-
 test("uses the shared case register to upload synthetic evidence and display the server verification result", async ({ page }) => {
   let uploadedEvidence: typeof TEST_EVIDENCE | null = null;
   let verifyCalls = 0;
