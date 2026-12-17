@@ -23,6 +23,10 @@ def record(db, case_id, evidence_id, action, actor, details=None, commit=True):
     """Append an event and COMMIT. Returns the new event hash."""
     details = details or {}
     with _lock:
+        # SQLite's RESERVED write lock serializes writers across the API and the
+        # separate processing-worker process, not merely threads in this process.
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
         last = db.execute("SELECT event_hash FROM custody_events ORDER BY id DESC LIMIT 1").fetchone()
         prev = last["event_hash"] if last else GENESIS
         ts = now_iso()
