@@ -84,6 +84,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [uploadNotice, setUploadNotice] = useState("");
   const [verificationResults, setVerificationResults] = useState<Record<string, {status:string;match:boolean|null;checkedAt:string}>>({});
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
+  const [withdrawingEvidenceId, setWithdrawingEvidenceId] = useState<string | null>(null);
   const [timelineQuery, setTimelineQuery] = useState("");
   const [timelineFilter, setTimelineFilter] = useState("All");
   const [selectedTimelineId, setSelectedTimelineId] = useState<string | null>(null);
@@ -752,6 +753,19 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     setUploadNotice("Local metadata draft saved. The file itself was not read, copied, hashed or uploaded.");
   };
 
+  const withdrawEvidence = async (record: EvidenceListItem) => {
+    if (!session?.api || record.origin !== "api" || withdrawingEvidenceId) return;
+    if (!window.confirm("Withdraw " + record.id + " from active analysis? The original file, fingerprints, processing history and custody records will be retained.")) return;
+    setWithdrawingEvidenceId(record.id); setUploadError(""); setUploadNotice("");
+    try {
+      await session.api.deleteEvidence(record.id);
+      await refreshSessionData();
+      setEventsRevision((value) => value + 1);
+      setUploadNotice(record.id + " was withdrawn from active use. Original bytes and forensic provenance were retained.");
+    } catch (error) { setUploadError(error instanceof Error ? error.message : "Evidence withdrawal failed."); }
+    finally { setWithdrawingEvidenceId(null); }
+  };
+
   const verifyEvidence = async (evidenceId: string) => {
     if (!session?.api) return;
     setVerifyingId(evidenceId);
@@ -830,7 +844,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
             </div>
             <span>{record.size}</span>
             <span className={record.isDraft?"module-tag tag-amber":record.origin==="api"?"case-status-chip case-status-active":"module-tag"}>{record.status}</span>
-            {record.origin==="api"&&session?.api&&<button type="button" className="secondary-button evidence-verify-button" disabled={verifyingId===record.id} onClick={()=>void verifyEvidence(record.id)}>{verifyingId===record.id?"Verifying…":"Verify integrity"}</button>}
+            {record.origin==="api"&&session?.api&&<><button type="button" className="secondary-button evidence-verify-button" disabled={verifyingId===record.id||withdrawingEvidenceId!==null} onClick={()=>void verifyEvidence(record.id)}>{verifyingId===record.id?"Verifying…":"Verify integrity"}</button>{(session.profile.role==="admin"||session.profile.role==="investigator")&&<button type="button" className="secondary-button evidence-verify-button" disabled={withdrawingEvidenceId!==null} onClick={()=>void withdrawEvidence(record)}>{withdrawingEvidenceId===record.id?"Withdrawing…":"Delete evidence"}</button>}</>}
           </article>)}</div> : <EmptyCaseState title="No evidence registered in this case" detail="Use the evidence intake form to upload to the connected Flask API or prepare a metadata-only demo draft."/>}
           <div className="module-callout"><ShieldCheck size={16}/><div><strong>{session?.mode==="api"?"Server-side integrity verification":"Demo evidence is not integrity verified"}</strong><span>{session?.mode==="api"?"SHA-256 is calculated by the backend at acquisition and rechecked against the stored original. A mismatch, missing original or failed request must be investigated.":"No file is uploaded, hashed or stored by this demo preview. Never enter real evidence in demo mode."}</span></div></div>
         </section>}
