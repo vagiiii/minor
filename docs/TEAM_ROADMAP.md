@@ -408,3 +408,9 @@ See [FRONTEND_IMPLEMENTATION_PLAN.md](FRONTEND_IMPLEMENTATION_PLAN.md) for the f
 ### Shared first checkpoint
 
 Both teammates sign off on the initial case and evidence API contract before the first end-to-end integration.
+
+
+### Latest acceptance additions — 17 December 2026
+- [x] Added Playwright acceptance covering mobile (390px), tablet (768px) and desktop (1280px) horizontal overflow, reduced-motion mode, and keyboard activation of the mobile navigation open/close controls.
+- [ ] Run and pass this new browser acceptance test on the latest branch head; a committed test is not a passed test.
+- [ ] Complete a manual screen-reader and focus-order review; automated viewport/keyboard checks do not replace assistive-technology testing.
