@@ -68,17 +68,26 @@ def _image(path: str):
                     row = _artifact(name, value, source)
                     if row: artifacts.append(row)
                 lat, lon = decoded.get("GPSLatitude"), decoded.get("GPSLongitude")
-                if lat and lon and len(lat) == 3 and len(lon) == 3:
+                if lat is not None or lon is not None:
                     try:
+                        if not (isinstance(lat, (tuple, list)) and len(lat) == 3
+                                and isinstance(lon, (tuple, list)) and len(lon) == 3):
+                            raise ValueError("incomplete GPS coordinate")
                         latitude = sum(float(v) / divisor for v, divisor in zip(lat, (1, 60, 3600)))
                         longitude = sum(float(v) / divisor for v, divisor in zip(lon, (1, 60, 3600)))
-                        if str(decoded.get("GPSLatitudeRef", "N")).upper() == "S": latitude = -latitude
-                        if str(decoded.get("GPSLongitudeRef", "E")).upper() == "W": longitude = -longitude
+                        lat_ref = str(decoded.get("GPSLatitudeRef", "N")).upper()
+                        lon_ref = str(decoded.get("GPSLongitudeRef", "E")).upper()
+                        if lat_ref not in ("N", "S") or lon_ref not in ("E", "W"):
+                            raise ValueError("invalid GPS hemisphere reference")
+                        if lat_ref == "S": latitude = -latitude
+                        if lon_ref == "W": longitude = -longitude
+                        if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+                            raise ValueError("GPS coordinate outside valid range")
                         artifacts.append(("gps_coordinate", f"{latitude:.6f}, {longitude:.6f}", None, None,
                                           {"latitude": latitude, "longitude": longitude,
                                            "source_format": source, "source_tag": "EXIF GPS"}))
-                    except (TypeError, ValueError, ZeroDivisionError):
-                        limitations.append("Image GPS tags were present but could not be normalised.")
+                    except (TypeError, ValueError, ZeroDivisionError, OverflowError):
+                        limitations.append("Image GPS tags were present but invalid or incomplete; no coordinate was emitted.")
     except Exception as exc:
         return artifacts, [f"Image metadata parsing failed safely: {type(exc).__name__}."], False
     return artifacts[:MAX_METADATA_ITEMS], limitations, True
@@ -211,7 +220,7 @@ def _parse_iso6709(value):
     if isinstance(value, bytes):
         value = value.decode("utf-8", "replace")
     text = str(value or "").strip()
-    match = re.search(
+    match = re.fullmatch(
         r"([+-]\d{1,3}(?:\.\d+)?)([+-]\d{1,3}(?:\.\d+)?)(?:[+-]\d+(?:\.\d+)?)?/?",
         text,
     )
