@@ -89,3 +89,45 @@ def test_quicktime_iso6709_location_is_parsed_and_bounded():
     assert parse_iso6709("+37.3317-122.0307+000.000/") == (37.3317, -122.0307)
     assert parse_iso6709("+91.0000+181.0000/") is None
     assert parse_iso6709("no location tag") is None
+
+
+def test_metadata_triage_is_cautious_about_missing_exif(tmp_path):
+    path = tmp_path / "screenshot.jpg"
+    _make_image(path)
+    ident = forensic.identify(path.read_bytes()[:4096], path.name)
+    ident["filename"] = path.name
+    result = forensic.process_file(path, ident, forensic.PROFILES["full"],
+                                   forensic.parse_tz("UTC"), 2026, 50 * 1024 * 1024)
+    indicators = [row for row in result["artifacts"] if row[0] == "forensic_indicator"]
+    assert any(row[4]["indicator_id"] == "IMAGE_EXIF_ABSENT" for row in indicators)
+    assert all("does not indicate deliberate sanitisation" in row[4]["caveat"]
+               for row in indicators if row[4]["indicator_id"] == "IMAGE_EXIF_ABSENT")
+    assessment = next(row for row in result["artifacts"] if row[0] == "metadata_risk_assessment")
+    assert assessment[4]["requires_human_review"] is True
+    assert assessment[4]["score"] <= 20
+
+
+def test_pdf_metadata_triage_reports_missing_authoring_fields_without_claiming_tampering(tmp_path):
+    path = tmp_path / "minimal.pdf"
+    writer = PdfWriter()
+    writer.add_blank_page(width=100, height=100)
+    with path.open("wb") as stream:
+        writer.write(stream)
+    result = extract_metadata(str(path), path.name)
+    from_package = importlib.import_module(REPO_ROOT.name + ".metadata_analysis")
+    triage = from_package.analyse_metadata(result["artifacts"], path.name, "application/pdf")
+    ids = [row[4]["indicator_id"] for row in triage if row[0] == "forensic_indicator"]
+    assert "PDF_AUTHORING_FIELDS_ABSENT" in ids
+    assert any("not proof" in row[4]["caveat"].lower() or "common" in row[4]["caveat"].lower()
+               for row in triage if row[0] == "forensic_indicator")
+
+
+def test_metadata_triage_flags_inconsistent_document_timestamps():
+    from_package = importlib.import_module(REPO_ROOT.name + ".metadata_analysis")
+    artifacts = [
+        ("file_metadata", "2026-05-02T10:00:00", None, None, {"key": "Creation Date"}),
+        ("file_metadata", "2026-05-01T10:00:00", None, None, {"key": "Modified Date"}),
+    ]
+    triage = from_package.analyse_metadata(artifacts, "training.pdf", "application/pdf")
+    assert any(row[4]["indicator_id"] == "TIMESTAMP_ORDER_INCONSISTENT"
+               for row in triage if row[0] == "forensic_indicator")
