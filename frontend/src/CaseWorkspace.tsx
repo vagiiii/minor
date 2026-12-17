@@ -183,9 +183,9 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     // Single-source finding records cannot faithfully represent a multi-evidence correlation.
     if (uniqueEvidenceIds.length !== 1) return null;
     const evidenceId = uniqueEvidenceIds[0];
-    const artifactValue = finding.artifact_id ?? sourceRefs.find((ref) => /^\\d+$/.test(ref));
+    const artifactValue = finding.artifact_id ?? sourceRefs.find((ref) => /^\d+$/.test(ref));
     const artifactId = typeof artifactValue === "number" && Number.isSafeInteger(artifactValue) && artifactValue > 0
-      ? artifactValue : typeof artifactValue === "string" && /^\\d+$/.test(artifactValue) ? Number(artifactValue) : undefined;
+      ? artifactValue : typeof artifactValue === "string" && /^\d+$/.test(artifactValue) ? Number(artifactValue) : undefined;
     const title = typeof finding.title === "string" ? finding.title.trim()
       : typeof finding.kind === "string" ? "Agent observation: " + finding.kind.replaceAll("_", " ")
       : typeof finding.classification === "string" ? "Agent " + finding.classification : "";
