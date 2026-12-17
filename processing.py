@@ -205,13 +205,16 @@ def list_processing_jobs():
 @require_role()
 def list_runs():
     db, evidence_id = get_db(), request.args.get("evidence_id")
-    sql = ("SELECT r.* FROM processing_runs r JOIN evidence e ON e.evidence_id=r.evidence_id")
+    if evidence_id and not get_evidence(db, evidence_id):
+        return err("evidence not found or withdrawn", 404)
+    sql = ("SELECT r.* FROM processing_runs r JOIN evidence e ON e.evidence_id=r.evidence_id "
+           "JOIN cases c ON c.case_id=e.case_id WHERE e.deleted_at IS NULL AND c.deleted_at IS NULL")
     args = []
     if g.role != "admin":
-        sql += " JOIN case_members m ON m.case_id=e.case_id WHERE m.username=?"
+        sql += " AND EXISTS (SELECT 1 FROM case_members m WHERE m.case_id=e.case_id AND m.username=?)"
         args.append(g.user)
     if evidence_id:
-        sql += (" AND e.evidence_id=?" if args else " WHERE e.evidence_id=?")
+        sql += " AND e.evidence_id=?"
         args.append(evidence_id)
     rows = db.execute(sql + " ORDER BY r.id", args)
     return jsonify([run_dict(r) for r in rows])
@@ -255,7 +258,11 @@ def list_artifacts():
         if evidence_id and run["evidence_id"] != evidence_id:
             return err("resource not found", 404)
         evidence_id = run["evidence_id"]
-    evidence = db.execute("SELECT case_id FROM evidence WHERE evidence_id=?", (evidence_id,)).fetchone()
+    evidence = db.execute(
+        "SELECT e.case_id FROM evidence e JOIN cases c ON c.case_id=e.case_id "
+        "WHERE e.evidence_id=? AND e.deleted_at IS NULL AND c.deleted_at IS NULL",
+        (evidence_id,),
+    ).fetchone()
     if not evidence or (g.role != "admin" and not db.execute(
         "SELECT 1 FROM case_members WHERE case_id=? AND username=?",
         (evidence["case_id"], g.user),
