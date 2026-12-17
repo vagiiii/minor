@@ -1743,3 +1743,13 @@ label { line-height: 1.5; }
   .page-content { padding: 24px 16px 32px; }
   .page-heading { align-items: flex-start; flex-direction: column; gap: 14px; }
 }
+
+
+.artifact-guidance {
+  margin: 2px 0 0;
+  max-width: 72ch;
+  color: #c6b6a8;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
