@@ -1840,3 +1840,44 @@ def test_case_list_pagination_search_sort_and_membership_scope(client, admin_tok
     assert invalid.status_code == 400
     too_large = client.get("/api/cases?page=1&per_page=1000", headers=headers(admin_token))
     assert too_large.status_code == 400
+
+
+def test_worker_restart_requeues_interrupted_job_and_preserves_attempt_history(client, admin_token, app):
+    from minor.db import get_db
+    from minor.processing_worker import process_next_job, recover_interrupted_jobs
+
+    case_id = create_case(client, admin_token)
+    uploaded = upload_text(client, admin_token, case_id, b"restart recovery 198.51.100.88\n")
+    assert uploaded.status_code == 201
+    evidence_id = uploaded.get_json()["evidence_id"]
+    queued = client.post(
+        "/api/processing/enqueue",
+        json={"evidence_id": evidence_id, "profile": "indicators"},
+        headers=headers(admin_token),
+    )
+    assert queued.status_code == 202
+    job_id = queued.get_json()["job_id"]
+
+    with app.app_context():
+        db = get_db()
+        db.execute(
+            "UPDATE processing_jobs SET status='running', attempts=1, started_at=? WHERE job_id=?",
+            ("2026-12-17T01:00:00Z", job_id),
+        )
+        db.commit()
+
+    assert recover_interrupted_jobs(app) == 1
+    assert recover_interrupted_jobs(app) == 0
+
+    recovered = client.get(f"/api/processing/jobs/{job_id}", headers=headers(admin_token))
+    assert recovered.status_code == 200
+    assert recovered.get_json()["status"] == "queued"
+    assert recovered.get_json()["attempts"] == 1
+    assert recovered.get_json()["started_at"] is None
+    assert "requeued" in recovered.get_json()["error"].lower()
+
+    assert process_next_job(app) is True
+    completed = client.get(f"/api/processing/jobs/{job_id}", headers=headers(admin_token))
+    assert completed.status_code == 200
+    assert completed.get_json()["status"] == "completed"
+    assert completed.get_json()["attempts"] == 2
