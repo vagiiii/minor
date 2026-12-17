@@ -84,6 +84,16 @@ def test_health_is_public_and_case_routes_require_auth(client):
     assert client.get("/api/cases").status_code == 401
 
 
+def test_password_login_rejects_non_object_and_oversized_credentials(client):
+    for payload in (["username", "password"], None, "not-an-object"):
+        response = client.post("/api/auth/login", json=payload)
+        assert response.status_code == 401
+    response = client.post("/api/auth/login", json={"username": "x" * 101, "password": "valid-password-long"})
+    assert response.status_code == 401
+    response = client.post("/api/auth/login", json={"username": "nobody", "password": "x" * 1025})
+    assert response.status_code == 401
+
+
 def test_security_headers_and_no_store_are_applied_to_api_responses(client):
     response = client.get("/api/health")
     assert response.status_code == 200
