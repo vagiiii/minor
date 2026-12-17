@@ -279,6 +279,24 @@ def create_report(case_id):
         artifact = dict(row)
         artifact["data"] = json.loads(artifact.pop("data_json"))
         parsed_artifacts.append(artifact)
+    metasleuth_assessments = [
+        artifact for artifact in parsed_artifacts
+        if artifact.get("type") == "metasleuth_assessment"
+    ]
+    forensic_indicators = [
+        artifact for artifact in parsed_artifacts
+        if artifact.get("type") == "forensic_indicator"
+    ]
+    metasleuth_summary = {
+        "assessment_count": len(metasleuth_assessments),
+        "indicator_count": len(forensic_indicators),
+        "assessments": metasleuth_assessments,
+        "indicators": forensic_indicators,
+        "interpretation": (
+            "Heuristic triage indicators only. They are not proof of tampering, "
+            "malware, attribution or intent and require examiner review."
+        ),
+    }
     custody = []
     for row in db.execute(
         """SELECT id, evidence_id, action, actor, details_json, ts, prev_hash, event_hash
@@ -302,6 +320,7 @@ def create_report(case_id):
         "evidence_register": evidence,
         "processing_runs": processing,
         "parsed_artifacts": parsed_artifacts,
+        "metasleuth_analysis": metasleuth_summary,
         "artifact_total": artifact_total,
         "artifact_truncated": artifact_total > len(parsed_artifacts),
         "agent_task_history": agent_tasks,
@@ -399,6 +418,23 @@ def _markdown_report(item):
             lines.append("")
     else:
         lines.append("No accepted findings were included in this report snapshot.")
+    triage = content.get("metasleuth_analysis", {})
+    lines.extend(["", "## MetaSleuth-inspired forensic triage", ""])
+    lines.append(
+        f"Assessments: {triage.get('assessment_count', 0)}; "
+        f"review indicators: {triage.get('indicator_count', 0)}."
+    )
+    lines.append(triage.get("interpretation", "Triage results require examiner review."))
+    for indicator in triage.get("indicators", []):
+        data = indicator.get("data", {})
+        lines.extend([
+            "",
+            f"- **{indicator.get('value', 'Forensic indicator')}** "
+            f"({data.get('severity', 'unrated')})",
+            f"  - Evidence: {indicator.get('evidence_id', 'Unknown')}",
+            f"  - Basis: {'; '.join(data.get('basis', []))}",
+            f"  - Caveat: {data.get('caveat', 'Review against original evidence.')}",
+        ])
     lines.extend(["", "## Processing history", ""])
     runs = content.get("processing_runs", [])
     if runs:
