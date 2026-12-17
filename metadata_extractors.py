@@ -150,7 +150,7 @@ def _pdf(path: str):
             return artifacts, [f"PDF page count exceeds the {MAX_PDF_PAGES}-page metadata safety limit."], False
         info = reader.metadata
         if info:
-            for key, value in list(info.items())[:MAX_METADATA_ITEMS]:
+            for key, value in itertools.islice(info.items(), MAX_METADATA_ITEMS):
                 row = _artifact(str(key).lstrip("/"), value, "application/pdf")
                 if row: artifacts.append(row)
         artifacts.append(_artifact("PDF page count", page_count, "application/pdf"))
