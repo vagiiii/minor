@@ -34,6 +34,16 @@ def get_evidence(db, evidence_id):
     return db.execute("SELECT * FROM evidence WHERE evidence_id=?", (evidence_id,)).fetchone()
 
 
+def can_access_evidence(db, ev):
+    """Admins can access all evidence; other users must belong to its case."""
+    return bool(ev and (
+        g.role == "admin" or db.execute(
+            "SELECT 1 FROM case_members WHERE case_id=? AND username=?",
+            (ev["case_id"], g.user),
+        ).fetchone()
+    ))
+
+
 def ev_dict(row):
     d = dict(row)
     d.pop("id"), d.pop("stored_name")
@@ -138,6 +148,10 @@ def upload():
 @require_role()
 def list_evidence():
     db, case_id = get_db(), request.args.get("case_id")
+    if case_id and g.role != "admin" and not db.execute(
+        "SELECT 1 FROM case_members WHERE case_id=? AND username=?", (case_id, g.user)
+    ).fetchone():
+        return err("resource not found", 404)
     if case_id:
         rows = db.execute("SELECT * FROM evidence WHERE case_id=? ORDER BY id", (case_id,))
     elif g.role == "admin":
@@ -152,8 +166,9 @@ def list_evidence():
 @bp.get("/<evidence_id>")
 @require_role()
 def read_evidence(evidence_id):
-    row = get_evidence(get_db(), evidence_id)
-    return jsonify(ev_dict(row)) if row else err("evidence not found", 404)
+    db = get_db()
+    row = get_evidence(db, evidence_id)
+    return jsonify(ev_dict(row)) if can_access_evidence(db, row) else err("resource not found", 404)
 
 
 @bp.post("/<evidence_id>/verify")
@@ -161,14 +176,15 @@ def read_evidence(evidence_id):
 def verify(evidence_id):
     db = get_db()
     ev = get_evidence(db, evidence_id)
-    return jsonify(check_integrity(db, ev, g.user)) if ev else err("evidence not found", 404)
+    return jsonify(check_integrity(db, ev, g.user)) if can_access_evidence(db, ev) else err("resource not found", 404)
 
 
 @bp.get("/<evidence_id>/custody")
 @require_role()
 def custody(evidence_id):
     db = get_db()
-    if not get_evidence(db, evidence_id):
-        return err("evidence not found", 404)
+    ev = get_evidence(db, evidence_id)
+    if not can_access_evidence(db, ev):
+        return err("resource not found", 404)
     return jsonify([event_dict(r) for r in db.execute(
         "SELECT * FROM custody_events WHERE evidence_id=? ORDER BY id", (evidence_id,))])
