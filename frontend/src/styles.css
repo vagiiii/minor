@@ -1675,3 +1675,71 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   .processing-results .detail-grid-list { grid-template-columns: minmax(0, 1fr); }
   .processing-artifact-row { grid-template-columns: minmax(0, 1fr); }
 }
+
+
+/* Global readability and alignment pass across every workspace route. */
+html { font-size: 16px; }
+body {
+  font-size: 14px;
+  line-height: 1.55;
+  text-rendering: optimizeLegibility;
+}
+.app-shell { width: 100%; }
+.main-area { min-width: 0; width: calc(100% - 252px); }
+.page-content {
+  width: 100%;
+  max-width: 1600px;
+  padding: 32px clamp(24px, 3vw, 48px) 40px;
+}
+.page-heading {
+  width: 100%;
+  align-items: center;
+  margin-bottom: 28px;
+}
+.page-subtitle { font-size: 14px; line-height: 1.6; }
+.eyebrow { font-size: 11px; }
+.nav-item { font-size: 13px; }
+.nav-heading { font-size: 10px; }
+.workspace-copy strong { font-size: 13px; }
+.workspace-copy span { font-size: 12px; }
+.brand-caption { font-size: 10px; }
+.breadcrumbs { font-size: 12px; }
+.environment-label { font-size: 10px; }
+.button-primary,
+.secondary-button,
+button:not(.icon-button):not(.nav-item):not(.processing-run-row) { font-size: 13px; }
+input, select, textarea { font-size: 13px; }
+label { line-height: 1.5; }
+.panel { min-width: 0; }
+.panel-header { min-width: 0; gap: 14px; }
+.panel-header h2, .panel-header h3 { line-height: 1.35; }
+.module-kicker, .panel-kicker, .module-record-count { font-size: 10px; }
+.module-tag { font-size: 10px; }
+.module-empty, .case-empty-state span { font-size: 12px; line-height: 1.65; }
+.module-callout { font-size: 13px; line-height: 1.6; }
+.module-callout span { font-size: 12px; line-height: 1.6; }
+.module-table th { font-size: 10px; }
+.module-table td { font-size: 12px; line-height: 1.5; }
+.module-table td strong { font-size: 13px; }
+.module-table td small { font-size: 11px; }
+.detail-grid-list dt { font-size: 10px; }
+.detail-grid-list dd { font-size: 13px; line-height: 1.5; }
+.case-pipeline-step strong { font-size: 13px; }
+.case-pipeline-step small { font-size: 11px; line-height: 1.5; }
+.processing-controls label { font-size: 12px; }
+.processing-controls select { font-size: 13px; }
+.processing-run-row > span:first-child strong { font-size: 13px; }
+.processing-run-row > span:first-child small { font-size: 11px; }
+.processing-results .detail-grid-list dt { font-size: 10px; }
+.processing-results .detail-grid-list dd { font-size: 13px; }
+.processing-artifact-row > div:first-child > strong { font-size: 13px; }
+.processing-artifact-row > div:first-child > small { font-size: 11px; }
+@media (max-width: 1100px) {
+  .main-area { width: calc(100% - 252px); }
+  .page-content { padding-left: 24px; padding-right: 24px; }
+}
+@media (max-width: 760px) {
+  .main-area { width: 100%; margin-left: 0; }
+  .page-content { padding: 24px 16px 32px; }
+  .page-heading { align-items: flex-start; flex-direction: column; gap: 14px; }
+}
