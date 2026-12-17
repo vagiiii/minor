@@ -83,6 +83,7 @@ async function installApiMock(
 }
 
 async function enterConnectedMode(page: Page) {
+  await page.goto("/");
   await page.route(API_BASE + "/api/auth/login", async (route) => {
     await route.fulfill({
       status: 200,
