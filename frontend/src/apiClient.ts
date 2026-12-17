@@ -23,6 +23,8 @@ export interface ApiEvidenceDto {
   original_name: string;
   size: number;
   sha256?: string | null;
+  sha1?: string | null;
+  md5?: string | null;
   mime?: string;
   classification?: string;
   status?: string;
@@ -158,6 +160,8 @@ function mapEvidence(dto: ApiEvidenceDto): EvidenceRecord {
     notes: typeof dto.classification === "string" ? dto.classification : "",
     fileName: dto.original_name,
     sha256: typeof dto.sha256 === "string" ? dto.sha256 : null,
+    sha1: typeof dto.sha1 === "string" ? dto.sha1 : null,
+    md5: typeof dto.md5 === "string" ? dto.md5 : null,
     origin: "api",
   };
 }
