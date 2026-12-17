@@ -138,7 +138,7 @@ def analyse_metadata(artifacts, filename: str, mime: str):
                 "low",
                 5,
                 ["PDF Info dictionary fields"],
-                "PDF generators and sanitisation tools differ; many legitimate PDFs omit these fields.",
+                "PDF generators and sanitisation tools differ; many legitimate PDFs commonly omit these fields. Missing authoring metadata is not proof of tampering.",
             )
         date_fields = ("creation date", "modified date")
         if not any(lower_keys.get(key) for key in date_fields):
