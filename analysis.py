@@ -64,6 +64,77 @@ def timeline():
     return jsonify({"case_id": case_id, "timezone": "UTC", "count": len(events), "events": events})
 
 
+@bp.get("/timeline/analysis")
+@require_role()
+def timeline_analysis():
+    """Surface timestamp assumptions and same-time divergent observations without asserting causation."""
+    db = get_db()
+    case_id, bad = _case_or_404(db)
+    if bad:
+        return bad
+    runs = latest_runs(db, case_id)
+    if not runs:
+        return jsonify({
+            "case_id": case_id, "event_count": 0, "assumption_count": 0,
+            "timestamp_collisions": [], "limitations": [
+                "Only parsed log events from each active evidence item's latest completed run are considered."
+            ],
+        })
+    placeholders = ",".join("?" for _ in runs)
+    rows = db.execute(
+        "SELECT a.id, a.evidence_id, a.run_id, a.ts, a.value, a.line_no, a.data_json, "
+        "e.original_name, e.sha256 FROM artifacts a JOIN evidence e ON e.evidence_id=a.evidence_id "
+        f"WHERE a.type='log_event' AND a.run_id IN ({placeholders}) "
+        "ORDER BY a.ts, a.evidence_id, a.line_no",
+        runs,
+    )
+    by_timestamp = defaultdict(list)
+    assumption_count = 0
+    event_count = 0
+    for row in rows:
+        data = json.loads(row["data_json"] or "{}")
+        event_count += 1
+        assumptions = {key: value for key, value in data.items()
+                       if key in ("timezone_assumed", "year_assumed") and value is True}
+        assumption_count += bool(assumptions)
+        by_timestamp[row["ts"]].append({
+            "artifact_id": row["id"], "evidence_id": row["evidence_id"],
+            "run_id": row["run_id"], "timestamp": row["ts"],
+            "description": row["value"], "line_no": row["line_no"],
+            "source_file": row["original_name"], "evidence_sha256": row["sha256"],
+            "timestamp_assumptions": assumptions, "format": data.get("format"),
+        })
+    collisions = []
+    for timestamp, occurrences in sorted(by_timestamp.items()):
+        evidence_refs = sorted({item["evidence_id"] for item in occurrences})
+        descriptions = sorted({item["description"] for item in occurrences})
+        if len(evidence_refs) < 2 or len(descriptions) < 2:
+            continue
+        collision_id = "TIME-" + sha256_hex(
+            f"{case_id}|{timestamp}|{'|'.join(evidence_refs)}".encode()
+        )[:10].upper()
+        collisions.append({
+            "event_id": collision_id, "timestamp": timestamp,
+            "type": "same_timestamp_divergent_observations",
+            "status": "requires_review", "confidence": None,
+            "evidence_refs": evidence_refs, "occurrences": occurrences,
+            "limitations": [
+                "Different descriptions at the same normalized timestamp are a review lead, not proof of a clock conflict or causal relationship.",
+                "Timestamp assumptions are retained per source; verify original records, timezone and clock accuracy.",
+            ],
+        })
+    return jsonify({
+        "case_id": case_id, "event_count": event_count,
+        "assumption_count": int(assumption_count),
+        "timestamp_collisions": collisions,
+        "limitations": [
+            "Only log events from each active evidence item's latest completed run are considered.",
+            "Timestamps are normalized to UTC by the parser; assumed timezone/year values are flagged, not silently treated as verified.",
+            "No event is discarded or reordered in the underlying evidence; this endpoint is an investigative projection.",
+        ],
+    })
+
+
 def normalize_indicator(kind, value):
     """Return a conservative comparison key; never guess malformed indicators."""
     raw = value.strip()
