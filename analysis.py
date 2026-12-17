@@ -1,9 +1,11 @@
 """P1 reconstruction: timeline, cross-evidence correlation, relationship graph.
 Everything is derived from stored artifacts of each evidence item's latest completed run,
 and every result carries evidence references and the run that produced it."""
+import ipaddress
 import json
 import math
 from collections import defaultdict
+from urllib.parse import urlsplit, urlunsplit
 
 from flask import Blueprint, jsonify, request
 
@@ -16,9 +18,10 @@ bp = Blueprint("analysis", __name__, url_prefix="/api")
 
 
 def latest_runs(db, case_id):
+    """Only active evidence contributes to current analysis projections."""
     rows = db.execute(
         "SELECT r.run_id FROM processing_runs r JOIN evidence e ON e.evidence_id=r.evidence_id"
-        " WHERE e.case_id=? AND r.status='completed' AND r.id=("
+        " WHERE e.case_id=? AND e.deleted_at IS NULL AND r.status='completed' AND r.id=("
         "  SELECT MAX(id) FROM processing_runs WHERE evidence_id=r.evidence_id AND status='completed')",
         (case_id,))
     return [r["run_id"] for r in rows]
@@ -61,6 +64,57 @@ def timeline():
     return jsonify({"case_id": case_id, "timezone": "UTC", "count": len(events), "events": events})
 
 
+def normalize_indicator(kind, value):
+    """Return a conservative comparison key; never guess malformed indicators."""
+    raw = value.strip()
+    try:
+        if kind in ("ipv4", "ipv6"):
+            address = ipaddress.ip_address(raw)
+            if (kind == "ipv4" and address.version != 4) or (kind == "ipv6" and address.version != 6):
+                return None
+            return address.compressed
+        if kind == "domain":
+            host = raw.rstrip(".").encode("idna").decode("ascii").lower()
+            labels = host.split(".")
+            if not host or len(host) > 253 or any(
+                not label or len(label) > 63 or label.startswith("-") or label.endswith("-")
+                or not all(ch.isalnum() or ch == "-" for ch in label)
+                for label in labels
+            ):
+                return None
+            return host
+        if kind == "email":
+            local, separator, domain = raw.rpartition("@")
+            if not separator or not local or not domain:
+                return None
+            host = domain.rstrip(".").encode("idna").decode("ascii").lower()
+            if not host or len(host) > 253 or any(not part for part in host.split(".")):
+                return None
+            # Preserve local-part case: RFC permits case-sensitive local parts.
+            return f"{local}@{host}"
+        if kind in ("md5", "sha1", "sha256"):
+            expected = {"md5": 32, "sha1": 40, "sha256": 64}[kind]
+            return raw.lower() if len(raw) == expected and all(ch in "0123456789abcdefABCDEF" for ch in raw) else None
+        if kind == "url":
+            parsed = urlsplit(raw)
+            if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+                return None
+            host = parsed.hostname.encode("idna").decode("ascii").lower()
+            port = parsed.port
+            if port is not None and not 1 <= port <= 65535:
+                return None
+            default_port = (parsed.scheme.lower() == "http" and port == 80) or (
+                parsed.scheme.lower() == "https" and port == 443
+            )
+            netloc = host if port is None or default_port else f"{host}:{port}"
+            if ":" in host and not host.startswith("["):
+                netloc = f"[{host}]" if port is None or default_port else f"[{host}]:{port}"
+            return urlunsplit((parsed.scheme.lower(), netloc, parsed.path or "/", parsed.query, ""))
+    except (ValueError, UnicodeError):
+        return None
+    return raw.casefold() or None
+
+
 def shared_indicators(db, case_id):
     runs = latest_runs(db, case_id)
     if not runs:
@@ -71,10 +125,20 @@ def shared_indicators(db, case_id):
     groups = defaultdict(list)
     for r in rows:
         data = json.loads(r["data_json"])
-        groups[(data["indicator_type"], r["value"])].append(
-            {"evidence_id": r["evidence_id"], "run_id": r["run_id"], "count": data["count"], "first_line": r["line_no"]})
-    return {k: sorted(v, key=lambda o: o["evidence_id"]) for k, v in groups.items()
-            if len({o["evidence_id"] for o in v}) >= 2}
+        kind = data.get("indicator_type")
+        normalized = normalize_indicator(kind, r["value"]) if isinstance(kind, str) else None
+        if normalized is None:
+            continue
+        groups[(kind, normalized)].append({
+            "evidence_id": r["evidence_id"], "run_id": r["run_id"],
+            "count": data.get("count", 1), "first_line": r["line_no"],
+            "original_value": r["value"],
+        })
+    return {
+        key: sorted(items, key=lambda item: (item["evidence_id"], item["run_id"], item["original_value"]))
+        for key, items in groups.items()
+        if len({item["evidence_id"] for item in items}) >= 2
+    }
 
 
 
@@ -125,10 +189,17 @@ def correlation():
             "finding_id": "CORR-" + sha256_hex(f"{case_id}|{kind}|{value}".encode())[:8].upper(),
             "case_id": case_id, "type": "cross_evidence_indicator",
             "description": f"{kind} '{value}' appears in {len(refs)} evidence items",
-            "evidence_refs": refs, "method": "exact_indicator_match", "confidence": None,
+            "evidence_refs": refs, "method": "validated_normalized_indicator_match", "confidence": None,
             "status": "requires_review",
-            "limitations": ["Exact string match only; a shared value does not by itself prove a relationship."],
-            "created_at": now, "details": {"indicator_type": kind, "value": value, "occurrences": occ}})
+            "limitations": [
+                "Normalization is limited to safe syntax-level canonicalization; a shared indicator does not prove attribution or a relationship.",
+                "URL paths and queries remain case-sensitive; email local-part case is preserved.",
+                "Validate every occurrence against its original evidence before relying on this correlation.",
+            ],
+            "created_at": now, "details": {
+                "indicator_type": kind, "normalized_value": value,
+                "original_values": sorted({item["original_value"] for item in occ}),
+                "normalization": "type_specific_syntax", "occurrences": occ}})
     for (latitude, longitude), occ in sorted(shared_gps(db, case_id).items()):
         refs = sorted({item["evidence_id"] for item in occ})
         findings.append({
@@ -155,7 +226,10 @@ def graph():
         return bad
     shared = shared_indicators(db, case_id)
     nodes = [{"id": r["evidence_id"], "type": "evidence", "label": r["original_name"]}
-             for r in db.execute("SELECT evidence_id, original_name FROM evidence WHERE case_id=? ORDER BY id", (case_id,))]
+             for r in db.execute(
+                 "SELECT evidence_id, original_name FROM evidence WHERE case_id=? AND deleted_at IS NULL ORDER BY id",
+                 (case_id,),
+             )]
     edges = []
     for (kind, value), occ in sorted(shared.items()):
         node_id = f"IND:{kind}:{value}"
