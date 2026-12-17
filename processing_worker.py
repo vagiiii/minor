@@ -69,7 +69,7 @@ def process_next_job(app):
 
             metadata = json.loads(ev["metadata_json"])
             ident = {"mime": ev["mime"], "is_text": metadata["is_text"],
-                     "label": metadata["type_label"], "basis": metadata["identified_by"]}
+                     "label": metadata["type_label"], "basis": metadata["identified_by"], "filename": ev["original_name"]}
             if job["profile"] == "memory":
                 ident.update({"memory_platform": options.get("memory_platform", "windows"),
                               "memory_plugins": options.get("memory_plugins", ["windows.info"])})

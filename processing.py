@@ -70,7 +70,7 @@ def run_processing():
     try:
         metadata = json.loads(ev["metadata_json"])
         ident = {"mime": ev["mime"], "is_text": metadata["is_text"],
-                 "label": metadata["type_label"], "basis": metadata["identified_by"]}
+                 "label": metadata["type_label"], "basis": metadata["identified_by"], "filename": ev["original_name"]}
         if profile == "memory":
             ident.update({"memory_platform": opts["memory_platform"], "memory_plugins": opts["memory_plugins"]})
         modules = list(forensic.PROFILES[profile])

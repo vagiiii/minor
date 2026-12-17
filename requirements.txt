@@ -5,3 +5,7 @@ reportlab>=4.0,<5.0
 python-docx>=1.1,<2.0
 # Optional OpenAI-compatible LLM provider; uses Python standard library HTTP client.
 gunicorn>=22.0,<24.0
+Pillow>=10.0,<13.0
+pypdf>=4.0,<7.0
+mutagen>=1.47,<2.0
+pymediainfo>=6.0,<8.0

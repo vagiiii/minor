@@ -1,0 +1,269 @@
+"""Bounded, read-only metadata adapters for common digital evidence formats.
+
+The adapters inspect metadata only. They never rewrite evidence, extract archive
+members to disk, execute embedded content, or transmit evidence to external services.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import zipfile
+from pathlib import Path
+
+MAX_METADATA_ITEMS = 500
+MAX_VALUE_CHARS = 2000
+
+
+def _artifact(key: str, value, source: str, **extra):
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    return ("file_metadata", text[:MAX_VALUE_CHARS], None, None,
+            {"key": key[:200], "source_format": source, **extra})
+
+
+def _image(path: str):
+    artifacts, limitations = [], []
+    try:
+        from PIL import Image
+        from PIL.ExifTags import TAGS, GPSTAGS
+    except ImportError:
+        return artifacts, ["Image metadata adapter unavailable: install Pillow."], False
+    try:
+        with Image.open(path) as image:
+            source = f"image/{(image.format or 'unknown').lower()}"
+            for key, value in (("Image format", image.format), ("Image width", image.width),
+                               ("Image height", image.height), ("Image mode", image.mode),
+                               ("Image frames", getattr(image, "n_frames", 1))):
+                row = _artifact(key, value, source)
+                if row: artifacts.append(row)
+            exif = image.getexif()
+            if not exif:
+                artifacts.append(("metadata_observation",
+                    "No EXIF metadata was present in the image. Absence alone does not establish tampering.",
+                    None, None, {"observation": "exif_absent", "source_format": source,
+                                 "requires_human_review": True}))
+            else:
+                for tag_id, value in exif.items():
+                    name = TAGS.get(tag_id, f"EXIF tag {tag_id}")
+                    if name == "MakerNote" or isinstance(value, bytes):
+                        continue
+                    row = _artifact(name, value, source)
+                    if row: artifacts.append(row)
+                try:
+                    gps = exif.get_ifd(34853)
+                except Exception:
+                    gps = {}
+                decoded = {GPSTAGS.get(tag, str(tag)): value for tag, value in gps.items()}
+                for name, value in decoded.items():
+                    row = _artifact(name, value, source)
+                    if row: artifacts.append(row)
+                lat, lon = decoded.get("GPSLatitude"), decoded.get("GPSLongitude")
+                if lat and lon and len(lat) == 3 and len(lon) == 3:
+                    try:
+                        latitude = sum(float(v) / divisor for v, divisor in zip(lat, (1, 60, 3600)))
+                        longitude = sum(float(v) / divisor for v, divisor in zip(lon, (1, 60, 3600)))
+                        if str(decoded.get("GPSLatitudeRef", "N")).upper() == "S": latitude = -latitude
+                        if str(decoded.get("GPSLongitudeRef", "E")).upper() == "W": longitude = -longitude
+                        artifacts.append(("gps_coordinate", f"{latitude:.6f}, {longitude:.6f}", None, None,
+                                          {"latitude": latitude, "longitude": longitude,
+                                           "source_format": source, "source_tag": "EXIF GPS"}))
+                    except (TypeError, ValueError, ZeroDivisionError):
+                        limitations.append("Image GPS tags were present but could not be normalised.")
+    except Exception as exc:
+        return artifacts, [f"Image metadata parsing failed safely: {type(exc).__name__}."], False
+    return artifacts[:MAX_METADATA_ITEMS], limitations, True
+
+
+def _pdf(path: str):
+    artifacts, limitations = [], []
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        return artifacts, ["PDF metadata adapter unavailable: install pypdf."], False
+    try:
+        reader = PdfReader(path, strict=False)
+        if reader.is_encrypted:
+            artifacts.append(("metadata_observation", "PDF is encrypted; metadata availability may be restricted.",
+                              None, None, {"observation": "pdf_encrypted", "source_format": "application/pdf"}))
+            try:
+                if not reader.decrypt(""):
+                    return artifacts, ["PDF is encrypted and could not be opened with an empty password."], True
+            except Exception:
+                return artifacts, ["PDF is encrypted and metadata parsing was restricted."], True
+        info = reader.metadata
+        if info:
+            for key, value in info.items():
+                row = _artifact(str(key).lstrip("/"), value, "application/pdf")
+                if row: artifacts.append(row)
+        artifacts.append(_artifact("PDF page count", len(reader.pages), "application/pdf"))
+        artifacts.append(_artifact("PDF version", getattr(reader, "pdf_header", None), "application/pdf"))
+        try:
+            root = reader.trailer.get("/Root", {})
+            if root.get("/Metadata") is not None:
+                artifacts.append(("metadata_observation", "PDF contains an XMP metadata stream; raw XML is not expanded by this adapter.",
+                                  None, None, {"observation": "xmp_stream_present", "source_format": "application/pdf"}))
+        except Exception:
+            pass
+    except Exception as exc:
+        return artifacts, [f"PDF metadata parsing failed safely: {type(exc).__name__}."], False
+    return [a for a in artifacts if a][:MAX_METADATA_ITEMS], limitations, True
+
+
+def _docx(path: str):
+    artifacts, limitations = [], []
+    try:
+        from docx import Document
+    except ImportError:
+        return artifacts, ["DOCX metadata adapter unavailable: install python-docx."], False
+    try:
+        if not zipfile.is_zipfile(path):
+            return artifacts, ["File extension indicates DOCX but ZIP structure is invalid."], False
+        with zipfile.ZipFile(path) as archive:
+            names = set(archive.namelist())
+            if "word/document.xml" not in names or "docProps/core.xml" not in names:
+                return artifacts, ["ZIP file does not contain expected DOCX document/core-properties parts."], False
+        doc = Document(path)
+        props = doc.core_properties
+        fields = {
+            "Author": props.author, "Last modified by": props.last_modified_by,
+            "Created": props.created, "Modified": props.modified,
+            "Last printed": props.last_printed, "Category": props.category,
+            "Keywords": props.keywords, "Subject": props.subject, "Title": props.title,
+            "Revision": props.revision, "Comments": props.comments,
+            "Content status": props.content_status, "Identifier": props.identifier,
+            "Language": props.language, "Version": props.version,
+            "Paragraph count": len(doc.paragraphs), "Table count": len(doc.tables),
+        }
+        for key, value in fields.items():
+            row = _artifact(key, value, "DOCX")
+            if row: artifacts.append(row)
+        if not props.author:
+            artifacts.append(("metadata_observation",
+                "DOCX core properties contain no author value; this may be normal or may reflect metadata sanitisation.",
+                None, None, {"observation": "docx_author_absent", "requires_human_review": True,
+                             "source_format": "DOCX"}))
+    except Exception as exc:
+        return artifacts, [f"DOCX metadata parsing failed safely: {type(exc).__name__}."], False
+    return artifacts[:MAX_METADATA_ITEMS], limitations, True
+
+
+def _audio(path: str):
+    artifacts, limitations = [], []
+    try:
+        import mutagen
+    except ImportError:
+        return artifacts, ["Audio metadata adapter unavailable: install mutagen."], False
+    try:
+        audio = mutagen.File(path, easy=False)
+        if audio is None:
+            return artifacts, ["Mutagen could not identify the audio container."], False
+        info = getattr(audio, "info", None)
+        fields = {
+            "Audio duration seconds": getattr(info, "length", None),
+            "Audio bitrate bits per second": getattr(info, "bitrate", None),
+            "Audio sample rate Hz": getattr(info, "sample_rate", None),
+            "Audio channels": getattr(info, "channels", None),
+            "Audio codec": type(info).__name__ if info is not None else None,
+        }
+        for key, value in fields.items():
+            row = _artifact(key, value, "audio")
+            if row: artifacts.append(row)
+        tags = getattr(audio, "tags", None)
+        if tags:
+            for key, value in list(tags.items())[:MAX_METADATA_ITEMS]:
+                row = _artifact(f"Audio tag: {key}", value, "audio")
+                if row: artifacts.append(row)
+    except Exception as exc:
+        return artifacts, [f"Audio metadata parsing failed safely: {type(exc).__name__}."], False
+    return artifacts[:MAX_METADATA_ITEMS], limitations, True
+
+
+def _video(path: str):
+    artifacts, limitations = [], []
+    executable = shutil.which("ffprobe")
+    if executable:
+        command = [executable, "-v", "error", "-show_format", "-show_streams", "-of", "json", path]
+        try:
+            completed = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, timeout=25, check=False, shell=False)
+            if completed.returncode != 0:
+                return artifacts, ["FFprobe could not parse this media file; check its container/codec."], False
+            if len(completed.stdout) > 2 * 1024 * 1024:
+                return artifacts, ["FFprobe metadata response exceeded the 2 MiB safety limit."], False
+            payload = json.loads(completed.stdout.decode("utf-8"))
+            fmt = payload.get("format") or {}
+            for key in ("format_name", "format_long_name", "duration", "size", "bit_rate", "tags"):
+                value = fmt.get(key)
+                if isinstance(value, dict):
+                    for tag, tag_value in list(value.items())[:100]:
+                        row = _artifact(f"Container tag: {tag}", tag_value, "video")
+                        if row: artifacts.append(row)
+                else:
+                    row = _artifact(f"Video container: {key}", value, "video")
+                    if row: artifacts.append(row)
+            for index, stream in enumerate(payload.get("streams", [])[:32]):
+                prefix = f"Stream {index + 1} ({stream.get('codec_type', 'unknown')})"
+                for key in ("codec_name", "codec_long_name", "profile", "width", "height",
+                            "r_frame_rate", "avg_frame_rate", "sample_rate", "channels",
+                            "channel_layout", "pix_fmt", "bits_per_sample", "bit_rate", "duration", "tags"):
+                    value = stream.get(key)
+                    if isinstance(value, dict):
+                        for tag, tag_value in list(value.items())[:50]:
+                            row = _artifact(f"{prefix} tag: {tag}", tag_value, "video")
+                            if row: artifacts.append(row)
+                    else:
+                        row = _artifact(f"{prefix}: {key}", value, "video")
+                        if row: artifacts.append(row)
+            return [a for a in artifacts if a][:MAX_METADATA_ITEMS], limitations, bool(artifacts)
+        except subprocess.TimeoutExpired:
+            return artifacts, ["FFprobe exceeded the 25-second metadata extraction time limit."], False
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            return artifacts, [f"FFprobe metadata extraction failed safely: {type(exc).__name__}."], False
+    try:
+        from pymediainfo import MediaInfo
+        parsed = MediaInfo.parse(path)
+        for track_index, track in enumerate(parsed.tracks[:32]):
+            for key in ("track_type", "format", "codec_id", "duration", "file_size",
+                        "width", "height", "frame_rate", "bit_depth", "color_space",
+                        "sampling_rate", "channel_s", "encoded_date", "tagged_date",
+                        "writing_application", "writing_library", "encoded_by", "comment"):
+                row = _artifact(f"Media track {track_index + 1}: {key}", getattr(track, key, None), "video")
+                if row: artifacts.append(row)
+        return [a for a in artifacts if a][:MAX_METADATA_ITEMS], limitations, bool(artifacts)
+    except ImportError:
+        return artifacts, ["Video metadata requires FFprobe (recommended) or pymediainfo plus the MediaInfo native library."], False
+    except Exception as exc:
+        return artifacts, [f"MediaInfo metadata extraction failed safely: {type(exc).__name__}."], False
+
+
+def extract_metadata(path: str, filename: str, max_bytes: int = 50 * 1024 * 1024):
+    """Extract bounded metadata based on extension and content; return artifact tuples."""
+    extension = Path(filename or path).suffix.lower()
+    size = os.path.getsize(path)
+    source = extension.lstrip(".") or "unknown"
+    common = [
+        ("file_metadata", os.path.basename(filename or path), None, None,
+         {"key": "Evidence filename", "source_format": source}),
+        ("file_metadata", str(size), None, None,
+         {"key": "Evidence size (bytes)", "source_format": source}),
+    ]
+    if extension in (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"):
+        artifacts, limits, supported = _image(path)
+    elif extension == ".pdf":
+        artifacts, limits, supported = _pdf(path)
+    elif extension == ".docx":
+        artifacts, limits, supported = _docx(path)
+    elif extension in (".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".wma"):
+        artifacts, limits, supported = _audio(path)
+    elif extension in (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm"):
+        artifacts, limits, supported = _video(path)
+    else:
+        return {"artifacts": common, "limitations": [], "supported": False}
+    if size > max_bytes:
+        limits.append(f"Metadata adapter inspected a {size}-byte file; configured parser budget is {max_bytes} bytes. The adapter reads container metadata only.")
+    return {"artifacts": common + artifacts, "limitations": limits, "supported": supported}

@@ -1,0 +1,77 @@
+from pathlib import Path
+
+from PIL import Image
+from docx import Document
+from pypdf import PdfWriter
+
+from tracedf import forensic
+from tracedf.metadata_extractors import extract_metadata
+
+
+def _make_image(path: Path):
+    Image.new("RGB", (32, 24), "red").save(path, format="JPEG")
+
+
+def test_image_metadata_adapter_emits_dimensions_and_observation(tmp_path):
+    path = tmp_path / "sample.jpg"
+    _make_image(path)
+    result = extract_metadata(str(path), path.name)
+    assert result["supported"] is True
+    keys = [row[4].get("key") for row in result["artifacts"] if row[0] == "file_metadata"]
+    assert "Image width" in keys
+    assert "Image height" in keys
+    assert any(row[0] == "metadata_observation" for row in result["artifacts"])
+
+
+def test_docx_metadata_adapter_extracts_core_properties(tmp_path):
+    path = tmp_path / "sample.docx"
+    document = Document()
+    document.core_properties.author = "Synthetic Analyst"
+    document.core_properties.title = "Training evidence"
+    document.add_paragraph("Synthetic training content.")
+    document.save(path)
+    result = extract_metadata(str(path), path.name)
+    assert result["supported"] is True
+    values = [row[1] for row in result["artifacts"]]
+    assert "Synthetic Analyst" in values
+    assert "Training evidence" in values
+
+
+def test_pdf_metadata_adapter_extracts_author_and_page_count(tmp_path):
+    path = tmp_path / "sample.pdf"
+    writer = PdfWriter()
+    writer.add_blank_page(width=100, height=100)
+    writer.add_metadata({"/Author": "Synthetic Analyst", "/Title": "Training PDF"})
+    with path.open("wb") as stream:
+        writer.write(stream)
+    result = extract_metadata(str(path), path.name)
+    assert result["supported"] is True
+    values = [row[1] for row in result["artifacts"]]
+    assert "Synthetic Analyst" in values
+    assert "1" in values
+
+
+def test_process_file_includes_format_specific_metadata(tmp_path):
+    path = tmp_path / "sample.jpg"
+    _make_image(path)
+    ident = forensic.identify(path.read_bytes()[:4096], path.name)
+    ident["filename"] = path.name
+    result = forensic.process_file(path, ident, forensic.PROFILES["full"],
+                                   forensic.parse_tz("UTC"), 2026, 50 * 1024 * 1024)
+    assert result["supported"] is True
+    assert any(row[0] == "file_metadata" and row[4].get("key") == "Image width"
+               for row in result["artifacts"])
+
+
+def test_mp4_signature_is_identified_by_container_header():
+    header = b"\x00\x00\x00\x18ftypisom" + b"\x00" * 64
+    identified = forensic.identify(header, "clip.mp4")
+    assert identified["mime"] == "video/mp4"
+    assert identified["label"] == "QuickTime/MP4 video"
+
+
+def test_unknown_binary_metadata_remains_unsupported(tmp_path):
+    path = tmp_path / "unknown.bin"
+    path.write_bytes(b"\x00\x01\x02\x03" * 20)
+    result = extract_metadata(str(path), path.name)
+    assert result["supported"] is False

@@ -104,7 +104,7 @@ def upload():
             return err("empty file")
 
         name = clean_name(f.filename)
-        ident = forensic.identify(head)
+        ident = forensic.identify(head, name)
         claimed = mimetypes.guess_type(name)[0]
         metadata = {"size": size, "mime": ident["mime"], "type_label": ident["label"], "is_text": ident["is_text"],
                     "identified_by": ident["basis"], "claimed_mime_from_extension": claimed,

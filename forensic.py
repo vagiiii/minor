@@ -77,8 +77,21 @@ def looks_text(head):
     return True
 
 
-def identify(head):
+def identify(head, filename=None):
     text = looks_text(head)
+    extension = Path(filename or "").suffix.lower()
+    if len(head) >= 12 and head[4:8] == b"ftyp":
+        brand = head[8:12]
+        mime = "video/quicktime" if brand == b"qt  " or extension == ".mov" else "video/mp4"
+        return {"mime": mime, "label": "QuickTime/MP4 video", "is_text": False, "basis": "ISO-BMFF ftyp box"}
+    if head.startswith(b"fLaC"):
+        return {"mime": "audio/flac", "label": "FLAC audio", "is_text": False, "basis": "magic"}
+    if head.startswith(b"RIFF") and head[8:12] == b"WAVE":
+        return {"mime": "audio/wav", "label": "WAVE audio", "is_text": False, "basis": "RIFF/WAVE signature"}
+    if head.startswith(b"ID3") or (len(head) >= 2 and head[0] == 0xFF and head[1] & 0xE0 == 0xE0):
+        return {"mime": "audio/mpeg", "label": "MPEG audio", "is_text": False, "basis": "ID3/MPEG frame sync"}
+    if head.startswith((b"II*\\x00", b"MM\\x00*")):
+        return {"mime": "image/tiff", "label": "TIFF image", "is_text": False, "basis": "TIFF byte-order signature"}
     if len(head) >= 512 and head[510:512] == b"\x55\xaa":
         return {"mime": "application/x-disk-image", "label": "MBR/GPT disk image candidate",
                 "is_text": False, "basis": "MBR signature at offset 510; partition layout requires validation"}
@@ -1126,7 +1139,7 @@ def parse_memory_dump(path, platform="windows", plugins=None, timeout_seconds=60
     return {"artifacts": artifacts, "limitations": limitations, "supported": bool(artifacts)}
 
 
-def process_file(path, ident, modules, tz, year, max_bytes):
+def _process_file_core(path, ident, modules, tz, year, max_bytes):
     """Returns {"artifacts": [(type, value, line_no, ts, data)], "limitations": [...], "supported": bool}."""
     arts, limits = [], []
     if "memory" in modules:
@@ -1217,3 +1230,22 @@ def process_file(path, ident, modules, tz, year, max_bytes):
             limits.append(f"Only the first {max_bytes} bytes were read.")
         limits.append("IPv4 matches are pattern matches only (version strings can look like IPs).")
     return {"artifacts": arts, "limitations": limits, "supported": True}
+
+
+
+def process_file(path, ident, modules, tz, year, max_bytes):
+    """Run deterministic parsers plus bounded format-specific metadata adapters."""
+    result = _process_file_core(path, ident, modules, tz, year, max_bytes)
+    if "identify" not in modules:
+        return result
+    try:
+        from .metadata_extractors import extract_metadata
+        metadata_result = extract_metadata(path, ident.get("filename", ""), max_bytes)
+        result["artifacts"].extend(metadata_result.get("artifacts", []))
+        result["limitations"].extend(metadata_result.get("limitations", []))
+        result["supported"] = bool(result.get("supported") or metadata_result.get("supported"))
+    except Exception as exc:
+        result["limitations"].append(
+            f"Format-specific metadata adapter failed safely: {type(exc).__name__}."
+        )
+    return result
