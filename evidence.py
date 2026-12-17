@@ -46,7 +46,7 @@ def sha256_file(path):
 
 
 def get_evidence(db, evidence_id):
-    return db.execute("SELECT * FROM evidence WHERE evidence_id=? AND deleted_at IS NULL", (evidence_id,)).fetchone()
+    return db.execute("SELECT e.* FROM evidence e JOIN cases c ON c.case_id=e.case_id WHERE e.evidence_id=? AND e.deleted_at IS NULL AND c.deleted_at IS NULL", (evidence_id,)).fetchone()
 
 
 def can_access_evidence(db, ev):
@@ -187,13 +187,13 @@ def list_evidence():
     ).fetchone():
         return err("resource not found", 404)
     if case_id:
-        rows = db.execute("SELECT * FROM evidence WHERE case_id=? AND deleted_at IS NULL ORDER BY id", (case_id,))
+        rows = db.execute("SELECT e.* FROM evidence e JOIN cases c ON c.case_id=e.case_id WHERE e.case_id=? AND e.deleted_at IS NULL AND c.deleted_at IS NULL ORDER BY e.id", (case_id,))
     elif g.role == "admin":
-        rows = db.execute("SELECT * FROM evidence WHERE deleted_at IS NULL ORDER BY id")
+        rows = db.execute("SELECT e.* FROM evidence e JOIN cases c ON c.case_id=e.case_id WHERE e.deleted_at IS NULL AND c.deleted_at IS NULL ORDER BY e.id")
     else:
         rows = db.execute(
             "SELECT e.* FROM evidence e JOIN case_members m ON m.case_id=e.case_id "
-            "WHERE m.username=? AND e.deleted_at IS NULL ORDER BY e.id", (g.user,))
+            "JOIN cases c ON c.case_id=e.case_id WHERE m.username=? AND e.deleted_at IS NULL AND c.deleted_at IS NULL ORDER BY e.id", (g.user,))
     return jsonify([ev_dict(r) for r in rows])
 
 
