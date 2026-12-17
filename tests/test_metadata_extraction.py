@@ -161,3 +161,22 @@ def test_metasleuth_does_not_flag_matching_jpeg_signature(tmp_path):
         and row[4].get("indicator_id") == "FILE_SIGNATURE_EXTENSION_MISMATCH"
         for row in findings
     )
+
+
+def test_metadata_parser_rejects_oversized_evidence_before_dispatch(tmp_path, monkeypatch):
+    path = tmp_path / "oversized.jpg"
+    path.write_bytes(b"synthetic-image-payload")
+    called = False
+
+    def parser_must_not_run(_path):
+        nonlocal called
+        called = True
+        raise AssertionError("oversized evidence reached an image parser")
+
+    monkeypatch.setattr(metadata_module, "_image", parser_must_not_run)
+    result = extract_metadata(str(path), path.name, max_bytes=8, detected_mime="image/jpeg")
+
+    assert result["supported"] is False
+    assert called is False
+    assert any("exceeds the configured parser budget" in item for item in result["limitations"])
+    assert any(row[4].get("key") == "Evidence size (bytes)" for row in result["artifacts"])
