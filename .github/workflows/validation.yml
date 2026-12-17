@@ -3,10 +3,10 @@ name: Repository validation
 on:
   pull_request:
     branches: [main]
-  # Feature branches are validated through their pull request to avoid
-  # duplicate push-plus-PR runs.
+  # Feature branches are validated by pull_request. Only direct pushes to
+  # main run the push event, avoiding duplicate runs for PR branch updates.
   push:
-    branches: [main, 'work/**']
+    branches: [main]
 
 permissions:
   contents: read
