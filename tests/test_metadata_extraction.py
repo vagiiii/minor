@@ -1,5 +1,6 @@
 import importlib
 import sys
+import zipfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -180,3 +181,17 @@ def test_metadata_parser_rejects_oversized_evidence_before_dispatch(tmp_path, mo
     assert called is False
     assert any("exceeds the configured parser budget" in item for item in result["limitations"])
     assert any(row[4].get("key") == "Evidence size (bytes)" for row in result["artifacts"])
+
+
+def test_docx_metadata_rejects_high_compression_ratio_archive(tmp_path):
+    path = tmp_path / "archive-bomb.docx"
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", "<Types/>")
+        archive.writestr("word/document.xml", "A" * (1024 * 1024))
+        archive.writestr("docProps/core.xml", "<coreProperties/>")
+
+    artifacts, limitations, supported = metadata_module._docx(str(path))
+
+    assert supported is False
+    assert artifacts == []
+    assert any("compression-ratio limit" in item for item in limitations)
