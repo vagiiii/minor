@@ -19,13 +19,13 @@ TRANSITIONS = {
 
 
 def get_case(db, case_id):
-    return db.execute("SELECT * FROM cases WHERE case_id=?", (case_id,)).fetchone()
+    return db.execute("SELECT * FROM cases WHERE case_id=? AND deleted_at IS NULL", (case_id,)).fetchone()
 
 
 def case_dict(db, row):
     d = dict(row)
     d.pop("id")
-    d["evidence_count"] = db.execute("SELECT COUNT(*) FROM evidence WHERE case_id=?", (row["case_id"],)).fetchone()[0]
+    d["evidence_count"] = db.execute("SELECT COUNT(*) FROM evidence WHERE case_id=? AND deleted_at IS NULL", (row["case_id"],)).fetchone()[0]
     return d
 
 
@@ -58,10 +58,10 @@ def list_cases():
     base = " FROM cases c"
     params = []
     if g.role != "admin":
-        base += " JOIN case_members m ON m.case_id=c.case_id WHERE m.username=?"
+        base += " JOIN case_members m ON m.case_id=c.case_id WHERE m.username=? AND c.deleted_at IS NULL"
         params.append(g.user)
     else:
-        base += " WHERE 1=1"
+        base += " WHERE c.deleted_at IS NULL"
 
     query = (request.args.get("q") or "").strip()[:200]
     if query:
@@ -118,6 +118,25 @@ def read_case(case_id):
     db = get_db()
     row = get_case(db, case_id)
     return jsonify(case_dict(db, row)) if row else err("case not found", 404)
+
+
+@bp.delete("/<case_id>")
+@require_role("admin")
+def delete_case(case_id):
+    """Withdraw a case from active workspaces without erasing forensic records."""
+    db = get_db()
+    row = db.execute("SELECT * FROM cases WHERE case_id=? AND deleted_at IS NULL", (case_id,)).fetchone()
+    if not row:
+        return err("case not found", 404)
+    now = now_iso()
+    db.execute("UPDATE cases SET deleted_at=?, updated_at=? WHERE case_id=?", (now, now, case_id))
+    record(db, case_id, None, "case_withdrawn", g.user, {
+        "title": row["title"], "evidence_preserved": True,
+        "reason": "Case withdrawn from active workspace; records retained for audit and chain of custody.",
+    })
+    db.commit()
+    return jsonify({"case_id": case_id, "deleted": True, "deleted_at": now,
+                    "records_retained": True})
 
 
 @bp.patch("/<case_id>")
