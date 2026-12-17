@@ -23,7 +23,7 @@ CREATE INDEX IF NOT EXISTS ix_case_members_user ON case_members(username, case_i
 CREATE TABLE IF NOT EXISTS evidence(
   id INTEGER PRIMARY KEY AUTOINCREMENT, evidence_id TEXT UNIQUE,
   case_id TEXT NOT NULL REFERENCES cases(case_id), original_name TEXT NOT NULL, stored_name TEXT,
-  size INTEGER NOT NULL, sha256 TEXT NOT NULL, mime TEXT,
+  size INTEGER NOT NULL, sha256 TEXT NOT NULL, md5 TEXT, sha1 TEXT, mime TEXT,
   classification TEXT NOT NULL DEFAULT 'unclassified', status TEXT NOT NULL DEFAULT 'quarantined',
   metadata_json TEXT NOT NULL DEFAULT '{}', added_by TEXT NOT NULL, added_at TEXT NOT NULL,
   last_verified_at TEXT);
@@ -171,6 +171,11 @@ def init_db(app):
     with app.app_context():
         db = get_db()
         db.executescript(SCHEMA)
+        evidence_columns = {row["name"] for row in db.execute("PRAGMA table_info(evidence)")}
+        if "md5" not in evidence_columns:
+            db.execute("ALTER TABLE evidence ADD COLUMN md5 TEXT")
+        if "sha1" not in evidence_columns:
+            db.execute("ALTER TABLE evidence ADD COLUMN sha1 TEXT")
         user_columns = {row["name"] for row in db.execute("PRAGMA table_info(users)")}
         if "expires_at" not in user_columns:
             db.execute("ALTER TABLE users ADD COLUMN expires_at TEXT")
