@@ -378,3 +378,66 @@ def test_ffprobe_video_adapter_rejects_oversized_metadata_response(tmp_path, mon
     assert supported is False
     assert artifacts == []
     assert any("2 MiB safety limit" in item for item in limitations)
+
+
+def test_ffprobe_video_adapter_fails_closed_on_timeout(tmp_path, monkeypatch):
+    path = tmp_path / "slow.mp4"
+    path.write_bytes(b"synthetic video")
+    monkeypatch.setattr(metadata_module.shutil, "which", lambda _name: "/usr/bin/ffprobe")
+
+    def timeout(*_args, **_kwargs):
+        raise metadata_module.subprocess.TimeoutExpired("ffprobe", 25)
+
+    monkeypatch.setattr(metadata_module.subprocess, "run", timeout)
+    artifacts, limitations, supported = metadata_module._video(str(path))
+    assert supported is False
+    assert artifacts == []
+    assert any("TimeoutExpired" in item for item in limitations)
+
+
+def test_ffprobe_video_adapter_reports_missing_tool_without_invoking_subprocess(tmp_path, monkeypatch):
+    path = tmp_path / "clip.mp4"
+    path.write_bytes(b"synthetic video")
+    monkeypatch.setattr(metadata_module.shutil, "which", lambda _name: None)
+    called = False
+
+    def forbidden(*_args, **_kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("subprocess must not run when ffprobe is absent")
+
+    monkeypatch.setattr(metadata_module.subprocess, "run", forbidden)
+    monkeypatch.setattr(metadata_module, "_video_mutagen", lambda _path: ([], ["fallback unavailable"], False))
+    artifacts, limitations, supported = metadata_module._video(str(path))
+    assert supported is False
+    assert artifacts == []
+    assert called is False
+    assert any("fallback unavailable" in item for item in limitations)
+
+
+def test_ffprobe_video_adapter_limits_probe_and_selected_metadata_fields(tmp_path, monkeypatch):
+    path = tmp_path / "clip.mp4"
+    path.write_bytes(b"synthetic video")
+    calls = []
+
+    class Completed:
+        returncode = 0
+        stdout = b'{"format":{"format_name":"mov,mp4"},"streams":[{"codec_type":"video","codec_name":"h264","width":640,"height":480}]}'
+        stderr = b""
+
+    monkeypatch.setattr(metadata_module.shutil, "which", lambda _name: "/usr/bin/ffprobe")
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        return Completed()
+
+    monkeypatch.setattr(metadata_module.subprocess, "run", fake_run)
+    artifacts, limitations, supported = metadata_module._video(str(path))
+    assert supported is True
+    command = calls[0][0]
+    assert "-probesize" in command and "10M" in command
+    assert "-analyzeduration" in command and "10M" in command
+    assert "-max_alloc" in command and "64M" in command
+    assert "-show_entries" in command
+    assert calls[0][1]["timeout"] == 25
+    assert calls[0][1]["shell"] is False
