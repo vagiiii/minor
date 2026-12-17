@@ -759,3 +759,44 @@ test("maps real cited agent observations into artifact-linked finding drafts", a
   expect(submittedSources[0].artifact_id).toBe(17);
   expect(submittedSources[0].rationale).toContain("TASK-SUGGESTION-001");
 });
+
+
+test("keeps the investigator workspace usable at mobile, tablet and desktop widths with keyboard-accessible navigation", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.getByRole("main")).toBeVisible();
+  await page.getByRole("button", { name: /Enter demo workspace/ }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
+
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 768, height: 1024 },
+    { width: 1280, height: 900 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await expect.poll(() => page.evaluate(() => ({
+      viewport: document.documentElement.clientWidth,
+      document: document.documentElement.scrollWidth,
+      body: document.body.scrollWidth,
+    }))).toMatchObject({
+      viewport: viewport.width,
+      document: viewport.width,
+      body: viewport.width,
+    });
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const openNavigation = page.getByRole("button", { name: "Open navigation" });
+  await expect(openNavigation).toBeVisible();
+  await openNavigation.focus();
+  await page.keyboard.press("Enter");
+  const navigation = page.getByRole("navigation", { name: "Main navigation" });
+  await expect(navigation).toBeVisible();
+  const closeNavigation = page.getByRole("button", { name: "Close navigation" });
+  await expect(closeNavigation).toBeVisible();
+  await closeNavigation.focus();
+  await page.keyboard.press("Enter");
+  await expect(navigation).toBeHidden();
+});
