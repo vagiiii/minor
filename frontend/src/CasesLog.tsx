@@ -244,7 +244,6 @@ export function CasesLog({ onNavigate, reducedMotion }: {
       await session.api.assignCaseMember(assigningCaseId, username);
       const members = await session.api.listCaseMembers(assigningCaseId);
       setCaseMembers(members.items);
-      await refreshSessionData();
       setAssignedUsername("");
     } catch (error) {
       setAssignmentError(error instanceof Error ? error.message : "The investigator could not be assigned.");
