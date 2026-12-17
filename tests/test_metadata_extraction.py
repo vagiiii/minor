@@ -412,7 +412,7 @@ def test_ffprobe_video_adapter_reports_missing_tool_without_invoking_subprocess(
     assert supported is False
     assert artifacts == []
     assert called is False
-    assert any("fallback unavailable" in item for item in limitations)
+    assert any("install FFprobe" in item for item in limitations)
 
 
 def test_ffprobe_video_adapter_limits_probe_and_selected_metadata_fields(tmp_path, monkeypatch):
@@ -439,6 +439,7 @@ def test_ffprobe_video_adapter_limits_probe_and_selected_metadata_fields(tmp_pat
     assert "-analyzeduration" in command and "10M" in command
     assert "-max_alloc" in command and "64M" in command
     assert "-show_entries" in command
+    assert "-max_streams" in command and "32" in command
     assert calls[0][1]["timeout"] == 25
     assert calls[0][1]["shell"] is False
 
@@ -465,7 +466,7 @@ def test_video_adapter_does_not_invoke_unbounded_in_process_mediainfo(tmp_path, 
     assert supported is False
     assert artifacts == []
     assert called is False
-    assert any("does not provide a reliable timeout" in item for item in limitations)
+    assert any("disabled for untrusted evidence" in item for item in limitations)
 
 
 def test_exif_and_gps_tag_enumeration_is_bounded(tmp_path, monkeypatch):
@@ -522,6 +523,8 @@ def test_audio_metadata_uses_bounded_shell_free_ffprobe(tmp_path, monkeypatch):
     assert calls[0][1]["shell"] is False
     assert calls[0][1]["stdin"] is metadata_module.subprocess.DEVNULL
     assert "-probesize" in calls[0][0]
+    assert "-max_streams" in calls[0][0] and "32" in calls[0][0]
+    assert calls[0][1]["stderr"] is metadata_module.subprocess.DEVNULL
 
 
 def test_audio_metadata_fails_closed_on_ffprobe_timeout(tmp_path, monkeypatch):
