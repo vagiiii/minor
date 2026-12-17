@@ -1974,5 +1974,5 @@ def test_evidence_withdrawal_hides_item_but_preserves_original_hash_and_custody(
         assert stored["sha256"] == uploaded.get_json()["sha256"]
         assert stored["status"] == "withdrawn"
         assert stored["deleted_at"] is not None
-        assert (app.config["QUARANTINE_DIR"] / stored["stored_name"]).exists()
+        assert (Path(app.config["QUARANTINE_DIR"]) / stored["stored_name"]).exists()
         assert db.execute("SELECT 1 FROM custody_events WHERE evidence_id=? AND action='evidence_withdrawn'", (evidence_id,)).fetchone()
