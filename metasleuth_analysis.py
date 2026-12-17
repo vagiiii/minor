@@ -8,21 +8,21 @@ from __future__ import annotations
 from pathlib import Path
 
 SIGNATURES = (
-    (b"\\xff\\xd8\\xff", "JPEG", {".jpg", ".jpeg"}),
-    (b"\\x89PNG\\r\\n\\x1a\\n", "PNG", {".png"}),
+    (b"\xff\xd8\xff", "JPEG", {".jpg", ".jpeg"}),
+    (b"\x89PNG\r\n\x1a\n", "PNG", {".png"}),
     (b"GIF87a", "GIF", {".gif"}),
     (b"GIF89a", "GIF", {".gif"}),
     (b"%PDF-", "PDF", {".pdf"}),
-    (b"PK\\x03\\x04", "ZIP container", {".zip", ".docx", ".xlsx", ".pptx", ".odt"}),
-    (b"II*\\x00", "TIFF", {".tif", ".tiff"}),
-    (b"MM\\x00*", "TIFF", {".tif", ".tiff"}),
+    (b"PK\x03\x04", "ZIP container", {".zip", ".docx", ".xlsx", ".pptx", ".odt"}),
+    (b"II*\x00", "TIFF", {".tif", ".tiff"}),
+    (b"MM\x00*", "TIFF", {".tif", ".tiff"}),
     (b"BM", "BMP", {".bmp"}),
     (b"ID3", "MP3", {".mp3"}),
     (b"fLaC", "FLAC", {".flac"}),
-    (b"\\x7fELF", "ELF executable", {".elf", ".so"}),
+    (b"\x7fELF", "ELF executable", {".elf", ".so"}),
     (b"MZ", "Windows PE executable", {".exe", ".dll", ".sys"}),
-    (b"Rar!\\x1a\\x07", "RAR archive", {".rar"}),
-    (b"7z\\xbc\\xaf\\x27\\x1c", "7-Zip archive", {".7z"}),
+    (b"Rar!\x1a\x07", "RAR archive", {".rar"}),
+    (b"7z\xbc\xaf\x27\x1c", "7-Zip archive", {".7z"}),
 )
 
 def analyse_file(path: str, filename: str, metadata_artifacts: list, mime: str):
