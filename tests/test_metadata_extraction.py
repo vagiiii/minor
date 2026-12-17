@@ -111,6 +111,8 @@ def test_pdf_metadata_triage_reports_missing_authoring_fields_without_claiming_t
     path = tmp_path / "minimal.pdf"
     writer = PdfWriter()
     writer.add_blank_page(width=100, height=100)
+    # Explicitly blank the fields that many PDF writers populate by default.
+    writer.add_metadata({"/Author": "", "/Creator": "", "/Producer": ""})
     with path.open("wb") as stream:
         writer.write(stream)
     result = extract_metadata(str(path), path.name)
