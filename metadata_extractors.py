@@ -89,7 +89,7 @@ def _image(path: str):
                     None, None, {"observation": "exif_absent", "source_format": source,
                                  "requires_human_review": True}))
             else:
-                for tag_id, value in exif.items():
+                for tag_id, value in itertools.islice(exif.items(), MAX_METADATA_ITEMS):
                     name = TAGS.get(tag_id, f"EXIF tag {tag_id}")
                     if name == "MakerNote" or isinstance(value, bytes):
                         continue
@@ -99,7 +99,7 @@ def _image(path: str):
                     gps = exif.get_ifd(34853)
                 except Exception:
                     gps = {}
-                decoded = {GPSTAGS.get(tag, str(tag)): value for tag, value in gps.items()}
+                decoded = {GPSTAGS.get(tag, str(tag)): value for tag, value in itertools.islice(gps.items(), 100)}
                 for name, value in decoded.items():
                     row = _artifact(name, value, source)
                     if row: artifacts.append(row)
@@ -327,7 +327,14 @@ def _video(path: str):
     artifacts, limitations = [], []
     executable = shutil.which("ffprobe")
     if executable:
-        command = [executable, "-v", "error", "-show_format", "-show_streams", "-of", "json", path]
+        command = [
+            executable, "-v", "error",
+            "-probesize", "10M", "-analyzeduration", "10M", "-max_alloc", "64M",
+            "-show_entries",
+            "format=format_name,format_long_name,duration,size,bit_rate:"
+            "stream=index,codec_type,codec_name,width,height,duration,bit_rate,sample_rate,channels",
+            "-show_format", "-show_streams", "-of", "json", path,
+        ]
         try:
             completed = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                        stderr=subprocess.PIPE, timeout=25, check=False, shell=False)
