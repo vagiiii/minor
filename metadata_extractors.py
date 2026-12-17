@@ -17,6 +17,7 @@ MAX_METADATA_ITEMS = 500
 MAX_VALUE_CHARS = 2000
 MAX_IMAGE_PIXELS = 100_000_000
 MAX_IMAGE_FRAMES = 10_000
+MAX_PDF_PAGES = 100_000
 MAX_DOCX_ARCHIVE_ENTRIES = 2000
 MAX_DOCX_MEMBER_EXPANDED_BYTES = 32 * 1024 * 1024
 MAX_DOCX_TOTAL_EXPANDED_BYTES = 100 * 1024 * 1024
@@ -117,12 +118,15 @@ def _pdf(path: str):
                     return artifacts, ["PDF is encrypted and could not be opened with an empty password."], True
             except Exception:
                 return artifacts, ["PDF is encrypted and metadata parsing was restricted."], True
+        page_count = len(reader.pages)
+        if page_count > MAX_PDF_PAGES:
+            return artifacts, [f"PDF page count exceeds the {MAX_PDF_PAGES}-page metadata safety limit."], False
         info = reader.metadata
         if info:
-            for key, value in info.items():
+            for key, value in list(info.items())[:MAX_METADATA_ITEMS]:
                 row = _artifact(str(key).lstrip("/"), value, "application/pdf")
                 if row: artifacts.append(row)
-        artifacts.append(_artifact("PDF page count", len(reader.pages), "application/pdf"))
+        artifacts.append(_artifact("PDF page count", page_count, "application/pdf"))
         artifacts.append(_artifact("PDF version", getattr(reader, "pdf_header", None), "application/pdf"))
         try:
             root = reader.trailer.get("/Root", {})
