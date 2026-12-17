@@ -79,7 +79,7 @@ test("real Flask reviewer acceptance: source-linked finding, review decision and
     return payload.access_token as string;
   };
 
-  const investigatorToken = await login("trace-e2e", "TraceDf-E2E-Password-2026!");
+  const investigatorToken = await login("trace-e2e-admin", "TraceDf-Admin-Password-2026!");
   const reviewerToken = await login("trace-e2e-reviewer", "TraceDf-Reviewer-Password-2026!");
   const investigatorHeaders = { Authorization: "Bearer " + investigatorToken };
   const reviewerHeaders = { Authorization: "Bearer " + reviewerToken };
