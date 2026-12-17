@@ -20,10 +20,23 @@ Do not describe unsupported disk recovery, memory forensics, packet reassembly, 
 
 ## 1. Start the backend (Windows PowerShell)
 
-First, clone the feature branch and open a PowerShell terminal in the **parent folder that contains the `minor` repository folder**. The commands below assume the repository folder is named `minor`:
+First, open PowerShell in the folder where you keep your projects. If you already have the repository locally, update it with:
+
+```powershell
+cd .\minor
+git fetch origin
+git switch work/trace-df-auth-and-ux
+git pull --ff-only origin work/trace-df-auth-and-ux
+cd ..
+```
+
+If you do not have a local clone, use this instead:
 
 ```powershell
 git clone --branch work/trace-df-auth-and-ux https://github.com/vagiiii/minor.git minor
+```
+
+Continue from the **parent folder that contains the `minor` repository folder**:
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
@@ -48,9 +61,22 @@ flask --app minor:create_app create-user demo-reviewer reviewer
 flask --app minor:create_app set-password demo-reviewer
 ```
 
-Use unique passwords of at least 12 characters. The password prompt is hidden. Do not put passwords, API tokens, or the local `data/` directory in Git or presentation screenshots.
+Use unique passwords of at least 12 characters. The password prompt is hidden. Run `create-user` only the first time; if a demo account already exists, run only its `set-password` command. Do not put passwords, API tokens, or the local `data/` directory in Git or presentation screenshots.
 
-## 3. Start the frontend
+## 3. Start the processing worker
+
+The connected frontend queues processing jobs. A separate worker must be running for those jobs to complete. Open a third PowerShell terminal in the same repository-parent folder and run:
+
+```powershell
+.\\.venv\\Scripts\\Activate.ps1
+$env:TRACEDF_DATA = "$PWD\\minor\\data"
+$env:TRACEDF_CORS_ORIGIN = "http://127.0.0.1:5173"
+flask --app minor:create_app worker
+```
+
+Keep this terminal open while demonstrating evidence processing.
+
+## 4. Start the frontend
 
 In a third terminal:
 
