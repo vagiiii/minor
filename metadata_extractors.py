@@ -232,7 +232,7 @@ def _audio(path: str):
         ], False
     command = [
         executable, "-v", "error",
-        "-probesize", "10M", "-analyzeduration", "10M", "-max_alloc", "64M", "-max_streams", "32",
+        "-probesize", "10M", "-analyzeduration", "10M", "-max_alloc", "64M", "-max_streams", "32", "-max_streams", "32",
         "-show_entries",
         "format=format_name,format_long_name,duration,size,bit_rate:"
         "stream=index,codec_type,codec_name,sample_rate,channels,channel_layout,duration,bit_rate",
@@ -348,7 +348,7 @@ def _video(path: str):
     if executable:
         command = [
             executable, "-v", "error",
-            "-probesize", "10M", "-analyzeduration", "10M", "-max_alloc", "64M",
+            "-probesize", "10M", "-analyzeduration", "10M", "-max_alloc", "64M", "-max_streams", "32",
             "-show_entries",
             "format=format_name,format_long_name,duration,size,bit_rate:"
             "stream=index,codec_type,codec_name,width,height,duration,bit_rate,sample_rate,channels",
