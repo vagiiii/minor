@@ -38,7 +38,7 @@ def process_next_job(app):
         try:
             ev = get_evidence(db, job["evidence_id"])
             if not ev:
-                raise RuntimeError("Evidence record no longer exists.")
+                raise RuntimeError("Evidence record no longer exists or has been withdrawn.")
             integrity = check_integrity(db, ev, job["created_by"])
             if not integrity["match"]:
                 record(db, ev["case_id"], ev["evidence_id"], "processing_refused",
