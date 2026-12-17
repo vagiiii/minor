@@ -67,3 +67,98 @@ test("login form remains keyboard operable and responsive at mobile width", asyn
   await expect(page.getByLabel("Investigator ID")).toHaveAccessibleName("Investigator ID");
   await expect(page.getByLabel("Password")).toHaveAccessibleName("Password");
 });
+
+
+test("real Flask reviewer acceptance: source-linked finding, review decision and report exports", async ({ request }) => {
+  const api = "http://127.0.0.1:5000";
+  const login = async (username: string, password: string) => {
+    const response = await request.post(api + "/api/auth/login", { data: { username, password } });
+    expect(response.status(), "password login for " + username).toBe(200);
+    const payload = await response.json();
+    expect(payload.access_token).toBeTruthy();
+    return payload.access_token as string;
+  };
+
+  const investigatorToken = await login("trace-e2e", "TraceDf-E2E-Password-2026!");
+  const reviewerToken = await login("trace-e2e-reviewer", "TraceDf-Reviewer-Password-2026!");
+  const investigatorHeaders = { Authorization: "Bearer " + investigatorToken };
+  const reviewerHeaders = { Authorization: "Bearer " + reviewerToken };
+
+  const createdCase = await request.post(api + "/api/cases", {
+    headers: investigatorHeaders,
+    data: { title: "Reviewer Integrated Acceptance", description: "Synthetic reviewer acceptance fixture." },
+  });
+  expect(createdCase.status()).toBe(201);
+  const caseId = (await createdCase.json()).case_id as string;
+
+  const assigned = await request.post(api + "/api/cases/" + caseId + "/members", {
+    headers: investigatorHeaders,
+    data: { username: "trace-e2e-reviewer" },
+  });
+  expect(assigned.status()).toBe(201);
+
+  const upload = await request.post(api + "/api/evidence/upload", {
+    headers: investigatorHeaders,
+    multipart: {
+      case_id: caseId,
+      file: {
+        name: "reviewer-synthetic-evidence.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("TRACE-DF SYNTHETIC REVIEW FIXTURE\\nIndicator: 198.51.100.23\\n"),
+      },
+    },
+  });
+  expect(upload.status()).toBe(201);
+  const evidenceId = (await upload.json()).evidence_id as string;
+
+  const finding = await request.post(api + "/api/cases/" + caseId + "/findings", {
+    headers: investigatorHeaders,
+    data: {
+      title: "Synthetic indicator observation",
+      statement: "The training fixture contains the reserved documentation address 198.51.100.23.",
+      confidence: "moderate",
+      limitations: ["Synthetic fixture only; no attribution is inferred."],
+      sources: [{
+        evidence_id: evidenceId,
+        rationale: "Direct observation in the uploaded synthetic training fixture.",
+      }],
+    },
+  });
+  expect(finding.status()).toBe(201);
+  const findingId = (await finding.json()).finding_id as string;
+
+  const submitted = await request.post(api + "/api/findings/" + findingId + "/submit", {
+    headers: investigatorHeaders,
+  });
+  expect(submitted.status()).toBe(200);
+
+  const review = await request.post(api + "/api/findings/" + findingId + "/review", {
+    headers: reviewerHeaders,
+    data: {
+      decision: "accepted",
+      note: "Synthetic evidence source and stated limitation checked in integrated acceptance.",
+    },
+  });
+  expect(review.status()).toBe(200);
+  expect((await review.json()).status).toBe("accepted");
+
+  const report = await request.post(api + "/api/cases/" + caseId + "/reports", {
+    headers: investigatorHeaders,
+    data: { title: "Synthetic reviewer acceptance report" },
+  });
+  expect(report.status()).toBe(201);
+  const reportId = (await report.json()).report_id as string;
+
+  for (const format of ["md", "json", "pdf", "docx"]) {
+    const exported = await request.get(api + "/api/reports/" + reportId + "/export." + format, {
+      headers: investigatorHeaders,
+    });
+    expect(exported.status(), "report export " + format).toBe(200);
+    expect((await exported.body()).byteLength).toBeGreaterThan(0);
+  }
+
+  const denied = await request.get(api + "/api/reports/" + reportId, {
+    headers: reviewerHeaders,
+  });
+  expect(denied.status()).toBe(200);
+});
