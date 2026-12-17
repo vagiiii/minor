@@ -24,6 +24,8 @@ export interface EvidenceRecord {
   notes: string;
   fileName: string;
   sha256: string | null;
+  sha1?: string | null;
+  md5?: string | null;
   origin: "fixture" | "local-draft" | "api";
 }
 
