@@ -90,7 +90,7 @@ def identify(head, filename=None):
         return {"mime": "audio/wav", "label": "WAVE audio", "is_text": False, "basis": "RIFF/WAVE signature"}
     if head.startswith(b"ID3") or (len(head) >= 2 and head[0] == 0xFF and head[1] & 0xE0 == 0xE0):
         return {"mime": "audio/mpeg", "label": "MPEG audio", "is_text": False, "basis": "ID3/MPEG frame sync"}
-    if head.startswith((b"II*\\x00", b"MM\\x00*")):
+    if head.startswith((b"II*\x00", b"MM\x00*")):
         return {"mime": "image/tiff", "label": "TIFF image", "is_text": False, "basis": "TIFF byte-order signature"}
     if len(head) >= 512 and head[510:512] == b"\x55\xaa":
         return {"mime": "application/x-disk-image", "label": "MBR/GPT disk image candidate",
