@@ -120,6 +120,12 @@ test("provides a visible skip link and moves keyboard focus to main content", as
     return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
   });
   await enterConnectedMode(page);
+  // Login removes the focused submit button; explicitly clear the stale focus
+  // before starting the keyboard-only navigation assertion.
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    window.scrollTo(0, 0);
+  });
   await page.keyboard.press("Tab");
   const skipLink = page.getByRole("link", { name: "Skip to main content" });
   await expect(skipLink).toBeFocused();
