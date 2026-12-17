@@ -46,7 +46,7 @@ py -3.11 --version
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install -r .\minor\requirements.txt
+pip install -r .\minor\requirements-dev.txt
 $env:TRACEDF_DATA = "$PWD\minor\data"
 $env:TRACEDF_CORS_ORIGIN = "http://127.0.0.1:5173"
 flask --app minor:create_app run --host 127.0.0.1 --port 5000
