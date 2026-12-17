@@ -23,23 +23,25 @@ The working integration branch is `work/trace-df-auth-and-ux` in PR #4. The back
 - [x] Explicit confirmation before connected case closure.
 - [x] Playwright coverage for evidence, processing, findings/review/report, assignment, pagination and closure scenarios.
 
-### Current verification state
-- Backend test suite passed on the previous run after correcting the expected concealed-resource response; the newest run includes additional evidence-detail, integrity-verification and custody membership tests.
-- Frontend type-check and production build passed on the previous run; the newest run is validating the latest head.
-- Documentation checks passed on the newest observed run.
-- The newest run must finish its browser E2E stage before this branch can be called green.
-- Processing-run, artifact, evidence-detail, evidence-verification and custody read paths now enforce case membership for non-admin users; regression tests cover denied access and access after assignment.
+### Current verification state — latest verified head
+- [x] Backend pytest: 110 passed; Python syntax compilation passed.
+- [x] Frontend TypeScript typecheck and Vite production build passed.
+- [x] Documentation and conflict-marker validation passed.
+- [x] Playwright: 21/21 browser scenarios passed on commit `5e380c476d7e615eef44a8e14232dfe9d57a81df` (CI run 50114323781).
+- [x] Live Flask investigator journey passed: password login, case creation, multipart evidence acquisition, server-side integrity verification and background processing.
+- [x] Live Flask reviewer journey passed: case membership assignment, source-linked finding submission, reviewer acceptance, and Markdown, JSON, PDF and DOCX report exports.
+- [x] Automated responsive and keyboard acceptance passed, including the skip-to-main-content link and focus transfer.
+- [x] Processing-run, artifact, evidence-detail, evidence-verification and custody read paths enforce case membership for non-admin users; regression tests cover denied access and access after assignment.
+- [x] Phase 2 parser hardening regression coverage passed, including bounded FFprobe audio/video execution, fail-closed media parser behavior, EXIF/GPS bounds, PDF/DOCX limits, PCAP/PCAPNG and disk metadata validation.
 
-### Release gates still open
-- [ ] Obtain a green full CI run for the current branch head, including Playwright.
-- [ ] Complete browser acceptance for agent-review and report flows against the current UI/API.
-- [ ] Finish responsive, keyboard and screen-reader QA.
-- [ ] Resolve branch divergence safely; inspect the exact missing commits and conflicts before any merge. Do not merge blindly.
-- [ ] Review parser isolation, encryption/key management, immutable evidence storage, backup/restore, monitoring, deployment and formal security controls.
+### Remaining human / production sign-offs
+- [ ] Manual screen-reader review (NVDA/VoiceOver) and zoom/reflow review recorded by a human. Automated Playwright checks are not a WCAG certification.
+- [ ] Independent security and deployment review signed off. The current SQLite/single-worker application is an academic development build, not a production forensic evidence platform.
+- [ ] Review parser isolation, operating-system quotas, malware scanning, encryption/key management, immutable or externally anchored evidence storage, backup/restore and monitoring before any real-evidence pilot.
 - [ ] Review report authenticity/signing and production evidence-handling requirements.
-- [ ] Complete deployment, database migration and recovery procedures; the current SQLite application is an academic development setup.
+- [ ] Final team review of PR #4 and explicit merge approval. PR #4 remains draft and unmerged.
 
-Use synthetic training evidence only. The current implementation is an academic development build, not a production forensic evidence platform.
+Use synthetic training evidence only. Do not represent this branch as production-ready or use it to handle real forensic evidence until the remaining independent human and operational sign-offs are complete.
 
 ---
 
