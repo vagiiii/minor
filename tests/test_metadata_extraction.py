@@ -312,3 +312,69 @@ def test_pdf_metadata_rejects_excessive_page_count(tmp_path, monkeypatch):
     artifacts, limitations, supported = metadata_module._pdf(str(path))
     assert supported is False
     assert any("page metadata safety limit" in item for item in limitations)
+
+
+
+def test_docx_metadata_rejects_duplicate_archive_member_names(tmp_path):
+    path = tmp_path / "duplicate-members.docx"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("[Content_Types].xml", "<Types/>")
+        archive.writestr("word/document.xml", "<document/>")
+        archive.writestr("docProps/core.xml", "<coreProperties/>")
+        archive.writestr("word/document.xml", "<document>second</document>")
+
+    artifacts, limitations, supported = metadata_module._docx(str(path))
+    assert supported is False
+    assert artifacts == []
+    assert any("duplicate member names" in item for item in limitations)
+
+
+def test_audio_metadata_adapter_fails_closed_for_malformed_container(tmp_path):
+    path = tmp_path / "malformed.mp3"
+    path.write_bytes(b"not-an-audio-container" * 32)
+    artifacts, limitations, supported = metadata_module._audio(str(path))
+    assert supported is False
+    assert not artifacts
+    assert limitations
+
+
+def test_ffprobe_video_adapter_uses_bounded_timeout_and_shell_free_arguments(tmp_path, monkeypatch):
+    path = tmp_path / "synthetic.mp4"
+    path.write_bytes(b"synthetic video")
+    calls = []
+
+    class Completed:
+        returncode = 0
+        stdout = b'{"format":{"format_name":"mov,mp4","duration":"1.0"},"streams":[{"codec_type":"video","codec_name":"h264"}]}'
+        stderr = b""
+
+    monkeypatch.setattr(metadata_module.shutil, "which", lambda _name: "/usr/bin/ffprobe")
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        return Completed()
+
+    monkeypatch.setattr(metadata_module.subprocess, "run", fake_run)
+    artifacts, limitations, supported = metadata_module._video(str(path))
+    assert supported is True
+    assert any(row[4].get("key") == "Video container: format_name" for row in artifacts)
+    assert calls[0][1]["timeout"] == 25
+    assert calls[0][1]["shell"] is False
+    assert calls[0][1]["stdin"] is metadata_module.subprocess.DEVNULL
+
+
+def test_ffprobe_video_adapter_rejects_oversized_metadata_response(tmp_path, monkeypatch):
+    path = tmp_path / "synthetic.mp4"
+    path.write_bytes(b"synthetic video")
+
+    class Completed:
+        returncode = 0
+        stdout = b" " * (2 * 1024 * 1024 + 1)
+        stderr = b""
+
+    monkeypatch.setattr(metadata_module.shutil, "which", lambda _name: "/usr/bin/ffprobe")
+    monkeypatch.setattr(metadata_module.subprocess, "run", lambda *_args, **_kwargs: Completed())
+    artifacts, limitations, supported = metadata_module._video(str(path))
+    assert supported is False
+    assert artifacts == []
+    assert any("2 MiB safety limit" in item for item in limitations)
