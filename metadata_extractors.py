@@ -6,6 +6,7 @@ members to disk, execute embedded content, or transmit evidence to external serv
 from __future__ import annotations
 
 import json
+import itertools
 import os
 import re
 import shutil
@@ -24,13 +25,39 @@ MAX_DOCX_TOTAL_EXPANDED_BYTES = 100 * 1024 * 1024
 MAX_DOCX_COMPRESSION_RATIO = 200
 
 
+def _bounded_value_text(value) -> str:
+    """Render untrusted metadata without materialising unbounded containers or strings."""
+    if isinstance(value, str):
+        return value[:MAX_VALUE_CHARS].strip()
+    if isinstance(value, bytes):
+        return value[:MAX_VALUE_CHARS].decode("utf-8", "replace").strip()
+    if isinstance(value, (list, tuple)):
+        parts = []
+        for item in itertools.islice(value, 10):
+            rendered = str(item)[:200]
+            parts.append(rendered)
+        text = ", ".join(parts)
+        if len(value) > 10:
+            text += ", …"
+        return text[:MAX_VALUE_CHARS].strip()
+    if isinstance(value, dict):
+        parts = []
+        for key, item in itertools.islice(value.items(), 10):
+            parts.append(f"{str(key)[:100]}={str(item)[:200]}")
+        text = ", ".join(parts)
+        if len(value) > 10:
+            text += ", …"
+        return text[:MAX_VALUE_CHARS].strip()
+    return str(value)[:MAX_VALUE_CHARS].strip()
+
+
 def _artifact(key: str, value, source: str, **extra):
     if value is None:
         return None
-    text = str(value).strip()
+    text = _bounded_value_text(value)
     if not text:
         return None
-    return ("file_metadata", text[:MAX_VALUE_CHARS], None, None,
+    return ("file_metadata", text, None, None,
             {"key": key[:200], "source_format": source, **extra})
 
 
@@ -218,7 +245,7 @@ def _audio(path: str):
             if row: artifacts.append(row)
         tags = getattr(audio, "tags", None)
         if tags:
-            for key, value in list(tags.items())[:MAX_METADATA_ITEMS]:
+            for key, value in itertools.islice(tags.items(), MAX_METADATA_ITEMS):
                 row = _artifact(f"Audio tag: {key}", value, "audio")
                 if row: artifacts.append(row)
     except Exception as exc:
@@ -269,7 +296,7 @@ def _video_mutagen(path: str):
                 artifacts.append(row)
 
         tags = getattr(media, "tags", None) or {}
-        for key, values in list(tags.items())[:MAX_METADATA_ITEMS]:
+        for key, values in itertools.islice(tags.items(), MAX_METADATA_ITEMS):
             candidates = values if isinstance(values, (list, tuple)) else [values]
             rendered = ", ".join(str(item) for item in candidates[:10])
             row = _artifact("Video tag: " + str(key), rendered, "video/mp4")
