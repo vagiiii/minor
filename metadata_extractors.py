@@ -336,6 +336,17 @@ def extract_metadata(path: str, filename: str, max_bytes: int = 50 * 1024 * 1024
         ("file_metadata", str(size), None, None,
          {"key": "Evidence size (bytes)", "source_format": source}),
     ]
+    # Enforce the parser budget before handing untrusted bytes to Pillow,
+    # pypdf, python-docx, Mutagen, FFprobe or MediaInfo. A post-parse warning
+    # does not bound resource use and is therefore not a safety control.
+    if size > max_bytes:
+        return {
+            "artifacts": common,
+            "limitations": [
+                f"Metadata extraction skipped: evidence size ({size} bytes) exceeds the configured parser budget ({max_bytes} bytes)."
+            ],
+            "supported": False,
+        }
     if mime.startswith("image/") or extension in (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"):
         artifacts, limits, supported = _image(path)
     elif mime == "application/pdf" or extension == ".pdf":
