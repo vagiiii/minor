@@ -36,6 +36,7 @@ export function CasesLog({ onNavigate, reducedMotion }: {
   const [formError, setFormError] = useState("");
   const [actionError, setActionError] = useState("");
   const [transitioningId, setTransitioningId] = useState<string | null>(null);
+  const [deletingCaseId, setDeletingCaseId] = useState<string | null>(null);
   const [assigningCaseId, setAssigningCaseId] = useState<string | null>(null);
   const [assignedUsername, setAssignedUsername] = useState("");
   const [assignmentBusy, setAssignmentBusy] = useState(false);
@@ -198,6 +199,20 @@ export function CasesLog({ onNavigate, reducedMotion }: {
     }
   };
 
+  const deleteCase = async (record: CaseRecord) => {
+    if (!session?.api || session.profile.role !== "admin" || deletingCaseId) return;
+    if (!window.confirm("Withdraw case " + record.id + " from active use? Evidence, reports and custody history will be retained for audit.")) return;
+    setDeletingCaseId(record.id); setActionError("");
+    try {
+      await session.api.deleteCase(record.id);
+      await refreshSessionData();
+      const refreshed = await session.api.listCasesPage({ page, perPage: pageSize, query, status: status === "All" ? "" : ({ Active: "open", Processing: "in_progress", Review: "under_review", Closed: "closed" } as Record<string, string>)[status], sort });
+      setApiPageCases(refreshed.items); setPageTotal(refreshed.pagination.total); setPageCount(refreshed.pagination.pages);
+      if (!refreshed.items.length && page > 1) setPage((value) => Math.max(1, value - 1));
+    } catch (error) { setActionError(error instanceof Error ? error.message : "The case could not be withdrawn."); }
+    finally { setDeletingCaseId(null); }
+  };
+
   const openAssignment = async (caseId: string) => {
     if (!session?.api || session.profile.role !== "admin") return;
     if (assigningCaseId === caseId) {
@@ -295,7 +310,7 @@ export function CasesLog({ onNavigate, reducedMotion }: {
                 {sourceIsApi ? <>
                   <button className="cases-directory-edit" onClick={()=>openEdit(item)} aria-label={`Edit ${item.name}`} title="Edit case metadata"><Pencil size={14}/></button>
                   {(() => { const next = nextApiCaseStatus(item.status); return next ? <button className="cases-directory-edit" disabled={transitioningId !== null} onClick={() => void transitionCase(item)} aria-label={"Move " + item.name + " to " + next.label} title={"Move to " + next.label}>{transitioningId === item.id ? "…" : <ArrowUpRight size={14}/>}</button> : null; })()}
-                  {session?.profile.role === "admin" && <button className="cases-directory-edit" onClick={()=>void openAssignment(item.id)} aria-label={`Assign investigator to ${item.name}`} title="Assign investigator">+</button>}
+                  {session?.profile.role === "admin" && <><button className="cases-directory-edit" onClick={()=>void openAssignment(item.id)} aria-label={`Assign investigator to ${item.name}`} title="Assign investigator">+</button><button className="cases-directory-edit" disabled={deletingCaseId !== null} onClick={()=>void deleteCase(item)} aria-label={`Delete case ${item.id}`} title="Withdraw case">{deletingCaseId===item.id?"…":"×"}</button></>}
                 </> : <button className="cases-directory-edit" onClick={()=>openEdit(item)} aria-label={`Edit ${item.name}`} title="Edit demo case"><Pencil size={14}/></button>}
               </div>
               {assigningCaseId === item.id && sourceIsApi && session?.profile.role === "admin" && <div style={{display:"flex",gap:8,flexWrap:"wrap",padding:"8px 14px",width:"100%"}} aria-label="Assigned investigators">{membersLoading ? <span>Loading assigned investigators…</span> : caseMembers.length ? caseMembers.map(member=><span key={member.username} style={{display:"inline-flex",alignItems:"center",gap:8,border:"1px solid var(--line, rgba(255,255,255,.15))",borderRadius:20,padding:"5px 10px"}}>{member.username}<button type="button" className="cases-directory-edit" aria-label={"Remove " + member.username} disabled={assignmentBusy} onClick={()=>void removeMember(item.id,member.username)}>×</button></span>) : <span>No investigators assigned yet.</span>}<form onSubmit={assignCase} aria-label={`Assign investigator to ${item.name}`} style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",padding:"10px 14px",width:"100%"}}><label style={{display:"flex",gap:8,alignItems:"center",flex:"1 1 220px"}}><span>Username</span><input aria-label="Investigator username" autoComplete="off" maxLength={80} required value={assignedUsername} onChange={event=>setAssignedUsername(event.target.value)} placeholder="Existing TRACE-DF username"/></label><button type="submit" className="secondary-button" disabled={assignmentBusy}>{assignmentBusy?"Assigning…":"Assign"}</button><button type="button" className="secondary-button" disabled={assignmentBusy} onClick={()=>setAssigningCaseId(null)}>Cancel</button>{assignmentError && <p role="alert" className="login-error" style={{width:"100%"}}>{assignmentError}</p>}</form></div>}
