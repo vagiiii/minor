@@ -371,25 +371,12 @@ def _video(path: str):
             return artifacts, ["FFprobe exceeded the 25-second metadata extraction time limit."], False
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             return artifacts, [f"FFprobe metadata extraction failed safely: {type(exc).__name__}."], False
-    try:
-        from pymediainfo import MediaInfo
-        parsed = MediaInfo.parse(path)
-        for track_index, track in enumerate(parsed.tracks[:32]):
-            for key in ("track_type", "format", "codec_id", "duration", "file_size",
-                        "width", "height", "frame_rate", "bit_depth", "color_space",
-                        "sampling_rate", "channel_s", "encoded_date", "tagged_date",
-                        "writing_application", "writing_library", "encoded_by", "comment"):
-                value = getattr(track, key, None)
-                row = _artifact(f"Media track {track_index + 1}: {key}", value, "video")
-                if row:
-                    artifacts.append(row)
-        if artifacts:
-            return [a for a in artifacts if a][:MAX_METADATA_ITEMS], limitations, True
-        limitations.append("MediaInfo returned no video track metadata.")
-    except ImportError:
-        limitations.append("MediaInfo Python adapter is not installed.")
-    except Exception as exc:
-        limitations.append(f"MediaInfo metadata extraction failed safely: {type(exc).__name__}.")
+    # pymediainfo's in-process native parser does not expose a reliable
+    # wall-clock timeout. Do not invoke it on untrusted evidence in the API
+    # process; FFprobe is used above with explicit resource/time limits.
+    limitations.append(
+        "MediaInfo in-process parsing is disabled because its native adapter does not provide a reliable timeout; use bounded FFprobe or the Mutagen MP4 fallback."
+    )
 
     fallback_artifacts, fallback_limitations, fallback_supported = _video_mutagen(path)
     if fallback_supported:
