@@ -83,7 +83,6 @@ async function installApiMock(
 }
 
 async function enterConnectedMode(page: Page) {
-  await page.getByRole("tab", { name: /Investigator sign in/ }).click();
   await page.getByLabel("Investigator ID").fill("e2e-investigator");
   await page.getByLabel("Password").fill("synthetic-e2e-password");
   await page.getByRole("button", { name: /Sign in securely/ }).click();
@@ -187,7 +186,6 @@ test("keeps the investigator on the login page when password authentication is r
   });
 
   await page.goto("/");
-  await page.getByRole("tab", { name: /Investigator sign in/ }).click();
   await page.getByLabel("Investigator ID").fill("unknown-investigator");
   await page.getByLabel("Password").fill("incorrect-password");
   await page.getByRole("button", { name: /Sign in securely/ }).click();
@@ -743,14 +741,19 @@ test("maps real cited agent observations into artifact-linked finding drafts", a
 });
 
 
-test("keeps the investigator workspace usable at mobile, tablet and desktop widths with keyboard-accessible navigation", async ({ page }) => {
+test("keeps the authenticated investigator workspace usable at mobile, tablet and desktop widths with keyboard-accessible navigation", async ({ page }) => {
+  await installApiMock(page, async (path, method) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
+    if (path === "/api/evidence" && method === "GET") return { body: [] };
+    if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
+  await enterConnectedMode(page);
   await expect(page.getByRole("main")).toBeVisible();
-  await page.getByRole("button", { name: /Enter demo workspace/ }).focus();
-  await page.keyboard.press("Enter");
-  await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
 
   for (const viewport of [
     { width: 390, height: 844 },
