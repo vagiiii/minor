@@ -237,3 +237,57 @@ def test_image_exif_gps_rejects_out_of_range_coordinates(tmp_path, monkeypatch):
     assert supported is True
     assert not any(row[0] == "gps_coordinate" for row in artifacts)
     assert any("invalid or incomplete" in item for item in limitations)
+
+
+def test_image_metadata_rejects_excessive_pixel_dimensions(tmp_path, monkeypatch):
+    path = tmp_path / "huge.jpg"
+    path.write_bytes(b"synthetic")
+
+    class FakeImage:
+        format = "JPEG"
+        width = 200_000
+        height = 200_000
+        mode = "RGB"
+        n_frames = 1
+
+        def __enter__(self): return self
+        def __exit__(self, *_args): return False
+        def getexif(self): raise AssertionError("EXIF must not be read for oversized image")
+
+    class FakePILImage:
+        @staticmethod
+        def open(_path): return FakeImage()
+
+    import PIL
+    monkeypatch.setattr(PIL, "Image", FakePILImage, raising=False)
+    artifacts, limitations, supported = metadata_module._image(str(path))
+    assert artifacts == []
+    assert supported is False
+    assert any("pixel metadata safety limit" in item for item in limitations)
+
+
+def test_image_metadata_rejects_excessive_animation_frames(tmp_path, monkeypatch):
+    path = tmp_path / "many-frames.gif"
+    path.write_bytes(b"synthetic")
+
+    class FakeImage:
+        format = "GIF"
+        width = 10
+        height = 10
+        mode = "RGB"
+        n_frames = metadata_module.MAX_IMAGE_FRAMES + 1
+
+        def __enter__(self): return self
+        def __exit__(self, *_args): return False
+        def getexif(self): raise AssertionError("EXIF must not be read for excessive frame count")
+
+    class FakePILImage:
+        @staticmethod
+        def open(_path): return FakeImage()
+
+    import PIL
+    monkeypatch.setattr(PIL, "Image", FakePILImage, raising=False)
+    artifacts, limitations, supported = metadata_module._image(str(path))
+    assert artifacts == []
+    assert supported is False
+    assert any("frame metadata safety limit" in item for item in limitations)
