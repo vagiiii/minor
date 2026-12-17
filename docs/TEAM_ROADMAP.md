@@ -378,39 +378,48 @@ For the exact clone, branch, push, pull-request, update and conflict-resolution 
 - [ ] README/docs are updated if setup or behaviour changed.
 - [ ] Pull request reviewed and CI passed.
 
-## 8. Immediate next actions
+## 8. TRACE-DF release acceptance — 17 December 2026
 
-> **Current-state correction (17 December 2026):** The historical action list below describes the earlier pre-integration baseline and is superseded by the implementation status in Section 4 and the dated updates in FRONTEND_IMPLEMENTATION_PLAN.md. The current development branch contains the connected React/Flask application, evidence upload/integrity, processing worker, analysis, analyst-assist, findings and report flows. Do not restart the old initial setup tasks or treat the backend as Java/Spring Boot; the implemented backend is Python/Flask.
+This section supersedes the earlier historical task lists above. The current implementation is the Python/Flask backend and React/TypeScript frontend on `work/trace-df-auth-and-ux`; do not restart the obsolete Java/Spring Boot setup or old frontend-only plan.
 
-### Vagisha — frontend work remaining
+### Implemented and covered by repository tests
 
-The current React branch includes an investigator dashboard, multi-case log, case-specific workspace routes, case edit/status controls, a sample graph explorer and metadata-only evidence intake. Flask backend endpoints now also exist on `main`, but the frontend is not connected to them yet. Focus next on:
+- Authenticated investigator/reviewer/admin workflows, expiring and revocable bearer tokens, password login, case membership and scoped case/evidence/processing access.
+- Evidence upload to quarantine, acquisition SHA-256, re-verification, hash-linked custody events, failure cleanup and membership checks.
+- Persisted processing runs/jobs, worker restart recovery, supported bounded parsers and source-linked artifacts.
+- Case-scoped timeline, graph, exact-match correlation and curated historical intelligence with explicit human linking.
+- Persisted analyst-assist tasks and optional constrained LLM synthesis; outputs remain suggestions and require human review.
+- Finding drafts, source/artifact validation, reviewer decisions, revision workflow, versioned report snapshots and Markdown/JSON/PDF/DOCX backend exports.
+- React workspace connected to the Flask API, case/evidence workflows, processing, agent tasks, findings and report workflows.
+- GitHub Actions pipeline for backend pytest, Python compile checks, frontend typecheck/build, Playwright and documentation validation.
 
-1. Run the frontend locally and complete desktop/mobile visual and interaction QA.
-2. Harden URL routing with authentication guards, route-level error handling and deep-link tests; URL paths, browser history and a not-found view are already implemented.
-3. Refactor the workspace page into feature modules and reusable design-system components.
-4. Complete case forms, edit/status/close UI, validation, pagination and all loading/empty/error states.
-5. Replace metadata-only browser drafts with the Flask multipart upload, backend hash verification, evidence detail and custody history; add upload progress/failure/retry states and align the endpoint contract.
-6. Connect graph and timeline to Flask analysis endpoints; add pan/drag, fit-to-view, keyboard-accessible relationship list, source links and richer timeline filters.
-7. Complete AI task detail/review, findings editor/history, report composer/export UX, and audit filters.
-8. Add unit/component/E2E tests and browser-based accessibility checks.
-9. Integrate one vertical slice at a time from an OpenAPI specification generated from the actual Flask routes.
+### Current acceptance gates
 
-See [FRONTEND_IMPLEMENTATION_PLAN.md](FRONTEND_IMPLEMENTATION_PLAN.md) for the frontend-only sequence and implementation notes.
+- [ ] Latest HEAD `11612c3fe0656a05b8a3b3f8f7766ebdf3f65973`: wait for GitHub Actions to finish and record all job conclusions. Earlier CI runs passed backend and docs, but one frontend run failed on a TypeScript `unknown` render expression; that expression was corrected and typecheck subsequently passed. The complete E2E result is not yet confirmed.
+- [ ] Confirm Playwright tests against the latest HEAD, including the new mobile navigation focus-return and Escape-dismissal assertions and the JSON/PDF/DOCX export controls.
+- [ ] Perform manual keyboard/focus-order and screen-reader review on supported browsers. Automated viewport and keyboard tests are not a substitute.
+- [ ] Verify report downloads for Markdown, JSON, PDF and DOCX against a live Flask test server, not only mocked browser responses.
+- [ ] Complete independent security review: authentication throttling, secrets, CORS/origin policy, upload limits, quarantine permissions, path handling, audit integrity, SQLite concurrency and dependency/image pinning.
+- [ ] Complete deployment rehearsal with persistent volumes, worker restart, backup/restore, migration and rollback. Current Compose setup is a single-node academic development deployment, not a hardened production environment.
+- [ ] Team review and approval of the complete PR diff before merge.
 
-### Vaidika — backend work
+### Branch reconciliation
 
-1. Confirm Java and Spring Boot versions and create the backend project.
-2. Propose the initial domain model for users, cases, evidence, custody events and processing jobs.
-3. Publish the first OpenAPI contract for authentication, cases and evidence.
-4. Implement and test those endpoints before expanding into parsers, agents, graph and reports.
+The feature branch now has the current `main` HEAD as its merge base (zero commits behind). The two main-branch commits are therefore incorporated in the ancestry; no force-push or destructive ref update is required. Keep PR #4 in draft until every acceptance gate above is evidenced and the team has reviewed the changes.
 
-### Shared first checkpoint
+### Operational and forensic limitations — do not represent as production-ready
 
-Both teammates sign off on the initial case and evidence API contract before the first end-to-end integration.
+- Use synthetic training evidence only. No production evidence handling until parser isolation, encryption/key management, immutable or externally anchored storage, access/security review, monitoring and disaster recovery are implemented and independently validated.
+- Filesystem support is limited to bounded partition and filesystem metadata; there is no directory traversal or file recovery. Memory analysis (Volatility 3), EWF, packet reassembly, TCP stream reconstruction and general payload decoding remain unsupported.
+- The optional LLM integration is constrained synthesis, not autonomous agent orchestration. Exact source references and human review are required.
+- Report exports are unsigned drafts; they do not certify findings, establish authenticity or guarantee admissibility.
+- SQLite and the current single-worker queue are not a distributed production job system. Production deployment requires a migration/concurrency strategy and operational controls.
 
+### Release completion checklist
 
-### Latest acceptance additions — 17 December 2026
-- [x] Added Playwright acceptance covering mobile (390px), tablet (768px) and desktop (1280px) horizontal overflow, reduced-motion mode, and keyboard activation of the mobile navigation open/close controls.
-- [ ] Run and pass this new browser acceptance test on the latest branch head; a committed test is not a passed test.
-- [ ] Complete a manual screen-reader and focus-order review; automated viewport/keyboard checks do not replace assistive-technology testing.
+- [ ] Latest CI green on the exact PR HEAD.
+- [ ] Live integrated acceptance complete for investigator and reviewer roles.
+- [ ] Accessibility manual review recorded.
+- [ ] Security and deployment review signed off.
+- [ ] PR diff reviewed by both project members.
+- [ ] Merge only after the above gates are satisfied and explicitly approved.
