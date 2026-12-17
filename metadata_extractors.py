@@ -15,6 +15,10 @@ from pathlib import Path
 
 MAX_METADATA_ITEMS = 500
 MAX_VALUE_CHARS = 2000
+MAX_DOCX_ARCHIVE_ENTRIES = 2000
+MAX_DOCX_MEMBER_EXPANDED_BYTES = 32 * 1024 * 1024
+MAX_DOCX_TOTAL_EXPANDED_BYTES = 100 * 1024 * 1024
+MAX_DOCX_COMPRESSION_RATIO = 200
 
 
 def _artifact(key: str, value, source: str, **extra):
@@ -125,9 +129,26 @@ def _docx(path: str):
         if not zipfile.is_zipfile(path):
             return artifacts, ["File extension indicates DOCX but ZIP structure is invalid."], False
         with zipfile.ZipFile(path) as archive:
-            names = set(archive.namelist())
+            entries = archive.infolist()
+            if len(entries) > MAX_DOCX_ARCHIVE_ENTRIES:
+                return artifacts, ["DOCX archive exceeds the metadata entry-count limit."], False
+            names = [entry.filename for entry in entries]
+            if len(names) != len(set(names)):
+                return artifacts, ["DOCX archive contains duplicate member names; parsing was refused."], False
             if "word/document.xml" not in names or "docProps/core.xml" not in names:
                 return artifacts, ["ZIP file does not contain expected DOCX document/core-properties parts."], False
+            expanded_total = 0
+            for entry in entries:
+                if entry.file_size > MAX_DOCX_MEMBER_EXPANDED_BYTES:
+                    return artifacts, ["DOCX archive member exceeds the expanded-size limit."], False
+                expanded_total += entry.file_size
+                if expanded_total > MAX_DOCX_TOTAL_EXPANDED_BYTES:
+                    return artifacts, ["DOCX archive exceeds the aggregate expanded-size limit."], False
+                if entry.file_size and (
+                    entry.compress_size == 0
+                    or entry.file_size / entry.compress_size > MAX_DOCX_COMPRESSION_RATIO
+                ):
+                    return artifacts, ["DOCX archive member exceeds the compression-ratio limit."], False
         doc = Document(path)
         props = doc.core_properties
         fields = {
