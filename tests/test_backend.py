@@ -2066,8 +2066,8 @@ def test_phase_three_indicator_normalization_is_type_safe_and_conservative():
 def test_phase_three_correlation_uses_normalized_keys_but_preserves_original_occurrences(client, admin_token):
     case_id = create_case(client, admin_token, "Phase 3 normalized correlation")
     samples = (
-        b"2026-01-01T10:00:00Z 2001:0db8:0:0:0:0:0:1 Example.TEST.\n",
-        b"2026-01-01T10:01:00Z 2001:db8::1 example.test\n",
+        b"2026-01-01T10:00:00Z 2001:0db8:0:0:0:0:0:1 HTTPS://Example.TEST/path\\n",
+        b"2026-01-01T10:01:00Z 2001:db8::1 https://example.test/path\\n",
     )
     evidence_items = [upload_text(client, admin_token, case_id, sample).get_json() for sample in samples]
     for evidence in evidence_items:
@@ -2084,9 +2084,10 @@ def test_phase_three_correlation_uses_normalized_keys_but_preserves_original_occ
     ipv6 = next(item for item in findings if item["details"]["indicator_type"] == "ipv6")
     url = next(item for item in findings if item["details"]["indicator_type"] == "url")
     assert ipv6["details"]["normalized_value"] == "2001:db8::1"
-    assert domain["details"]["normalized_value"] == "example.test"
+    assert url["details"]["normalized_value"] == "https://example.test/path"
     assert len(ipv6["evidence_refs"]) == 2
-    assert len(domain["evidence_refs"]) == 2
+    assert len(url["evidence_refs"]) == 2
     assert ipv6["method"] == "validated_normalized_indicator_match"
     assert len(ipv6["details"]["occurrences"]) == 2
     assert ipv6["status"] == "requires_review"
+
