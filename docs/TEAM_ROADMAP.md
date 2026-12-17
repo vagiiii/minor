@@ -24,20 +24,20 @@ The working integration branch is `work/trace-df-auth-and-ux` in PR #4. The back
 - [x] Playwright coverage for evidence, processing, findings/review/report, assignment, pagination and closure scenarios.
 
 ### Current verification state
-- Backend tests and Python syntax passed on the observed CI run.
-- Frontend typecheck and production build passed on the observed CI run.
-- Documentation checks passed.
-- Browser E2E on the observed run had 7 passing tests and 1 failing lifecycle test: the case register did not refresh its paginated server rows after a status mutation. A refresh was added after the mutation; this correction and the newer membership/closure tests still require a fresh CI run.
-- Do not claim the latest head is fully green until a fresh run completes.
+- Backend test suite passed on the previous run after correcting the expected concealed-resource response; the newest run includes additional evidence-detail, integrity-verification and custody membership tests.
+- Frontend type-check and production build passed on the previous run; the newest run is validating the latest head.
+- Documentation checks passed on the newest observed run.
+- The newest run must finish its browser E2E stage before this branch can be called green.
+- Processing-run, artifact, evidence-detail, evidence-verification and custody read paths now enforce case membership for non-admin users; regression tests cover denied access and access after assignment.
 
 ### Release gates still open
-- [ ] Obtain a green full CI run for the current branch head.
-- [ ] Finish case closure checklist/sign-off; assignment/removal browser test has been added and awaits fresh CI.
-- [x] Connected graph/timeline implementation and E2E tests added; [ ] verify on a fresh green CI run.\n- [ ] Complete agent-review and report browser acceptance coverage.
+- [ ] Obtain a green full CI run for the current branch head, including Playwright.
+- [ ] Complete browser acceptance for agent-review and report flows against the current UI/API.
 - [ ] Finish responsive, keyboard and screen-reader QA.
-- [ ] Resolve branch divergence safely (current observed comparison: 447 commits ahead, 2 behind `main`); inspect both missing commits and merge conflicts before any merge.
+- [ ] Resolve branch divergence safely; inspect the exact missing commits and conflicts before any merge. Do not merge blindly.
 - [ ] Review parser isolation, encryption/key management, immutable evidence storage, backup/restore, monitoring, deployment and formal security controls.
 - [ ] Review report authenticity/signing and production evidence-handling requirements.
+- [ ] Complete deployment, database migration and recovery procedures; the current SQLite application is an academic development setup.
 
 Use synthetic training evidence only. The current implementation is an academic development build, not a production forensic evidence platform.
 
