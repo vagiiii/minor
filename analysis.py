@@ -2,6 +2,7 @@
 Everything is derived from stored artifacts of each evidence item's latest completed run,
 and every result carries evidence references and the run that produced it."""
 import json
+import math
 from collections import defaultdict
 
 from flask import Blueprint, jsonify, request
@@ -76,6 +77,40 @@ def shared_indicators(db, case_id):
             if len({o["evidence_id"] for o in v}) >= 2}
 
 
+
+def shared_gps(db, case_id):
+    """Group exact GPS coordinates across latest completed evidence runs."""
+    runs = latest_runs(db, case_id)
+    if not runs:
+        return {}
+    rows = db.execute(
+        "SELECT id, evidence_id, run_id, value, data_json FROM artifacts "
+        "WHERE type='gps_coordinate' AND run_id IN (%s)" % ",".join("?" * len(runs)),
+        runs,
+    )
+    groups = defaultdict(list)
+    for row in rows:
+        data = json.loads(row["data_json"] or "{}")
+        try:
+            latitude = float(data["latitude"])
+            longitude = float(data["longitude"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not (math.isfinite(latitude) and math.isfinite(longitude)
+                and -90 <= latitude <= 90 and -180 <= longitude <= 180):
+            continue
+        key = (round(latitude, 6), round(longitude, 6))
+        groups[key].append({
+            "artifact_id": row["id"], "evidence_id": row["evidence_id"],
+            "run_id": row["run_id"], "value": row["value"],
+        })
+    return {
+        key: sorted(items, key=lambda item: (item["evidence_id"], item["artifact_id"]))
+        for key, items in groups.items()
+        if len({item["evidence_id"] for item in items}) >= 2
+    }
+
+
 @bp.get("/correlation")
 @require_role()
 def correlation():
@@ -94,6 +129,20 @@ def correlation():
             "status": "requires_review",
             "limitations": ["Exact string match only; a shared value does not by itself prove a relationship."],
             "created_at": now, "details": {"indicator_type": kind, "value": value, "occurrences": occ}})
+    for (latitude, longitude), occ in sorted(shared_gps(db, case_id).items()):
+        refs = sorted({item["evidence_id"] for item in occ})
+        findings.append({
+            "finding_id": "GPS-" + sha256_hex(f"{case_id}|{latitude:.6f}|{longitude:.6f}".encode())[:8].upper(),
+            "case_id": case_id, "type": "shared_gps_location",
+            "description": f"GPS coordinate {latitude:.6f}, {longitude:.6f} appears in {len(refs)} evidence items",
+            "evidence_refs": refs, "method": "exact_gps_coordinate_match", "confidence": None,
+            "status": "requires_review",
+            "limitations": [
+                "Exact EXIF/metadata coordinate match only; it does not establish where a person was, who captured the file, or when the coordinates were recorded."
+            ],
+            "created_at": now,
+            "details": {"latitude": latitude, "longitude": longitude, "occurrences": occ},
+        })
     return jsonify({"case_id": case_id, "count": len(findings), "findings": findings})
 
 
@@ -114,5 +163,14 @@ def graph():
         for o in occ:
             edges.append({"source": o["evidence_id"], "target": node_id, "relation": "contains",
                           "run_id": o["run_id"], "count": o["count"]})
+    for (latitude, longitude), occ in sorted(shared_gps(db, case_id).items()):
+        node_id = f"GPS:{latitude:.6f},{longitude:.6f}"
+        nodes.append({"id": node_id, "type": "gps_location",
+                      "label": f"{latitude:.6f}, {longitude:.6f}", "shared": True,
+                      "latitude": latitude, "longitude": longitude})
+        for item in occ:
+            edges.append({"source": item["evidence_id"], "target": node_id,
+                          "relation": "records_gps_coordinate", "run_id": item["run_id"],
+                          "artifact_id": item["artifact_id"]})
     return jsonify({"case_id": case_id, "nodes": nodes, "edges": edges,
-                    "note": "Only indicators shared by 2+ evidence items are drawn."})
+                    "note": "Only exact indicators and GPS coordinates shared by 2+ evidence items are drawn. Matches require investigator review."})

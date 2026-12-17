@@ -7,7 +7,9 @@ if str(REPO_ROOT.parent) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT.parent))
 backend_package = importlib.import_module(REPO_ROOT.name)
 forensic = importlib.import_module(REPO_ROOT.name + ".forensic")
-extract_metadata = importlib.import_module(REPO_ROOT.name + ".metadata_extractors").extract_metadata
+metadata_module = importlib.import_module(REPO_ROOT.name + ".metadata_extractors")
+extract_metadata = metadata_module.extract_metadata
+parse_iso6709 = metadata_module._parse_iso6709
 
 from PIL import Image
 from docx import Document
@@ -80,3 +82,10 @@ def test_unknown_binary_metadata_remains_unsupported(tmp_path):
     path.write_bytes(b"\x00\x01\x02\x03" * 20)
     result = extract_metadata(str(path), path.name)
     assert result["supported"] is False
+
+
+
+def test_quicktime_iso6709_location_is_parsed_and_bounded():
+    assert parse_iso6709("+37.3317-122.0307+000.000/") == (37.3317, -122.0307)
+    assert parse_iso6709("+91.0000+181.0000/") is None
+    assert parse_iso6709("no location tag") is None

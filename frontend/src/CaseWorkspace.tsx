@@ -95,6 +95,9 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [agentBusy, setAgentBusy] = useState(false);
   const [agentError, setAgentError] = useState("");
   const [agentNotice, setAgentNotice] = useState("");
+  const [llmBusy, setLlmBusy] = useState(false);
+  const [llmError, setLlmError] = useState("");
+  const [llmNotice, setLlmNotice] = useState("");
   const [reportSections, setReportSections] = useState<string[]>(["Case scope", "Evidence register", "Analysis and timeline", "Investigator-reviewed findings"]);
   const [reportNote, setReportNote] = useState("");
   const [reportPreviewReady, setReportPreviewReady] = useState(false);
@@ -240,6 +243,30 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     } catch (cause) {
       setAgentError(cause instanceof Error ? cause.message : "The agent request failed.");
     } finally { setAgentBusy(false); }
+  };
+
+  const executeLLMSynthesis = async () => {
+    if (!session?.api || session.mode !== "api" || llmBusy) return;
+    if (!apiEvidenceRecords.length) {
+      setLlmError("Upload and process server-backed evidence before running AI synthesis.");
+      return;
+    }
+    setLlmBusy(true); setLlmError(""); setLlmNotice("");
+    try {
+      await session.api.runLLMSynthesis(
+        caseId,
+        "Review extracted metadata, GPS coordinates, timestamps and indicators. Identify evidence-linked observations, possible correlations and verification questions. Distinguish observations from hypotheses and cite exact source references.",
+      );
+      const refreshed = await session.api.listAgentTasks(caseId);
+      if (!Array.isArray(refreshed.items)) throw new Error("AI synthesis completed, but persisted task history could not be refreshed.");
+      setAgentTasks(refreshed.items.filter((item): item is Record<string,unknown> => !!item && typeof item === "object"));
+      setLlmNotice("Cited AI synthesis completed and saved. It used bounded metadata and extracted artifact summaries; original evidence bytes were not sent. Verify every cited observation before using it.");
+      setEventsRevision((value) => value + 1);
+    } catch (cause) {
+      setLlmError(cause instanceof Error ? cause.message : "The AI synthesis request failed.");
+    } finally {
+      setLlmBusy(false);
+    }
   };
 
   useEffect(() => {
@@ -870,17 +897,24 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
                 <div><dt>Finished</dt><dd>{selectedProcessingRun.finished_at ? new Date(selectedProcessingRun.finished_at).toLocaleString() : "—"}</dd></div>
               </dl>
               {artifactsLoading ? <div className="module-empty">Loading source-linked artifacts…</div> : processingArtifacts.length ? <div className="processing-artifact-list">
-                {processingArtifacts.map((artifact) => <article className="processing-artifact-row" key={artifact.id}>
-                  <div><span className="module-tag">{artifact.type.replace(/_/g, " ")}</span><strong>{artifact.value}</strong><small>{artifact.evidence_id} · {artifact.ts || "No parsed timestamp"}{artifact.line_no !== null ? " · line " + artifact.line_no : ""}</small></div>
-                  <details><summary>Artifact data</summary><pre>{JSON.stringify(artifact.data, null, 2)}</pre></details>
-                </article>)}
+                {processingArtifacts.map((artifact) => {
+                  const latitude = typeof artifact.data?.latitude === "number" ? artifact.data.latitude : Number.NaN;
+                  const longitude = typeof artifact.data?.longitude === "number" ? artifact.data.longitude : Number.NaN;
+                  const hasGps = artifact.type === "gps_coordinate" && Number.isFinite(latitude)
+                    && Number.isFinite(longitude) && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
+                  const mapUrl = hasGps ? "https://www.google.com/maps?q=" + latitude + "," + longitude : "";
+                  return <article className="processing-artifact-row" key={artifact.id}>
+                    <div><span className="module-tag">{artifact.type.replace(/_/g, " ")}</span><strong>{artifact.value}</strong><small>{artifact.evidence_id} · {artifact.ts || "No parsed timestamp"}{artifact.line_no !== null ? " · line " + artifact.line_no : ""}</small>{hasGps&&<a className="secondary-button" href={mapUrl} target="_blank" rel="noreferrer">View extracted GPS location on map</a>}</div>
+                    <details><summary>Artifact data</summary><pre>{JSON.stringify(artifact.data, null, 2)}</pre></details>
+                  </article>;
+                })}
               </div> : !artifactsLoading && <div className="module-empty">This run returned no artifacts.</div>}
               {selectedProcessingRun.limitations.length > 0 && <div className="module-callout"><AlertTriangle size={16}/><div><strong>Parser limitations</strong><span>{selectedProcessingRun.limitations.join(" ")}</span></div></div>}
             </div>}
           </> : <>
             <EmptyCaseState title="Processing is available in connected API mode" detail="Demo records cannot be submitted to the forensic processor. Connect to a local Flask API and use synthetic training evidence to exercise this workflow." />
           </>}
-          <div className="module-callout"><ShieldCheck size={16}/><div><strong>Investigative aid — not an automated conclusion.</strong><span>The current backend performs deterministic identification and limited text extraction. File identification is not proof that a format is parsed. Unsupported binary formats remain unsupported; review every output and its source reference. No AI agent runs from this panel.</span></div></div>
+          <div className="module-callout"><ShieldCheck size={16}/><div><strong>Investigative aid — not an automated conclusion.</strong><span>The processor combines deterministic parsers with bounded image/EXIF/GPS, PDF, DOCX, audio and video metadata adapters. Unsupported formats and missing native tools are reported as limitations. Provider-assisted AI synthesis is available separately in AI operations and requires source-by-source investigator review.</span></div></div>
         </section>}
         {section === "graph" && <section className="panel case-module-panel"><div className="panel-header"><div><div className="panel-kicker">RELATIONSHIP INTELLIGENCE <span>04.01</span></div><h2>Case relationship map</h2></div><span className="module-record-count">{session?.mode === "api" ? visibleGraphNodes.length + " / " + displayGraphNodes.length + " API NODES" : graphActive ? visibleGraphNodes.length + " / 6 SYNTHETIC NODES" : "NO CASE GRAPH"}</span></div>{session?.mode === "api" && graphLoading ? <div className="module-empty">Loading graph from persisted evidence artifacts…</div> : session?.mode === "api" && graphError ? <p className="login-error" role="alert">{graphError}</p> : graphActive ? <><div className="case-graph-toolbar"><label className="module-search"><Search size={14}/><input aria-label="Search graph nodes" placeholder="Find a node or entity" value={graphQuery} onChange={(event)=>setGraphQuery(event.target.value)}/></label><label className="module-select"><span className="module-kicker">TYPE</span><select aria-label="Filter graph node type" value={graphFilter} onChange={(event)=>setGraphFilter(event.target.value)}><option>All</option><option value="core">Case</option><option value="entity">Entity</option><option value="evidence">Evidence</option><option value="event">Event</option><option value="verified">Integrity</option></select></label><div className="case-graph-controls"><button className="icon-button" aria-label="Zoom out" onClick={()=>setGraphZoom((value)=>Math.max(.65,Number((value-.15).toFixed(2))))} disabled={graphZoom<=.65}><Minus size={15}/></button><span>{Math.round(graphZoom*100)}%</span><button className="icon-button" aria-label="Zoom in" onClick={()=>setGraphZoom((value)=>Math.min(1.6,Number((value+.15).toFixed(2))))} disabled={graphZoom>=1.6}><Plus size={15}/></button><button className="icon-button" aria-label="Reset zoom" onClick={()=>setGraphZoom(1)}><RotateCcw size={14}/></button></div></div><div className="case-graph-explorer"><div className="case-graph-stage"><div className="network-grid"/><div className="case-graph-viewport" style={{transform:"scale("+graphZoom+")"}}><svg viewBox="0 0 100 100" preserveAspectRatio="none">{displayGraphEdges.filter(([from,to])=>visibleNodeIds.has(from)&&visibleNodeIds.has(to)).map(([from,to])=>{const a=displayGraphNodes.find((node)=>node.id===from);const b=displayGraphNodes.find((node)=>node.id===to);return a&&b?<line key={from+"-"+to} x1={a.x} y1={a.y} x2={b.x} y2={b.y}/>:null;})}</svg>{visibleGraphNodes.map((node,index)=><motion.button type="button" key={node.id} className={"case-graph-node graph-node-"+node.kind+(selectedNodeId===node.id?" graph-node-selected":"")} style={{left:node.x+"%",top:node.y+"%"}} onClick={()=>setSelectedNodeId(node.id)} initial={reducedMotion?false:{opacity:0,scale:.4}} animate={{opacity:1,scale:1}} transition={{delay:reducedMotion?0:index*.06,type:"spring",stiffness:150}} aria-pressed={selectedNodeId===node.id}><i/><span>{node.label}</span></motion.button>)}</div>{visibleGraphNodes.length===0&&<div className="case-graph-empty">No nodes match this filter.</div>}<span className="graph-canvas-caption">SAMPLE CASE GRAPH · SELECT A NODE</span></div><aside className="case-graph-inspector"><span className="module-kicker">NODE INSPECTOR</span><div className={"case-graph-inspector-icon graph-node-"+selectedGraphNode.kind}><Network size={18}/></div><strong>{selectedGraphNode.label}</strong><small>NODE / {selectedGraphNode.id.toUpperCase()}</small><dl className="detail-grid-list"><div><dt>Type</dt><dd>{selectedGraphNode.kind}</dd></div><div><dt>Position</dt><dd>{selectedGraphNode.x}, {selectedGraphNode.y}</dd></div><div><dt>Node type</dt><dd>{session?.mode === "api" ? (selectedGraphNode as {type?:string}).type ?? selectedGraphNode.kind : selectedGraphNode.kind}</dd></div><div><dt>Provenance</dt><dd>{session?.mode === "api" ? "Persisted processing artifacts; exact indicator matches only" : "Synthetic relationship fixture"}</dd></div></dl><p>{session?.mode === "api" ? "Edges indicate an exact indicator occurrence in an evidence item; they do not establish attribution or causation." : "Sample relationship data only. A production node must link to source evidence and its processing run."}</p></aside></div></> : <EmptyCaseState title="No relationship graph for this case" detail="Graph nodes will be created from normalised artifacts and must retain source provenance."/>}<div className="module-callout"><Network size={16}/><div><strong>Graph is a visual fixture.</strong><span>It is not generated from evidence and does not establish a real relationship.</span></div></div></section>}
         {section === "timeline" && <section className="panel case-module-panel">
@@ -914,6 +948,13 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
               {agentError&&<p className="login-error" role="alert">{agentError}</p>}
               {agentNotice&&<p className="module-success" role="status">{agentNotice}</p>}
               {!apiEvidenceRecords.length&&<p className="module-footnote">Upload or register evidence through the connected API before agent execution is enabled.</p>}
+            </div>
+            <div className="case-agent-builder">
+              <div className="module-panel-head"><div><span className="module-kicker">PROVIDER-ASSISTED CASE SYNTHESIS</span><h2>Run cited AI analysis</h2></div><span className="module-tag">READ-ONLY</span></div>
+              <p className="case-module-intro">Uses extracted metadata and source-linked artifact summaries, not original evidence bytes. Configure an HTTPS LLM provider or a local Ollama model on the Flask server. Provider output is advisory and must be checked against the cited source artifacts.</p>
+              <div className="module-modal-actions"><button type="button" className="button-primary" disabled={!apiEvidenceRecords.length||llmBusy} onClick={()=>void executeLLMSynthesis()}>{llmBusy?"Running cited AI analysis…":"Run cited AI analysis"}</button><span className="module-record-count">SOURCE-REFERENCED</span></div>
+              {llmError&&<p className="login-error" role="alert">{llmError}</p>}
+              {llmNotice&&<p className="module-success" role="status">{llmNotice}</p>}
             </div>
             <div className="case-agent-builder"><div className="module-panel-head"><div><span className="module-kicker">PERSISTED EXECUTION HISTORY</span><h2>Agent tasks and results</h2></div><span className="module-record-count">{agentTasks.length} TASK(S)</span></div>
               {agentLoading?<div className="module-empty">Loading persisted agent tasks…</div>:agentTasks.length===0?<EmptyCaseState title="No agent tasks recorded" detail="Agent executions submitted for this case will appear here after the backend persists them."/>:

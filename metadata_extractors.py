@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import zipfile
@@ -183,6 +184,76 @@ def _audio(path: str):
     return artifacts[:MAX_METADATA_ITEMS], limitations, True
 
 
+
+def _parse_iso6709(value):
+    """Parse a QuickTime ISO-6709 location string into validated decimal coordinates."""
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", "replace")
+    text = str(value or "").strip()
+    match = re.search(
+        r"([+-]\\d{1,3}(?:\\.\\d+)?)([+-]\\d{1,3}(?:\\.\\d+)?)(?:[+-]\\d+(?:\\.\\d+)?)?/?",
+        text,
+    )
+    if not match:
+        return None
+    try:
+        latitude, longitude = float(match.group(1)), float(match.group(2))
+    except ValueError:
+        return None
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        return None
+    return latitude, longitude
+
+
+def _video_mutagen(path: str):
+    """Best-effort MP4 metadata fallback when FFprobe/MediaInfo native tools are unavailable."""
+    artifacts, limitations = [], []
+    try:
+        from mutagen.mp4 import MP4
+    except ImportError:
+        return artifacts, ["MP4 metadata fallback unavailable: install mutagen."], False
+    try:
+        media = MP4(path)
+        info = getattr(media, "info", None)
+        for key, value in {
+            "Video duration seconds": getattr(info, "length", None),
+            "Video bitrate bits per second": getattr(info, "bitrate", None),
+            "Video sample rate Hz": getattr(info, "sample_rate", None),
+            "Video channels": getattr(info, "channels", None),
+            "Video codec": getattr(info, "codec", None),
+        }.items():
+            row = _artifact(key, value, "video/mp4")
+            if row:
+                artifacts.append(row)
+
+        tags = getattr(media, "tags", None) or {}
+        for key, values in list(tags.items())[:MAX_METADATA_ITEMS]:
+            candidates = values if isinstance(values, (list, tuple)) else [values]
+            rendered = ", ".join(str(item) for item in candidates[:10])
+            row = _artifact("Video tag: " + str(key), rendered, "video/mp4")
+            if row:
+                artifacts.append(row)
+            if "location" in str(key).lower() or "iso6709" in str(key).lower():
+                for candidate in candidates[:10]:
+                    coordinates = _parse_iso6709(candidate)
+                    if coordinates:
+                        latitude, longitude = coordinates
+                        artifacts.append((
+                            "gps_coordinate", f"{latitude:.6f}, {longitude:.6f}", None, None,
+                            {"latitude": latitude, "longitude": longitude,
+                             "source_format": "video/mp4", "source_tag": str(key)},
+                        ))
+                        break
+        if not artifacts:
+            return artifacts, ["Mutagen did not find readable MP4 metadata tags."], False
+        limitations.append(
+            "MP4 fallback uses Mutagen container tags; full video stream properties and frame analysis require FFprobe or MediaInfo."
+        )
+        return artifacts[:MAX_METADATA_ITEMS], limitations, True
+    except Exception as exc:
+        return artifacts, [f"Mutagen video metadata fallback failed safely: {type(exc).__name__}."], False
+
+
 def _video(path: str):
     artifacts, limitations = [], []
     executable = shutil.which("ffprobe")
@@ -232,13 +303,24 @@ def _video(path: str):
                         "width", "height", "frame_rate", "bit_depth", "color_space",
                         "sampling_rate", "channel_s", "encoded_date", "tagged_date",
                         "writing_application", "writing_library", "encoded_by", "comment"):
-                row = _artifact(f"Media track {track_index + 1}: {key}", getattr(track, key, None), "video")
-                if row: artifacts.append(row)
-        return [a for a in artifacts if a][:MAX_METADATA_ITEMS], limitations, bool(artifacts)
+                value = getattr(track, key, None)
+                row = _artifact(f"Media track {track_index + 1}: {key}", value, "video")
+                if row:
+                    artifacts.append(row)
+        if artifacts:
+            return [a for a in artifacts if a][:MAX_METADATA_ITEMS], limitations, True
+        limitations.append("MediaInfo returned no video track metadata.")
     except ImportError:
-        return artifacts, ["Video metadata requires FFprobe (recommended) or pymediainfo plus the MediaInfo native library."], False
+        limitations.append("MediaInfo Python adapter is not installed.")
     except Exception as exc:
-        return artifacts, [f"MediaInfo metadata extraction failed safely: {type(exc).__name__}."], False
+        limitations.append(f"MediaInfo metadata extraction failed safely: {type(exc).__name__}.")
+
+    fallback_artifacts, fallback_limitations, fallback_supported = _video_mutagen(path)
+    if fallback_supported:
+        return fallback_artifacts, limitations + fallback_limitations, True
+    return fallback_artifacts, limitations + fallback_limitations + [
+        "Install FFprobe (recommended) or the MediaInfo native library for full video stream metadata."
+    ], False
 
 
 def extract_metadata(path: str, filename: str, max_bytes: int = 50 * 1024 * 1024,
