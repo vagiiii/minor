@@ -2089,3 +2089,32 @@ def test_phase_three_correlation_uses_normalized_keys_but_preserves_original_occ
     assert ipv6["status"] == "requires_review"
     assert all(item["original_value"] in {"2001:db8::1", "2001:0db8:0:0:0:0:0:1"}
                for item in ipv6["details"]["occurrences"])
+
+
+def test_phase_three_timeline_analysis_flags_divergent_same_time_events_with_provenance(client, admin_token):
+    case_id = create_case(client, admin_token, "Phase 3 timeline conflict analysis")
+    samples = (
+        b"2026-03-01T10:00:00Z investigator login accepted\\n",
+        b"2026-03-01T10:00:00Z server shutdown recorded\\n",
+    )
+    evidence = [upload_text(client, admin_token, case_id, sample).get_json() for sample in samples]
+    for item in evidence:
+        response = client.post(
+            "/api/processing",
+            json={"evidence_id": item["evidence_id"], "profile": "full",
+                  "options": {"assume_timezone": "UTC"}},
+            headers=headers(admin_token),
+        )
+        assert response.status_code == 201, response.get_json()
+
+    response = client.get(f"/api/timeline/analysis?case_id={case_id}", headers=headers(admin_token))
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["event_count"] == 2
+    assert len(payload["timestamp_collisions"]) == 1
+    collision = payload["timestamp_collisions"][0]
+    assert collision["status"] == "requires_review"
+    assert set(collision["evidence_refs"]) == {item["evidence_id"] for item in evidence}
+    assert len(collision["occurrences"]) == 2
+    assert all(item["run_id"] and item["evidence_sha256"] for item in collision["occurrences"])
+    assert "not proof" in " ".join(collision["limitations"])
