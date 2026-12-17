@@ -293,6 +293,10 @@ export class TraceDfApi {
     return mapCase(payload);
   }
 
+  async deleteCase(caseId: string): Promise<{ case_id: string; deleted: boolean; records_retained: boolean }> {
+    return this.request("/api/cases/" + encodeURIComponent(caseId), { method: "DELETE" });
+  }
+
   async updateCase(caseId: string, input: { title?: string; description?: string }): Promise<CaseRecord> {
     const payload = await this.request<ApiCaseDto>("/api/cases/" + encodeURIComponent(caseId), {
       method: "PATCH",
@@ -315,6 +319,10 @@ export class TraceDfApi {
     body.set("file", file, file.name);
     const payload = await this.request<ApiEvidenceDto>("/api/evidence/upload", { method: "POST", body });
     return mapEvidence(payload);
+  }
+
+  async deleteEvidence(evidenceId: string): Promise<{ evidence_id: string; deleted: boolean; withdrawn: boolean; original_retained: boolean; custody_retained: boolean }> {
+    return this.request("/api/evidence/" + encodeURIComponent(evidenceId), { method: "DELETE" });
   }
 
   async verifyEvidence(evidenceId: string): Promise<ApiVerificationDto> {
