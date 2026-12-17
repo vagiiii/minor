@@ -143,6 +143,8 @@ The IP ranges shown are reserved for documentation and examples. This fixture is
 9. Prepare a source-linked finding draft. Verify its source evidence and limitations before saving.
 10. For reviewer demonstration, assign `demo-reviewer` to the case using the admin account and the case-members controls. Sign in as `demo-reviewer` and record a review decision if the review controls are available for the assigned role.
 11. Generate an unsigned report snapshot and demonstrate the available exports.
+12. If demonstrating administrative controls, sign in as `demo-admin`. In Cases, use the **Withdraw case** (×) action and confirm the warning. The case disappears from active workspaces; its evidence, reports and custody history remain stored for audit. This is a soft withdrawal, not physical erasure.
+13. To demonstrate evidence withdrawal, open an evidence item as an investigator or administrator and choose **Delete evidence**. Confirm the warning. The item is removed from active evidence lists and cannot be processed again; its original quarantined bytes, fingerprints and custody history are retained.
 
 If a module reports that a feature is unsupported or there is no data, explain the limitation rather than fabricating results.
 
