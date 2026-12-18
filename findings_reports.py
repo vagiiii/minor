@@ -22,8 +22,15 @@ def _finding(row, db):
     item = dict(row)
     item["limitations"] = json.loads(item.pop("limitations_json"))
     item["sources"] = [dict(source) for source in db.execute(
-        """SELECT fs.evidence_id, fs.artifact_id, fs.rationale, e.original_name, (e.deleted_at IS NOT NULL) AS withdrawn
-           FROM finding_sources fs JOIN evidence e ON e.evidence_id=fs.evidence_id
+        """SELECT fs.evidence_id, fs.artifact_id, fs.rationale,
+                  e.original_name, e.sha256 AS evidence_sha256,
+                  (e.deleted_at IS NOT NULL) AS withdrawn,
+                  a.run_id AS processing_run_id, a.type AS artifact_type,
+                  a.ts AS artifact_timestamp, a.line_no AS artifact_line_no,
+                  a.value AS artifact_value
+           FROM finding_sources fs
+           JOIN evidence e ON e.evidence_id=fs.evidence_id
+           LEFT JOIN artifacts a ON a.id=fs.artifact_id AND a.evidence_id=fs.evidence_id
            WHERE fs.finding_id=? ORDER BY fs.id""", (item["finding_id"],))]
     item["reviews"] = [dict(review) for review in db.execute(
         "SELECT decision, reviewer, note, created_at FROM finding_reviews WHERE finding_id=? ORDER BY id",
