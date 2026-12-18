@@ -788,6 +788,37 @@ test("maps real cited agent observations into artifact-linked finding drafts", a
 });
 
 
+test("keeps the evidence acquisition dialog keyboard-contained and restores focus when dismissed", async ({ page }) => {
+  await installApiMock(page, async (path, method) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
+    if (path === "/api/evidence" && method === "GET") return { body: [] };
+    if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
+  await page.goto("/");
+  await enterConnectedMode(page);
+  await page.getByRole("button", { name: "Cases log" }).click();
+  await page.getByRole("button", { name: /Open API Training Investigation, case CASE-001/ }).click();
+  await page.getByRole("navigation", { name: "Case workspace sections" }).getByRole("button", { name: "Evidence" }).click();
+
+  const opener = page.getByRole("button", { name: "Upload evidence" });
+  await opener.click();
+  const dialog = page.getByRole("dialog", { name: "Upload evidence" });
+  await expect(dialog).toBeVisible();
+  const close = dialog.getByRole("button", { name: "Close" });
+  await expect(close).toBeFocused();
+
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByLabel("Evidence classification")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+});
+
+
 test("keeps the authenticated investigator workspace usable at mobile, tablet and desktop widths with keyboard-accessible navigation", async ({ page }) => {
   await installApiMock(page, async (path, method) => {
     if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
