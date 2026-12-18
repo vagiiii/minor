@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { motion } from "motion/react";
 import {
   Activity, ArrowLeft, ArrowUpRight, Bot, CalendarClock, Minus, Pencil, Plus, RotateCcw, Search,
@@ -78,6 +78,9 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [correlationError, setCorrelationError] = useState("");
   const [selectedNodeId, setSelectedNodeId] = useState<string>(graphNodes[0].id);
   const [showEvidenceForm, setShowEvidenceForm] = useState(false);
+  const evidenceDialogRef = useRef<HTMLFormElement>(null);
+  const evidenceTriggerRef = useRef<HTMLButtonElement>(null);
+  const hadEvidenceDialogOpen = useRef(false);
   const [evidenceName, setEvidenceName] = useState("");
   const [evidenceType, setEvidenceType] = useState("Disk image");
   const [evidenceSource, setEvidenceSource] = useState("");
@@ -155,6 +158,55 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     [evidenceRecords],
   );
   const apiEvidenceKey = apiEvidenceRecords.map((record) => record.id).join("|");
+
+  useEffect(() => {
+    if (!showEvidenceForm) {
+      if (hadEvidenceDialogOpen.current) evidenceTriggerRef.current?.focus();
+      hadEvidenceDialogOpen.current = false;
+      return;
+    }
+
+    hadEvidenceDialogOpen.current = true;
+    const dialog = evidenceDialogRef.current;
+    const getFocusable = () => Array.from(dialog?.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+    ) ?? []);
+    (getFocusable()[0] ?? dialog)?.focus();
+
+    const handleDialogKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !uploadBusy) {
+        event.preventDefault();
+        setShowEvidenceForm(false);
+        setEvidenceName("");
+        setEvidenceSource("");
+        setAcquiredAt("");
+        setEvidenceNotes("");
+        setSelectedFile(null);
+        setUploadError("");
+        setUploadNotice("");
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusable = getFocusable();
+      if (!focusable.length) {
+        event.preventDefault();
+        dialog?.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    dialog?.addEventListener("keydown", handleDialogKeyDown);
+    return () => dialog?.removeEventListener("keydown", handleDialogKeyDown);
+  }, [showEvidenceForm, uploadBusy]);
   const selectedProcessingRun = processingRuns.find((run) => run.run_id === selectedProcessingRunId) ?? null;
 
   useEffect(() => {
@@ -873,7 +925,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
           </div>
         </>}
         {section === "evidence" && <section className="panel case-module-panel">
-          <div className="panel-header"><div><div className="panel-kicker">CASE EVIDENCE REGISTER <span>02.01</span></div><h2>Evidence locker</h2></div><div className="case-evidence-actions"><span className="module-record-count">{visibleEvidence.length} RECORDS</span><button className="button-primary" onClick={()=>{setUploadError("");setUploadNotice("");setShowEvidenceForm(true);}}><Plus size={14}/> {session?.mode==="api"?"Upload evidence":"Add evidence draft"}</button></div></div>
+          <div className="panel-header"><div><div className="panel-kicker">CASE EVIDENCE REGISTER <span>02.01</span></div><h2>Evidence locker</h2></div><div className="case-evidence-actions"><span className="module-record-count">{visibleEvidence.length} RECORDS</span><button ref={evidenceTriggerRef} className="button-primary" onClick={()=>{setUploadError("");setUploadNotice("");setShowEvidenceForm(true);}}><Plus size={14}/> {session?.mode==="api"?"Upload evidence":"Add evidence draft"}</button></div></div>
           <label className="module-search case-evidence-search"><ScanSearch size={15}/><input value={query} onChange={(event)=>setQuery(event.target.value)} placeholder="Search this case's evidence" aria-label="Search this case's evidence"/></label>
           {uploadNotice&&<div className="module-callout evidence-upload-success"><ShieldCheck size={16}/><div><strong>Evidence workflow update</strong><span>{uploadNotice}</span></div></div>}
           {visibleEvidence.length ? <div className="case-evidence-list">{visibleEvidence.map((record)=><article className="case-evidence-row" key={record.id}>
@@ -1131,7 +1183,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
           <div className="module-callout"><LockKeyhole size={16}/><div><strong>{session?.mode === "api" ? "Server-recorded case activity." : "This is not an authoritative audit log."}</strong><span>{session?.mode === "api" ? "Activity is read from the authenticated case activity endpoint. It is separate from the evidence custody hash chain and may not include every security event." : "Server-side actor identity, trusted timestamps, request context and append-only history are still required."}</span></div></div>
         </section>}
 {showEvidenceForm && <div className="module-modal-backdrop" onMouseDown={(event)=>{if(event.target===event.currentTarget&&!uploadBusy)clearUploadForm();}}>
-        <form className="module-modal evidence-draft-modal" role="dialog" aria-modal="true" aria-labelledby="evidence-draft-title" onSubmit={submitEvidenceDraft}>
+        <form ref={evidenceDialogRef} tabIndex={-1} className="module-modal evidence-draft-modal" role="dialog" aria-modal="true" aria-labelledby="evidence-draft-title" onSubmit={submitEvidenceDraft}>
           <div className="module-modal-head"><div><span className="module-kicker">{session?.mode==="api"?"EVIDENCE ACQUISITION / CONNECTED API":"EVIDENCE INTAKE / LOCAL PREVIEW"}</span><h2 id="evidence-draft-title">{session?.mode==="api"?"Upload evidence":"Register evidence metadata"}</h2></div><button type="button" className="icon-button" onClick={clearUploadForm} disabled={uploadBusy} aria-label="Close"><span aria-hidden="true">×</span></button></div>
           {session?.mode==="api" ? <>
             <div className="evidence-draft-warning"><ShieldCheck size={16}/><span><strong>Connected server acquisition.</strong> The selected file will be sent to the Flask quarantine endpoint. The server calculates SHA-256 and records acquisition/custody events. Maximum request size in the current backend: 512 MiB.</span></div>
