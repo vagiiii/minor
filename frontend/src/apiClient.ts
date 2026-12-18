@@ -341,6 +341,10 @@ export class TraceDfApi {
     return this.request("/api/timeline?case_id=" + encodeURIComponent(caseId));
   }
 
+  async getTimelineAnalysis(caseId: string): Promise<unknown> {
+    return this.request("/api/timeline/analysis?case_id=" + encodeURIComponent(caseId));
+  }
+
   async getCorrelation(caseId: string): Promise<unknown> {
     return this.request("/api/correlation?case_id=" + encodeURIComponent(caseId));
   }
