@@ -353,6 +353,10 @@ export class TraceDfApi {
     return this.request("/api/graph?case_id=" + encodeURIComponent(caseId));
   }
 
+  async getCorrelation(caseId: string): Promise<unknown> {
+    return this.request("/api/correlation?case_id=" + encodeURIComponent(caseId));
+  }
+
   async enqueueProcessing(evidenceId: string, profile: "identify" | "indicators" | "full" = "full"): Promise<ApiProcessingJobDto> {
     return this.request("/api/processing/enqueue", {
       method: "POST", body: JSON.stringify({ evidence_id: evidenceId, profile }),
