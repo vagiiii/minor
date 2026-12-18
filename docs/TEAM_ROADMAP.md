@@ -426,3 +426,21 @@ The feature branch now has the current `main` HEAD as its merge base (zero commi
 - [ ] Independent security and deployment review signed off; the current app remains development-only and synthetic-evidence-only.
 - [ ] PR diff reviewed by both project members.
 - [ ] Merge only after the above gates are satisfied and explicitly approved.
+
+
+## 9. Phase 4 checkpoint — UI/UX, security and final acceptance (18 December 2026)
+
+### Automated work included in the Phase 4 implementation
+
+- [x] Responsive browser checks cover mobile, tablet and desktop widths, including horizontal-overflow assertions and reduced-motion mode.
+- [x] Mobile navigation supports keyboard opening, Escape dismissal and focus restoration; skip-to-main and visible focus styling are present.
+- [x] Evidence acquisition dialog focus management: initial focus, Tab/Shift+Tab containment, Escape dismissal when no upload is active, and focus restoration to its opener. Playwright regression coverage added.
+- [x] Live Flask reviewer acceptance covers denial before membership, explicit reviewer assignment, source-linked finding submission, reviewer decision, and four report export endpoints.
+- [x] Export assertions validate attachment filenames, nosniff, media types, payloads, Markdown evidence references, JSON identity, PDF signature and DOCX ZIP signature.
+- [ ] Manual NVDA/VoiceOver screen-reader review, zoom/reflow and contrast review by a human.
+- [ ] Independent security review and deployment rehearsal (persistent volumes, worker restart, backup/restore, migrations and rollback).
+- [ ] Both project members' review and explicit approval of PR #4. Keep it draft and unmerged until approval.
+
+### Phase 4 boundary
+
+This closes academic-demo hardening that can be verified in source and CI; it does not provide production-grade immutable evidence storage, key management, distributed workers, parser sandboxing or formal security certification. Continue synthetic training evidence only. Filesystem recovery, Volatility 3 memory analysis, EWF processing, TCP stream reconstruction/payload reassembly and autonomous multi-agent orchestration remain unsupported.
