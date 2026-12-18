@@ -905,6 +905,7 @@ test("shows source-linked timeline conflict analysis and normalized cross-eviden
   await expect(page.getByText("TIME-ABC123")).toBeVisible();
   await expect(page.getByText(/source-a.log/)).toBeVisible();
   await expect(page.getByText(/RUN-002/)).toBeVisible();
+  await page.getByText("Review limitations").click();
   await expect(page.getByText(/not proof/)).toBeVisible();
 
   await page.getByRole("navigation", { name: "Case workspace sections" }).getByRole("button", { name: "Intelligence graph" }).click();
