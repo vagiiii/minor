@@ -839,3 +839,79 @@ test("keeps the authenticated investigator workspace usable at mobile, tablet an
   await expect(navigation).toBeHidden();
   await expect(openNavigation).toBeFocused();
 });
+
+
+test("shows source-linked timeline conflict analysis and normalized cross-evidence correlations", async ({ page }) => {
+  let timelineAnalysisCalls = 0;
+  let correlationCalls = 0;
+  await installApiMock(page, async (path, method) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
+    if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
+    if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
+    if (path === "/api/timeline" && method === "GET") return { body: {
+      case_id: "CASE-001", timezone: "UTC", count: 1,
+      events: [{
+        timestamp: "2026-12-16T08:15:30.000000Z", description: "Synthetic authentication event",
+        evidence_ref: "EVD-001", source_file: "synthetic-test-evidence.txt", line_no: 17,
+        run_id: "RUN-001", evidence_sha256: TEST_EVIDENCE.sha256,
+        assumptions: { timezone_assumed: true }, format: "iso8601",
+      }],
+    } };
+    if (path === "/api/timeline/analysis" && method === "GET") {
+      timelineAnalysisCalls += 1;
+      return { body: {
+        case_id: "CASE-001", event_count: 2, assumption_count: 1,
+        timestamp_collisions: [{
+          event_id: "TIME-ABC123", timestamp: "2026-12-16T08:15:30Z",
+          status: "requires_review", evidence_refs: ["EVD-001", "EVD-002"],
+          occurrences: [
+            { evidence_id: "EVD-001", source_file: "source-a.log", description: "login accepted", run_id: "RUN-001", evidence_sha256: TEST_EVIDENCE.sha256, line_no: 17 },
+            { evidence_id: "EVD-002", source_file: "source-b.log", description: "service stopped", run_id: "RUN-002", evidence_sha256: "b".repeat(64), line_no: 29 },
+          ],
+          limitations: ["Different descriptions at the same timestamp are a review lead, not proof."],
+        }],
+        limitations: ["Only latest completed runs from active evidence are considered."],
+      } };
+    }
+    if (path === "/api/graph" && method === "GET") return { body: {
+      case_id: "CASE-001", nodes: [
+        { id: "EVD-001", type: "evidence", label: "source-a.log" },
+        { id: "IND:ipv6:2001:db8::1", type: "indicator", indicator_type: "ipv6", label: "2001:db8::1", shared: true },
+      ], edges: [{ source: "EVD-001", target: "IND:ipv6:2001:db8::1", relation: "contains", run_id: "RUN-001", count: 1 }],
+    } };
+    if (path === "/api/correlation" && method === "GET") {
+      correlationCalls += 1;
+      return { body: { case_id: "CASE-001", count: 1, findings: [{
+        finding_id: "CORR-1234", type: "cross_evidence_indicator",
+        description: "ipv6 '2001:db8::1' appears in 2 evidence items",
+        evidence_refs: ["EVD-001", "EVD-002"],
+        method: "validated_normalized_indicator_match", confidence: null, status: "requires_review",
+        limitations: ["A shared indicator does not prove attribution or a relationship."],
+        details: { indicator_type: "ipv6", normalized_value: "2001:db8::1",
+          original_values: ["2001:0db8:0:0:0:0:0:1", "2001:db8::1"],
+          occurrences: [{ evidence_id: "EVD-001", run_id: "RUN-001", original_value: "2001:0db8:0:0:0:0:0:1" }, { evidence_id: "EVD-002", run_id: "RUN-002", original_value: "2001:db8::1" }] },
+      }] } };
+    }
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
+  await page.goto("/");
+  await enterConnectedMode(page);
+  await page.getByRole("button", { name: "Cases log" }).click();
+  await page.getByRole("button", { name: /Open API Training Investigation, case CASE-001/ }).click();
+
+  await page.getByRole("navigation", { name: "Case workspace sections" }).getByRole("button", { name: "Timeline" }).click();
+  await expect(page.getByRole("heading", { name: "Timestamp conflict review" })).toBeVisible();
+  await expect(page.getByText("TIME-ABC123")).toBeVisible();
+  await expect(page.getByText(/source-a.log/)).toBeVisible();
+  await expect(page.getByText(/RUN-002/)).toBeVisible();
+  await expect(page.getByText(/not proof/)).toBeVisible();
+
+  await page.getByRole("navigation", { name: "Case workspace sections" }).getByRole("button", { name: "Intelligence graph" }).click();
+  await expect(page.getByRole("heading", { name: "Cross-evidence correlations" })).toBeVisible();
+  await expect(page.getByText("ipv6: 2001:db8::1")).toBeVisible();
+  await expect(page.getByText(/EVD-001 · EVD-002/)).toBeVisible();
+  await expect(page.getByText(/Original observations:/)).toBeVisible();
+  expect(timelineAnalysisCalls).toBeGreaterThanOrEqual(1);
+  expect(correlationCalls).toBeGreaterThanOrEqual(1);
+});
