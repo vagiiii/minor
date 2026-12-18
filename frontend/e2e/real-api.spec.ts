@@ -159,7 +159,28 @@ test("real Flask reviewer acceptance: source-linked finding, review decision and
       headers: investigatorHeaders,
     });
     expect(exported.status(), "report export " + format).toBe(200);
-    expect((await exported.body()).byteLength).toBeGreaterThan(0);
+    const body = await exported.body();
+    expect(body.byteLength, "report export " + format + " must not be empty").toBeGreaterThan(0);
+    const headers = exported.headers();
+    expect(headers["content-disposition"]).toContain("attachment;");
+    expect(headers["content-disposition"]).toContain(reportId + "." + format);
+    expect(headers["x-content-type-options"]).toBe("nosniff");
+    if (format === "md") {
+      expect(headers["content-type"]).toContain("text/markdown");
+      expect(body.toString("utf8")).toContain("Synthetic reviewer acceptance report");
+      expect(body.toString("utf8")).toContain(evidenceId);
+    } else if (format === "json") {
+      expect(headers["content-type"]).toContain("application/json");
+      const payload = JSON.parse(body.toString("utf8"));
+      expect(payload.report_id).toBe(reportId);
+      expect(payload.case_id).toBe(caseId);
+    } else if (format === "pdf") {
+      expect(headers["content-type"]).toContain("application/pdf");
+      expect(body.subarray(0, 5).toString("ascii")).toBe("%PDF-");
+    } else if (format === "docx") {
+      expect(headers["content-type"]).toContain("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+      expect(body.subarray(0, 2).toString("ascii")).toBe("PK");
+    }
   }
 
   const denied = await request.get(api + "/api/reports/" + reportId, {
