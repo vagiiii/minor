@@ -736,6 +736,12 @@ def test_finding_review_and_report_generation_require_sources_and_preserve_audit
     )
     assert created.status_code == 201, created.get_json()
     finding_id = created.get_json()["finding_id"]
+    source_record = created.get_json()["sources"][0]
+    assert source_record["evidence_id"] == evidence_id
+    assert source_record["evidence_sha256"] == evidence_response.get_json()["sha256"]
+    assert source_record["original_name"] == evidence_response.get_json()["original_name"]
+    assert source_record["withdrawn"] == 0
+    assert source_record["processing_run_id"] is None
 
     submitted = client.post(f"/api/findings/{finding_id}/submit", headers=headers(admin_token))
     assert submitted.status_code == 200
