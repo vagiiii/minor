@@ -1,10 +1,11 @@
 import os
+from datetime import datetime, timezone
 
 import click
-from flask import Flask, jsonify
+from flask import Flask, g, jsonify, request
 
-from . import analysis, cases, custody, db as dbm, evidence, processing
-from .auth import ROLES, create_user
+from . import analysis, cases, custody, db as dbm, evidence, findings_reports, historical_cases, historical_intelligence, processing, agents
+from .auth import ROLES, create_user, require_role, hash_password, verify_password, issue_password_login, hash_token
 
 
 def create_app(config=None):
@@ -24,13 +25,54 @@ def create_app(config=None):
     dbm.init_db(app)
     app.teardown_appcontext(dbm.close_db)
 
-    for module in (cases, evidence, custody, processing, analysis):
+    for module in (cases, evidence, custody, processing, analysis, historical_cases, historical_intelligence, findings_reports, agents):
         app.register_blueprint(module.bp)
     app.register_blueprint(processing.art_bp)
 
     @app.get("/api/health")
     def health():
         return jsonify({"status": "ok"})
+
+    @app.post("/api/auth/login")
+    def password_login():
+        body = request.get_json(silent=True)
+        body = body if isinstance(body, dict) else {}
+        username = body.get("username")
+        password = body.get("password")
+        if (not isinstance(username, str) or not isinstance(password, str)
+                or len(username) > 100 or len(password) > 1024):
+            return jsonify({"error": "Invalid username or password"}), 401
+        username = username.strip()
+        if not username or not password:
+            return jsonify({"error": "Invalid username or password"}), 401
+        db = dbm.get_db()
+        user = db.execute(
+            "SELECT username, role, password_hash FROM users WHERE username=?",
+            (username,),
+        ).fetchone()
+        if user is None or not verify_password(user["password_hash"], password):
+            return jsonify({"error": "Invalid username or password"}), 401
+        return jsonify(issue_password_login(db, user["username"], user["role"]))
+
+    @app.get("/api/me")
+    @require_role()
+    def current_identity():
+        return jsonify({"username": g.user, "role": g.role})
+
+    @app.post("/api/auth/logout")
+    @require_role()
+    def logout():
+        authorization = request.headers.get("Authorization", "")
+        token = authorization[7:].strip()
+        db = dbm.get_db()
+        cursor = db.execute(
+            "UPDATE users SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL",
+            (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"), hash_token(token)),
+        )
+        db.commit()
+        if cursor.rowcount != 1:
+            return jsonify({"error": "token already revoked"}), 401
+        return jsonify({"status": "revoked"})
 
     @app.errorhandler(404)
     def not_found(_e):
@@ -45,18 +87,67 @@ def create_app(config=None):
         return jsonify({"error": "file too large"}), 413
 
     @app.after_request
-    def cors(resp):
+    def security_and_cors_headers(resp):
+        # API responses contain case/evidence metadata and authentication state.
+        # Prevent MIME sniffing, framing and intermediary/browser caching by default.
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        resp.headers["Cache-Control"] = "no-store"
         if app.config["CORS_ORIGIN"]:
             resp.headers["Access-Control-Allow-Origin"] = app.config["CORS_ORIGIN"]
             resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
-            resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, OPTIONS"
+            resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, DELETE, OPTIONS"
+            resp.headers["Vary"] = "Origin"
         return resp
+
+    @app.cli.command("worker")
+    @click.option("--poll-seconds", default=2, type=click.IntRange(1, 60), show_default=True)
+    def processing_worker_cmd(poll_seconds):
+        """Run the durable processing queue worker in this process."""
+        from .processing_worker import run_worker
+        click.echo("TRACE-DF processing worker started.")
+        run_worker(app, poll_seconds=poll_seconds)
 
     @app.cli.command("create-user")
     @click.argument("username")
     @click.argument("role", type=click.Choice(ROLES))
-    def create_user_cmd(username, role):
-        """Create a user and print its API token (shown once)."""
-        click.echo(create_user(dbm.get_db(), username, role))
+    @click.option("--expires-hours", default=12, type=click.IntRange(1, 720), show_default=True)
+    def create_user_cmd(username, role, expires_hours):
+        """Create a user and print its expiring API token (shown once)."""
+        click.echo(create_user(dbm.get_db(), username, role, expires_hours))
+
+    @app.cli.command("set-password")
+    @click.argument("username")
+    def set_password_cmd(username):
+        """Set or replace an investigator account password."""
+        password = click.prompt("New password", hide_input=True, confirmation_prompt=True)
+        try:
+            password_hash = hash_password(password)
+        except ValueError as exc:
+            raise click.ClickException(str(exc))
+        db = dbm.get_db()
+        cursor = db.execute(
+            "UPDATE users SET password_hash=? WHERE username=?",
+            (password_hash, username),
+        )
+        if cursor.rowcount != 1:
+            db.rollback()
+            raise click.ClickException("Investigator account not found.")
+        db.commit()
+        click.echo("Password updated successfully.")
+
+    @app.cli.command("revoke-token")
+    @click.argument("username")
+    def revoke_token_cmd(username):
+        """Revoke every active API token belonging to a username."""
+        db = dbm.get_db()
+        cursor = db.execute(
+            "UPDATE users SET revoked_at=? WHERE username=? AND revoked_at IS NULL",
+            (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"), username),
+        )
+        db.commit()
+        click.echo(f"Revoked {cursor.rowcount} token(s) for {username}.")
 
     return app

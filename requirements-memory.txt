@@ -1,0 +1,2 @@
+# Optional memory-forensics adapter. Install only when memory analysis is required.
+volatility3>=2.26,<3.0

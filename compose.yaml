@@ -1,0 +1,54 @@
+services:
+  tracedf:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tracedf:local
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      TRACEDF_DATA: /data
+      TRACEDF_CORS_ORIGIN: ${TRACEDF_CORS_ORIGIN:-}
+      TRACE_DF_LLM_API_KEY: ${TRACE_DF_LLM_API_KEY:-}
+      TRACE_DF_LLM_MODEL: ${TRACE_DF_LLM_MODEL:-}
+      TRACE_DF_LLM_BASE_URL: ${TRACE_DF_LLM_BASE_URL:-https://api.openai.com/v1}
+    volumes:
+      - tracedf-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 1g
+    cpus: 2.0
+
+  tracedf-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tracedf:local
+    restart: unless-stopped
+    init: true
+    command: ["flask", "--app", "minor:create_app", "worker", "--poll-seconds", "2"]
+    environment:
+      TRACEDF_DATA: /data
+    volumes:
+      - tracedf-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 1g
+    cpus: 2.0
+
+volumes:
+  tracedf-data:

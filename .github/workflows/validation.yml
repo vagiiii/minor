@@ -1,0 +1,148 @@
+name: Repository validation
+
+on:
+  pull_request:
+    branches: [main]
+  # Feature branches are validated by pull_request. Only direct pushes to
+  # main run the push event, avoiding duplicate runs for PR branch updates.
+  push:
+    branches: [main]
+
+concurrency:
+  group: validation-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  frontend-build:
+    name: Frontend typecheck and production build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+
+      - name: Set up Python for real Flask browser acceptance
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install backend runtime dependencies
+        run: python -m pip install --upgrade pip && pip install -r ../requirements.txt
+
+      - name: Provision isolated synthetic browser-test investigator
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd ..
+          export PYTHONPATH=..
+          export TRACEDF_DATA="$RUNNER_TEMP/trace-df-e2e-data"
+          echo "TRACEDF_DATA=$RUNNER_TEMP/trace-df-e2e-data" >> "$GITHUB_ENV"
+          echo "PYTHONPATH=$GITHUB_WORKSPACE/.." >> "$GITHUB_ENV"
+          python - <<'PY'
+          from minor import create_app
+          from minor.auth import create_user, hash_password
+          from minor.db import get_db
+
+          accounts = (
+              ("trace-e2e", "investigator", "TraceDf-E2E-Password-2026!"),
+              ("trace-e2e-admin", "admin", "TraceDf-Admin-Password-2026!"),
+              ("trace-e2e-reviewer", "reviewer", "TraceDf-Reviewer-Password-2026!"),
+          )
+          app = create_app()
+          with app.app_context():
+              db = get_db()
+              for username, role, password in accounts:
+                  create_user(db, username, role, 2)
+                  db.execute(
+                      "UPDATE users SET password_hash=? WHERE username=?",
+                      (hash_password(password), username),
+                  )
+              db.commit()
+          PY
+
+      - name: Install frontend dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Type-check frontend
+        run: npm run typecheck
+
+      - name: Build production bundle
+        run: npm run build
+      - name: Install Chromium for browser tests
+        run: npx playwright install --with-deps chromium
+
+      - name: Run frontend end-to-end tests
+        run: npm run test:e2e
+
+  backend-tests:
+    name: Python Flask backend tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install backend test dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements-dev.txt
+
+      - name: Run backend tests
+        run: pytest -q
+
+      - name: Check Python syntax
+        run: python -m compileall -q .
+
+  validate-docs:
+    name: Validate repository documentation and project files
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Check required project documents and backend files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s README.md
+          test -s docs/FRONTEND_IMPLEMENTATION_PLAN.md
+          test -s docs/TEAM_ROADMAP.md
+          test -s docs/API_CONTRACT_DRAFT.md
+          test -s docs/BACKEND_IMPLEMENTATION_AUDIT.md
+          test -s docs/TEAM_GIT_WORKFLOW.md
+          test -s requirements.txt
+          test -s requirements-dev.txt
+          test -s tests/test_backend.py
+          test -s frontend/package.json
+          test -s frontend/src/App.tsx
+          test -s frontend/src/main.tsx
+          test -s frontend/src/styles.css
+          test -s __init__.py
+          test -s cases.py
+          test -s evidence.py
+          test -s processing.py
+
+      - name: Check for accidental conflict markers
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -RInE '^(<<<<<<< |=======|>>>>>>> )' README.md docs frontend/src .github tests *.py; then
+            echo "Conflict markers found."
+            exit 1
+          fi
