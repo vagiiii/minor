@@ -183,8 +183,11 @@ test("real Flask reviewer acceptance: source-linked finding, review decision and
     }
   }
 
-  const denied = await request.get(api + "/api/reports/" + reportId, {
+  const reviewerReport = await request.get(api + "/api/reports/" + reportId, {
     headers: reviewerHeaders,
   });
-  expect(denied.status()).toBe(200);
+  expect(reviewerReport.status()).toBe(200);
+  const reviewerReportPayload = await reviewerReport.json();
+  expect(reviewerReportPayload.report_id).toBe(reportId);
+  expect(reviewerReportPayload.case_id).toBe(caseId);
 });
