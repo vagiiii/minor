@@ -2124,3 +2124,87 @@ def test_phase_three_timeline_analysis_flags_divergent_same_time_events_with_pro
     assert len(collision["occurrences"]) == 2
     assert all(item["run_id"] and item["evidence_sha256"] for item in collision["occurrences"])
     assert "not proof" in " ".join(collision["limitations"])
+
+
+def test_findings_and_report_lists_are_paginated_with_stable_metadata(client, admin_token):
+    case_id = create_case(client, admin_token, "Pagination acceptance case")
+    uploaded = upload_text(
+        client, admin_token, case_id,
+        b"2026-12-22T10:00:00Z synthetic pagination indicator 198.51.100.77\\n",
+    )
+    assert uploaded.status_code == 201
+    evidence_id = uploaded.get_json()["evidence_id"]
+
+    finding_ids = []
+    for index in range(3):
+        created = client.post(
+            f"/api/cases/{case_id}/findings",
+            json={
+                "title": f"Pagination finding {index}",
+                "statement": f"Synthetic pagination finding statement number {index}.",
+                "sources": [{
+                    "evidence_id": evidence_id,
+                    "rationale": "Observed directly in the synthetic test evidence.",
+                }],
+            },
+            headers=headers(admin_token),
+        )
+        assert created.status_code == 201
+        finding_ids.append(created.get_json()["finding_id"])
+
+    first_findings = client.get(
+        f"/api/cases/{case_id}/findings?page=1&per_page=2",
+        headers=headers(admin_token),
+    )
+    assert first_findings.status_code == 200
+    assert first_findings.get_json()["pagination"] == {
+        "page": 1, "per_page": 2, "total": 3, "pages": 2,
+        "has_previous": False, "has_next": True,
+    }
+    assert len(first_findings.get_json()["items"]) == 2
+
+    second_findings = client.get(
+        f"/api/cases/{case_id}/findings?page=2&per_page=2",
+        headers=headers(admin_token),
+    )
+    assert second_findings.get_json()["pagination"]["has_previous"] is True
+    assert second_findings.get_json()["pagination"]["has_next"] is False
+    assert len(second_findings.get_json()["items"]) == 1
+    assert first_findings.get_json()["items"][0]["finding_id"] != second_findings.get_json()["items"][0]["finding_id"]
+
+    for index in range(3):
+        created_report = client.post(
+            f"/api/cases/{case_id}/reports",
+            json={"title": f"Pagination report {index}"},
+            headers=headers(admin_token),
+        )
+        assert created_report.status_code == 201
+
+    first_reports = client.get(
+        f"/api/cases/{case_id}/reports?page=1&per_page=2",
+        headers=headers(admin_token),
+    )
+    assert first_reports.status_code == 200
+    assert first_reports.get_json()["pagination"]["total"] == 3
+    assert first_reports.get_json()["pagination"]["pages"] == 2
+    assert first_reports.get_json()["pagination"]["has_next"] is True
+    assert len(first_reports.get_json()["items"]) == 2
+
+    second_reports = client.get(
+        f"/api/cases/{case_id}/reports?page=2&per_page=2",
+        headers=headers(admin_token),
+    )
+    assert len(second_reports.get_json()["items"]) == 1
+    assert second_reports.get_json()["pagination"]["has_previous"] is True
+    assert second_reports.get_json()["pagination"]["has_next"] is False
+
+    invalid = client.get(
+        f"/api/cases/{case_id}/findings?page=0&per_page=2",
+        headers=headers(admin_token),
+    )
+    assert invalid.status_code == 400
+    oversized = client.get(
+        f"/api/cases/{case_id}/reports?page=1&per_page=101",
+        headers=headers(admin_token),
+    )
+    assert oversized.status_code == 400
