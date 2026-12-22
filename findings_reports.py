@@ -15,7 +15,25 @@ from .custody import record
 from .db import get_db
 from .util import err, now_iso
 
+
 bp = Blueprint("findings_reports", __name__, url_prefix="/api")
+
+
+def _page_args():
+    try:
+        page = int(request.args.get("page", "1"))
+        per_page = int(request.args.get("per_page", "25"))
+    except (TypeError, ValueError):
+        return None, err("page and per_page must be integers", 400)
+    if page < 1 or per_page < 1 or per_page > 100:
+        return None, err("page must be positive and per_page must be between 1 and 100", 400)
+    return (page, per_page, (page - 1) * per_page), None
+
+
+def _page_meta(page, per_page, total):
+    pages = (total + per_page - 1) // per_page
+    return {"page": page, "per_page": per_page, "total": total, "pages": pages,
+            "has_previous": page > 1, "has_next": page < pages}
 
 
 def _finding(row, db):
@@ -44,8 +62,17 @@ def list_findings(case_id):
     db = get_db()
     if not get_case(db, case_id):
         return err("case not found", 404)
-    rows = db.execute("SELECT * FROM findings WHERE case_id=? ORDER BY id DESC", (case_id,))
-    return jsonify({"case_id": case_id, "items": [_finding(row, db) for row in rows]})
+    page_args, bad = _page_args()
+    if bad:
+        return bad
+    page, per_page, offset = page_args
+    total = db.execute("SELECT COUNT(*) FROM findings WHERE case_id=?", (case_id,)).fetchone()[0]
+    rows = db.execute(
+        "SELECT * FROM findings WHERE case_id=? ORDER BY id DESC LIMIT ? OFFSET ?",
+        (case_id, per_page, offset),
+    )
+    return jsonify({"case_id": case_id, "items": [_finding(row, db) for row in rows],
+                    "pagination": _page_meta(page, per_page, total)})
 
 
 @bp.post("/cases/<case_id>/findings")
@@ -227,10 +254,18 @@ def list_reports(case_id):
     db = get_db()
     if not get_case(db, case_id):
         return err("case not found", 404)
-    rows = db.execute("SELECT * FROM reports WHERE case_id=? ORDER BY version DESC,id DESC", (case_id,))
+    page_args, bad = _page_args()
+    if bad:
+        return bad
+    page, per_page, offset = page_args
+    total = db.execute("SELECT COUNT(*) FROM reports WHERE case_id=?", (case_id,)).fetchone()[0]
+    rows = db.execute(
+        "SELECT * FROM reports WHERE case_id=? ORDER BY version DESC,id DESC LIMIT ? OFFSET ?",
+        (case_id, per_page, offset),
+    )
     return jsonify({"case_id": case_id, "items": [
         {**dict(row), "content": json.loads(row["content_json"])} for row in rows
-    ]})
+    ], "pagination": _page_meta(page, per_page, total)})
 
 
 @bp.post("/cases/<case_id>/reports")
