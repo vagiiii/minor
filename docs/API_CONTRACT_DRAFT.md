@@ -96,3 +96,14 @@ Report generation snapshots persisted case metadata, the evidence register and a
 The current branch is a development build, not a production forensic deployment. Remaining work includes transaction/concurrency guarantees across workers, robust upload rollback and cleanup, database migrations, secure deployment and secrets management, encryption and backup/restore, parser isolation and resource controls, background processing jobs, richer structured forensic adapters, an actual OpenAPI specification, comprehensive permission/error-path coverage, operational monitoring and a formal security review.
 
 Use synthetic training evidence only until that review is completed.
+
+
+## 8. Current implementation reconciliation — 22 December 2026
+
+This section supplements the endpoint inventory and corrects the earlier processing statement in §3: processing is **not only synchronous**. The compatibility `POST /api/processing` endpoint runs synchronously; the connected application uses the durable queue flow `POST /api/processing/enqueue` (202), `GET /api/processing/jobs/{job_id}`, the separate worker, and persisted processing-run/artifact read endpoints. Worker recovery requeues interrupted jobs. Do not infer that the synchronous compatibility endpoint is the recommended path for large evidence.
+
+The connected workflow also includes case-member assignment/removal, server-side case pagination/search/status/sort, finding draft/revision/submission/reviewer decision, report snapshot creation/read and Markdown/JSON/PDF/DOCX export. The actual endpoint handlers and response DTOs remain the implementation source of truth; this document is an API contract draft, not a generated OpenAPI specification.
+
+The latest integrated branch acceptance on 22 December 2026 was CI run 50487945019 for commit `77b1f3af1bbafd04313eec6c0334ce9ea2ee9d08`: 113 backend tests passed; frontend typecheck and production build passed; 23 Playwright scenarios passed, including live Flask investigator/reviewer acceptance; documentation validation passed.
+
+**Remaining release gates:** user-facing large-result pagination for findings/reports/graph/timeline; independent review of route/DTO parity and permission/error paths; manual screen-reader/zoom/reflow/contrast review; independent security and deployment rehearsal. This draft is not a substitute for a generated and validated OpenAPI document. Use synthetic training evidence only until operational and security sign-offs are complete.
