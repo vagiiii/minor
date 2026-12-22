@@ -444,3 +444,37 @@ The feature branch now has the current `main` HEAD as its merge base (zero commi
 ### Phase 4 boundary
 
 This closes academic-demo hardening that can be verified in source and CI; it does not provide production-grade immutable evidence storage, key management, distributed workers, parser sandboxing or formal security certification. Continue synthetic training evidence only. Filesystem recovery, Volatility 3 memory analysis, EWF processing, TCP stream reconstruction/payload reassembly and autonomous multi-agent orchestration remain unsupported.
+
+
+## 10. Consolidated Phase 1–4 implementation status — 22 December 2026
+
+This is the current phase tracker and supersedes older phase status notes above where they conflict. Status is based on the current integrated branch source and latest successful CI, not on the date of an earlier checklist.
+
+| Phase | Scope | Implementation status | Evidence / remaining boundary |
+|---|---|---|---|
+| 1 — Foundation and access | React/Flask integration, authentication, roles, case membership, core case workflows and API foundation | **Implemented for the academic development scope** | Backend and live Flask browser acceptance pass; production identity lifecycle, independent security review and deployment hardening remain release gates. |
+| 2 — Evidence and processing | Upload, server digest/re-verification, custody chain, bounded parsers, persisted processing queue/worker and provenance | **Implemented for supported formats and academic scope** | Backend parser/security regression tests and live investigator vertical slice pass; sandboxing, hard OS quotas, encryption, immutable storage and excluded specialist formats remain unsupported. |
+| 3 — Investigation intelligence and review | Timeline, exact-match correlation/graph, historical context, analyst-assist, findings, reviewer decisions and reports | **Implemented for the documented bounded workflow** | Backend and live reviewer/export acceptance plus browser E2E pass; no semantic GraphRAG, attribution inference or autonomous forensic decisions. |
+| 4 — UI/UX, security baseline and acceptance | Responsive connected UI, accessibility foundations, keyboard navigation/dialog handling, export verification, CI and documentation | **Automated academic-demo implementation complete; human sign-off pending** | Latest CI passes; manual NVDA/VoiceOver, zoom/reflow/contrast, independent security review, operational deployment rehearsal and team review remain outstanding. |
+
+### Latest integrated verification
+
+- Branch: `work/trace-df-auth-and-ux`
+- Verified CI commit: `77b1f3af1bbafd04313eec6c0334ce9ea2ee9d08`
+- GitHub Actions run: [50487945019](https://github.com/vagiiii/minor/actions/runs/50487945019)
+- Backend pytest: **113 passed**, one warning; Python syntax check passed.
+- Frontend TypeScript typecheck and production build: passed.
+- Playwright: **23 scenarios passed**, including real Flask investigator and reviewer acceptance.
+- Repository documentation validation: passed.
+
+The latest CI run predates the documentation-only reconciliation commits that update this tracker, the backend audit and API contract. Those documentation commits must receive a fresh CI run before the current HEAD is described as fully green.
+
+### Remaining release sign-offs — not silently marked complete
+
+1. Human screen-reader review using NVDA/VoiceOver; verify announcements, landmarks, focus order and error/status messaging.
+2. Human zoom/reflow and contrast review across key application states and supported viewports.
+3. Independent security review covering authentication, authorization, upload/quarantine, parser execution, secrets, CORS, dependency/container pinning and audit integrity.
+4. Deployment rehearsal for persistent storage, worker restart/recovery, database migration/rollback, backup/restore, monitoring and incident recovery.
+5. Review the complete PR #4 diff with both project members and obtain explicit approval before merging.
+
+Until these sign-offs are recorded, TRACE-DF remains an academic development build. Continue synthetic training evidence only; do not claim production readiness, evidence admissibility or digitally signed report authenticity. PR #4 remains draft and unmerged; `main` remains untouched.
