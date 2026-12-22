@@ -169,3 +169,47 @@ These frontend changes and browser tests have been committed to `work/trace-df-a
 3. Replace the placeholder custody and audit panels with the actual evidence custody and case activity APIs, retaining chain-verification results and event details.
 4. Add large-result pagination/limits and accessible keyboard/screen-reader review to graph, timeline, findings and reports.
 5. Resolve the two-commit base divergence only after inspecting the missing base commits and safely reconciling the branch. Keep PR #4 draft until all CI checks and review gates pass.
+
+
+## 8. Superseding implementation audit — current integrated branch (22 December 2026)
+
+This section supersedes the 12 December source snapshot and the 17 December integration-gap list above. Those earlier sections are retained as historical notes; they are not a description of current HEAD.
+
+**Verified branch:** `work/trace-df-auth-and-ux`  
+**Verified commit:** `77b1f3af1bbafd04313eec6c0334ce9ea2ee9d08`  
+**Pull request:** #4, open, draft, unmerged.  
+**CI:** GitHub Actions run [50487945019](https://github.com/vagiiii/minor/actions/runs/50487945019) completed successfully.
+
+### Current integrated implementation verified from source and CI
+
+- Password-based authentication, expiring/revocable bearer sessions, roles, case membership and membership-scoped access checks.
+- Case creation/read/update, server lifecycle transitions, activity history, admin membership assignment/removal, server-side case search/filter/sort/pagination and closure readiness/acknowledgement checks.
+- Quarantined multipart evidence upload, server-side SHA-256 acquisition digest, re-verification, custody history and hash-chain verification.
+- Persisted processing jobs and runs, separate worker execution, interrupted-job recovery, source-linked artifacts and explicit parser limitations.
+- Bounded supported-format metadata/indicator/timestamp parsing, media metadata extraction, bounded PDF/DOCX handling, classic PCAP/PCAPNG metadata and bounded disk/partition metadata. Unsupported formats remain explicitly unsupported.
+- Connected graph and timeline, exact-match cross-evidence correlation, conflict review leads, curated historical-context candidates and investigator-reviewed links. Historical retrieval is lexical/contextual, not semantic GraphRAG; exact matches are not attribution.
+- Persisted deterministic analyst-assist tasks, source-linked findings, submit/revise/reviewer decision workflow, persisted report snapshots and Markdown/JSON/PDF/DOCX exports.
+- Connected React case/evidence/processing/intelligence/findings/report experiences; custody/activity views and responsive navigation.
+- Automated backend, frontend, real-Flask browser acceptance, documentation and parser-hardening checks.
+
+### Exact latest CI evidence
+
+- Backend: **113 passed**, one warning; Python syntax check passed.
+- Frontend: TypeScript check and production build passed; **23 Playwright scenarios passed**, including real Flask investigator/reviewer acceptance.
+- Documentation/repository validation: passed.
+
+### Superseded gaps
+
+The earlier statements that authentication, case membership/ACLs, background jobs, findings/reviews, report exports, connected graph/timeline, or the user-facing closure checklist were absent are stale. The current source and tests include these capabilities.
+
+### Remaining bounded development gaps and release gates
+
+- Consistent pagination for large findings/report/graph/timeline result sets is not yet a complete user-facing workflow; case-register pagination is implemented. Several analysis and report queries use explicit result caps.
+- Full investigator approval/annotation workflow for every analyst-assist observation is not implemented; analyst-assist remains deterministic/read-only and requires a human to create a source-linked finding.
+- The system is not a production forensic deployment: parser sandboxing/hard OS quotas, encryption and key management, immutable/external evidence anchoring, robust multi-process database concurrency, institutional identity lifecycle, monitoring and disaster recovery require independent engineering.
+- Manual NVDA/VoiceOver review, zoom/reflow/contrast review, independent security review, and backup/restore/migration/rollback deployment rehearsal remain human/operational sign-offs.
+- Synthetic training evidence only. No claim of production readiness, evidence admissibility or digital-signature authenticity.
+
+### Explicit scope exclusions retained
+
+Full filesystem traversal/recovery, Volatility 3 memory analysis, EWF processing, packet reassembly/TCP stream reconstruction/payload decoding, semantic entity resolution/GraphRAG, autonomous forensic decisions and enterprise production infrastructure are not part of the accepted academic implementation scope. Do not add them as implied phase blockers.
