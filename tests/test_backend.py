@@ -816,6 +816,10 @@ def test_finding_review_and_report_generation_require_sources_and_preserve_audit
     assert report_body["content"]["agent_task_history"] == []
     assert report_body["content"]["custody_history"]
     assert "historical_context" in report_body["content"]
+    assert "cross_evidence_correlations" in report_body["content"]
+    assert "timeline_events" in report_body["content"]
+    assert report_body["content"]["cross_evidence_correlations"] == []
+    assert report_body["content"]["timeline_events"] == []
 
     read_back = client.get(
         f"/api/reports/{report_body['report_id']}",
@@ -832,6 +836,8 @@ def test_finding_review_and_report_generation_require_sources_and_preserve_audit
     assert evidence_id in exported.get_data(as_text=True)
     assert "unsigned report draft" in exported.get_data(as_text=True)
     assert "Parsed artifact register" in exported.get_data(as_text=True)
+    assert "Cross-evidence correlation" in exported.get_data(as_text=True)
+    assert "Event timeline" in exported.get_data(as_text=True)
 
     json_export = client.get(
         f"/api/reports/{report_body['report_id']}/export.json",
