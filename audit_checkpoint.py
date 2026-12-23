@@ -35,7 +35,7 @@ def export_checkpoint(db, output_path):
     }
     canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     envelope = {"checkpoint": body, "sha256": hashlib.sha256(canonical).hexdigest()}
-    Path(output_path).write_text(json.dumps(envelope, sort_keys=True, indent=2, ensure_ascii=False) + "\\n", encoding="utf-8")
+    Path(output_path).write_text(json.dumps(envelope, sort_keys=True, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return {"event_count": len(events), "sha256": envelope["sha256"], "last_event_hash": body["last_event_hash"]}
 
 
