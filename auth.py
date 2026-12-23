@@ -112,6 +112,24 @@ def require_role(*roles):
                     return err("resource not found", 404)
             if case_id and not has_case_access(db, g.user, g.role, case_id):
                 return err("resource not found", 404)
+            # Record successful authenticated API access in the same tamper-evident
+            # custody stream. Never store bearer tokens, request bodies or query values.
+            try:
+                from .custody import record
+                record(db, case_id, evidence_id, "api_access", g.user, {
+                    "method": request.method,
+                    "endpoint": request.endpoint or "unknown",
+                    "resource_type": ("evidence" if evidence_id else
+                                      "finding" if finding_id else
+                                      "report" if report_id else
+                                      "processing_run" if run_id else
+                                      "case" if case_id else "global"),
+                })
+            except Exception:
+                # Fail closed for forensic routes: a successful protected response
+                # must not be served if its access event cannot be persisted.
+                db.rollback()
+                return err("access event could not be recorded", 503)
             return fn(*args, **kwargs)
         return wrapper
     return deco
