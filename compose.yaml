@@ -94,6 +94,7 @@ services:
       - /tmp:rw,noexec,nosuid,size=64m
     security_opt:
       - no-new-privileges:true
+      - seccomp:./deploy/seccomp-parser.json
     cap_drop:
       - ALL
     pids_limit: 128
