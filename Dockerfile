@@ -5,7 +5,7 @@ RUN groupadd --system tracedf && useradd --system --gid tracedf --home-dir /none
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir --requirement requirements.txt
 COPY --chown=tracedf:tracedf . /app/minor
-RUN mkdir -p /data/quarantine && chown -R tracedf:tracedf /data
+RUN mkdir -p /data/db /data/quarantine /evidence && chown -R tracedf:tracedf /data /evidence
 USER tracedf
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)" || exit 1
