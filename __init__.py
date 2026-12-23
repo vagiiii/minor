@@ -6,7 +6,7 @@ from flask import Flask, g, jsonify, request
 
 from . import analysis, cases, custody, db as dbm, evidence, findings_reports, historical_cases, historical_intelligence, processing, agents
 from .auth import ROLES, create_user, require_role, hash_password, verify_password, issue_password_login, hash_token
-from .storage_encryption import encrypt_file_in_place, load_key
+from .storage_encryption import encrypt_file_in_place, load_key, rotate_encrypted_file
 
 
 def create_app(config=None):
@@ -144,6 +144,50 @@ def create_app(config=None):
                 encrypted += 1
         db.commit()
         click.echo("Encrypted " + str(encrypted) + " existing evidence file(s); checked " + str(len(rows)) + ".")
+
+    @app.cli.command("rotate-evidence-key")
+    @click.option("--old-key-id", required=True, help="Identifier of the currently active key.")
+    @click.option("--new-key-id", required=True, help="Identifier of the replacement key.")
+    def rotate_evidence_key_cmd(old_key_id, new_key_id):
+        """Rotate all encrypted evidence from TRACEDF_EVIDENCE_ENCRYPTION_KEY_OLD to the active key."""
+        old_key = load_key(os.environ.get("TRACEDF_EVIDENCE_ENCRYPTION_KEY_OLD", ""))
+        new_key = load_key()
+        if old_key is None or new_key is None:
+            raise click.ClickException("Both old and new evidence encryption keys are required.")
+        if old_key == new_key or old_key_id == new_key_id:
+            raise click.ClickException("Old and new key material and identifiers must differ.")
+        import hashlib
+        db = dbm.get_db()
+        rows = db.execute("SELECT * FROM evidence WHERE stored_name IS NOT NULL AND deleted_at IS NULL ORDER BY id").fetchall()
+        rotated = 0
+        for row in rows:
+            path = os.path.join(app.config["QUARANTINE_DIR"], row["stored_name"])
+            if not os.path.isfile(path):
+                raise click.ClickException("Evidence file missing; rotation stopped at " + row["evidence_id"])
+            # Hash with the old key before rotation without exposing plaintext outside a 0600 temp file.
+            from .storage_encryption import plaintext_path
+            def digest_with(key):
+                digests = {"sha256": hashlib.sha256(), "sha1": hashlib.sha1(), "md5": hashlib.md5()}
+                with plaintext_path(path, key) as plain, open(plain, "rb") as stream:
+                    for chunk in iter(lambda: stream.read(1 << 20), b""):
+                        for digest in digests.values():
+                            digest.update(chunk)
+                return {name: digest.hexdigest() for name, digest in digests.items()}
+            before = digest_with(old_key)
+            if any(row[name] and row[name] != before[name] for name in ("sha256", "sha1", "md5")):
+                raise click.ClickException("Evidence fingerprint mismatch; rotation stopped at " + row["evidence_id"])
+            try:
+                rotate_encrypted_file(path, old_key, new_key)
+            except Exception as exc:
+                raise click.ClickException("Key rotation failed for " + row["evidence_id"] + ": " + str(exc))
+            after = digest_with(new_key)
+            if before != after:
+                raise click.ClickException("Evidence digest changed after rotation: " + row["evidence_id"])
+            custody.record(db, row["case_id"], row["evidence_id"], "evidence_encryption_key_rotated",
+                           "system", {"algorithm": "AES-256-GCM", "old_key_id": old_key_id,
+                                      "new_key_id": new_key_id, "plaintext_hashes_unchanged": True})
+            rotated += 1
+        click.echo("Rotated " + str(rotated) + " encrypted evidence file(s); checked " + str(len(rows)) + ".")
 
     @app.cli.command("worker")
     @click.option("--poll-seconds", default=2, type=click.IntRange(1, 60), show_default=True)
