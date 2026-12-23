@@ -28,7 +28,7 @@ test("real Flask vertical slice: password login, case, evidence, integrity, proc
     buffer: Buffer.from("TRACE-DF SYNTHETIC\nObserved indicator: 198.51.100.42\nTimestamp: 2026-12-17T08:00:00Z\n"),
   });
   await page.getByRole("button", { name: "Upload to Flask" }).click();
-  await expect(page.getByText(/was accepted by the Flask API/)).toBeVisible();
+  await expect(page.getByText(/was preserved and automatically queued for full forensic examination/)).toBeVisible();
   await expect(page.getByText("synthetic-real-api-evidence.txt")).toBeVisible();
 
   await page.getByRole("button", { name: "Verify integrity" }).click();
