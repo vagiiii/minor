@@ -150,6 +150,8 @@ def recover_interrupted_jobs(app):
 
 def run_worker(app, poll_seconds=2):
     """Recover interrupted work, then continuously drain the durable queue."""
+    limits = apply_worker_limits()
+    app.logger.info("TRACE-DF parser worker OS limits applied: %s", limits)
     recovered = recover_interrupted_jobs(app)
     if recovered:
         app.logger.warning("Requeued %s interrupted TRACE-DF processing job(s).", recovered)
