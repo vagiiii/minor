@@ -98,3 +98,24 @@ The live Flask reviewer acceptance test validates that reviewer access is denied
 The latest Phase 4 CI run (GitHub Actions run 50358252953, commit `316211c9b9ebfbb29d6e64805ecd07a838381eff`) completed successfully for backend tests, frontend typecheck/production build/end-to-end tests, and repository documentation validation. A successful CI run demonstrates only the checks encoded in that workflow.
 
 **Remaining human and operational gates:** manual NVDA/VoiceOver testing and review of announcements/landmarks; zoom/reflow and contrast review across application states; independent security review; deployment rehearsal covering persistent volumes, worker restart, backup/restore, migrations and rollback; and explicit project-team review of PR #4. Do not treat these as completed by CI. Continue to use synthetic training evidence only. The application is not certified production-ready.
+
+
+## 5. Parser execution boundary (implementation baseline)
+
+- API-side inline parser execution is disabled by default. Requests to the synchronous processing endpoint are rejected unless the explicit test-only `ALLOW_INLINE_PROCESSING` switch is enabled. The connected frontend submits durable jobs to `/api/processing/enqueue`.
+- The worker runs as a separate Compose service with no network, a read-only root filesystem, read-only evidence volume, dropped Linux capabilities, no-new-privileges, PID/memory/CPU container ceilings, and a bounded non-executable temporary filesystem.
+- Worker startup applies Linux process limits for CPU time, address space, file size, open descriptors and disables core dumps. Each parser call has a wall-clock alarm deadline. If OS resource limits or the timeout mechanism cannot be enforced, worker startup/job execution fails closed.
+- These controls are defense in depth, not a complete syscall sandbox. A production deployment must add and independently validate a seccomp/AppArmor/SELinux profile and a dedicated disposable per-job container boundary before processing hostile live evidence.
+
+## 6. Report integrity and signing
+
+- Every generated report snapshot includes a canonical SHA-256 digest. The authenticated report-integrity endpoint recomputes the digest and detects content modification.
+- Optional HMAC-SHA-256 authentication is enabled only when `TRACEDF_REPORT_SIGNING_KEY` is provisioned out of band. `TRACEDF_REPORT_SIGNING_KEY_ID` identifies the configured key version.
+- HMAC is not a public-key digital signature and does not provide non-repudiation. Do not describe unsigned reports as signed. Key rotation and external trust/verification remain deployment responsibilities.
+- Never put a signing secret in source control, frontend configuration, logs or report content.
+
+## 7. Encryption and storage boundary
+
+- The current application stores evidence and SQLite data on mounted volumes. It does not implement application-layer encryption or key rotation.
+- Use encrypted host/volume storage and TLS termination at a trusted reverse proxy in any deployment. The current Compose port is loopback-bound; it is not an internet-facing TLS configuration.
+- A production KMS/HSM integration, envelope encryption, key rotation/revocation, restore drills and immutable/external audit anchoring remain release blockers. No claim of encryption-at-rest or immutable evidence storage is made by this development baseline.
