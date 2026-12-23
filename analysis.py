@@ -32,6 +32,23 @@ def _case_or_404(db):
     return (case_id, None) if get_case(db, case_id) else (case_id, err("case_id missing or unknown", 404))
 
 
+def _bounded_page(default=100, maximum=200):
+    try:
+        page = int(request.args.get("page", "1"))
+        per_page = int(request.args.get("per_page", str(default)))
+    except (TypeError, ValueError):
+        return None, err("page and per_page must be integers", 400)
+    if page < 1 or per_page < 1 or per_page > maximum:
+        return None, err(f"page must be positive and per_page must be between 1 and {maximum}", 400)
+    return (page, per_page, (page - 1) * per_page), None
+
+
+def _pagination(page, per_page, total):
+    pages = (total + per_page - 1) // per_page
+    return {"page": page, "per_page": per_page, "total": total, "pages": pages,
+            "has_previous": page > 1, "has_next": page < pages}
+
+
 @bp.get("/timeline")
 @require_role()
 def timeline():
@@ -39,11 +56,18 @@ def timeline():
     case_id, bad = _case_or_404(db)
     if bad:
         return bad
+    page_args, bad_page = _bounded_page(default=100, maximum=200)
+    if bad_page:
+        return bad_page
+    page, per_page, offset = page_args
     runs = latest_runs(db, case_id)
     if not runs:
-        return jsonify({"case_id": case_id, "events": [], "timezone": "UTC"})
+        return jsonify({"case_id": case_id, "events": [], "count": 0, "timezone": "UTC",
+                        "pagination": _pagination(page, per_page, 0)})
     sql = ("SELECT a.*, e.sha256, e.original_name FROM artifacts a JOIN evidence e ON e.evidence_id=a.evidence_id"
            " WHERE a.type='log_event' AND a.run_id IN (%s)" % ",".join("?" * len(runs)))
+    count_sql = ("SELECT COUNT(*) FROM artifacts a JOIN evidence e ON e.evidence_id=a.evidence_id"
+                 " WHERE a.type='log_event' AND a.run_id IN (%s)" % ",".join("?" * len(runs)))
     args = list(runs)
     try:
         if request.args.get("from"):
@@ -54,14 +78,16 @@ def timeline():
         return err("'from'/'to' must be ISO 8601 timestamps")
     if request.args.get("evidence_id"):
         sql, args = sql + " AND a.evidence_id=?", args + [request.args["evidence_id"]]
+    total = db.execute(count_sql + sql[len("SELECT a.*, e.sha256, e.original_name FROM artifacts a JOIN evidence e ON e.evidence_id=a.evidence_id"):], args).fetchone()[0]
     events = []
-    for r in db.execute(sql + " ORDER BY a.ts, a.evidence_id, a.line_no", args):
-        data = json.loads(r["data_json"])
+    for r in db.execute(sql + " ORDER BY a.ts, a.evidence_id, a.line_no LIMIT ? OFFSET ?", args + [per_page, offset]):
+        data = json.loads(r["data_json"] or "{}")
         events.append({"timestamp": r["ts"], "description": r["value"], "evidence_ref": r["evidence_id"],
                        "source_file": r["original_name"], "line_no": r["line_no"], "run_id": r["run_id"],
                        "evidence_sha256": r["sha256"], "assumptions": {k: v for k, v in data.items() if k != "format"},
                        "format": data.get("format")})
-    return jsonify({"case_id": case_id, "timezone": "UTC", "count": len(events), "events": events})
+    return jsonify({"case_id": case_id, "timezone": "UTC", "count": total, "events": events,
+                    "pagination": _pagination(page, per_page, total)})
 
 
 @bp.get("/timeline/analysis")
@@ -85,13 +111,17 @@ def timeline_analysis():
         "SELECT a.id, a.evidence_id, a.run_id, a.ts, a.value, a.line_no, a.data_json, "
         "e.original_name, e.sha256 FROM artifacts a JOIN evidence e ON e.evidence_id=a.evidence_id "
         f"WHERE a.type='log_event' AND a.run_id IN ({placeholders}) "
-        "ORDER BY a.ts, a.evidence_id, a.line_no",
+        "ORDER BY a.ts, a.evidence_id, a.line_no LIMIT 5001",
         runs,
     )
     by_timestamp = defaultdict(list)
     assumption_count = 0
     event_count = 0
+    truncated = False
     for row in rows:
+        if event_count >= 5000:
+            truncated = True
+            break
         data = json.loads(row["data_json"] or "{}")
         event_count += 1
         assumptions = {key: value for key, value in data.items()
@@ -126,7 +156,9 @@ def timeline_analysis():
     return jsonify({
         "case_id": case_id, "event_count": event_count,
         "assumption_count": int(assumption_count),
-        "timestamp_collisions": collisions,
+        "timestamp_collisions": collisions[:100],
+        "truncated": truncated or len(collisions) > 100,
+        "limits": {"events_scanned": 5000, "collisions_returned": 100},
         "limitations": [
             "Only log events from each active evidence item's latest completed run are considered.",
             "Timestamps are normalized to UTC by the parser; assumed timezone/year values are flagged, not silently treated as verified.",
@@ -285,7 +317,8 @@ def correlation():
             "created_at": now,
             "details": {"latitude": latitude, "longitude": longitude, "occurrences": occ},
         })
-    return jsonify({"case_id": case_id, "count": len(findings), "findings": findings})
+    return jsonify({"case_id": case_id, "count": len(findings), "findings": findings[:100],
+                    "truncated": len(findings) > 100, "limits": {"findings_returned": 100}})
 
 
 @bp.get("/graph")
@@ -298,7 +331,7 @@ def graph():
     shared = shared_indicators(db, case_id)
     nodes = [{"id": r["evidence_id"], "type": "evidence", "label": r["original_name"]}
              for r in db.execute(
-                 "SELECT evidence_id, original_name FROM evidence WHERE case_id=? AND deleted_at IS NULL ORDER BY id",
+                 "SELECT evidence_id, original_name FROM evidence WHERE case_id=? AND deleted_at IS NULL ORDER BY id LIMIT 500",
                  (case_id,),
              )]
     edges = []
@@ -317,5 +350,8 @@ def graph():
             edges.append({"source": item["evidence_id"], "target": node_id,
                           "relation": "records_gps_coordinate", "run_id": item["run_id"],
                           "artifact_id": item["artifact_id"]})
-    return jsonify({"case_id": case_id, "nodes": nodes, "edges": edges,
-                    "note": "Only exact indicators and GPS coordinates shared by 2+ evidence items are drawn. Matches require investigator review."})
+    truncated = len(nodes) > 500 or len(edges) > 1000
+    return jsonify({"case_id": case_id, "nodes": nodes[:500], "edges": edges[:1000],
+                    "truncated": truncated, "limits": {"nodes_returned": 500, "edges_returned": 1000,
+                    "indicator_rows_scanned": 10000, "gps_rows_scanned": 10000},
+                    "note": "Only exact indicators and GPS coordinates shared by 2+ evidence items are drawn. Matches require investigator review. Results are bounded; truncated results require narrower case scope or filters."})
