@@ -76,6 +76,7 @@ def is_encrypted(path):
 
 
 def decrypt_to_path(source, destination, key):
+    """Authenticate and decrypt to a new path or a caller-owned secure stream."""
     with open(source, "rb") as src:
         header = src.read(len(MAGIC) + NONCE_BYTES)
         if len(header) != len(MAGIC) + NONCE_BYTES or header[:len(MAGIC)] != MAGIC:
@@ -91,7 +92,9 @@ def decrypt_to_path(source, destination, key):
         src.seek(len(header))
         decryptor = Cipher(algorithms.AES(key), modes.GCM(nonce, tag)).decryptor()
         remaining = ciphertext_length
-        with open(destination, "xb") as out:
+        owns_output = not hasattr(destination, "write")
+        output_context = open(destination, "xb") if owns_output else _BorrowedOutput(destination)
+        with output_context as out:
             while remaining:
                 chunk = src.read(min(CHUNK, remaining))
                 if not chunk:
@@ -105,7 +108,22 @@ def decrypt_to_path(source, destination, key):
                 out.write(tail)
             out.flush()
             os.fsync(out.fileno())
-    os.chmod(destination, 0o600)
+    if isinstance(destination, (str, bytes, os.PathLike)):
+        os.chmod(destination, 0o600)
+
+
+class _BorrowedOutput:
+    """Flush and sync a caller-owned descriptor without closing it."""
+    def __init__(self, stream):
+        self.stream = stream
+
+    def __enter__(self):
+        return self.stream
+
+    def __exit__(self, exc_type, exc, tb):
+        self.stream.flush()
+        os.fsync(self.stream.fileno())
+        return False
 
 
 @contextmanager
@@ -119,12 +137,10 @@ def plaintext_path(path, key=None):
     if key is None:
         raise RuntimeError("encrypted evidence cannot be opened: encryption key is not configured")
     fd, temporary = tempfile.mkstemp(prefix="tracedf-decrypted-", suffix=".bin")
-    os.close(fd)
-    # decrypt_to_path uses O_EXCL to avoid following/replacing an existing path.
-    # Remove mkstemp's placeholder so the exclusive create can succeed.
-    os.remove(temporary)
     try:
-        decrypt_to_path(path, temporary, key)
+        with os.fdopen(fd, "wb") as output:
+            decrypt_to_path(path, output, key)
+        os.chmod(temporary, 0o600)
         yield temporary
     finally:
         try:
