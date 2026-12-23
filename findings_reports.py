@@ -14,6 +14,7 @@ from .cases import get_case
 from .custody import record
 from .db import get_db
 from .util import err, now_iso
+from .report_integrity import seal_report, verify_report
 
 
 bp = Blueprint("findings_reports", __name__, url_prefix="/api")
@@ -378,6 +379,7 @@ def create_report(case_id):
         ],
         "generated_at": now_iso(),
     }
+    content = seal_report(content)
     version = db.execute("SELECT COALESCE(MAX(version),0)+1 FROM reports WHERE case_id=?", (case_id,)).fetchone()[0]
     now = now_iso()
     report_id = "RPT-" + uuid.uuid4().hex[:12].upper()
@@ -915,3 +917,14 @@ def export_report_docx(report_id):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@bp.get("/reports/<report_id>/integrity")
+@require_role()
+def report_integrity_status(report_id):
+    row = get_db().execute("SELECT content_json FROM reports WHERE report_id=?", (report_id,)).fetchone()
+    if not row:
+        return err("report not found", 404)
+    content = json.loads(row["content_json"])
+    result = verify_report(content)
+    return jsonify({"report_id": report_id, **result})
