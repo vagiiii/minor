@@ -6,7 +6,7 @@ from functools import wraps
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
-from flask import g, request
+from flask import current_app, g, request
 
 from .db import get_db
 from .util import err, now_iso
@@ -112,25 +112,29 @@ def require_role(*roles):
                     return err("resource not found", 404)
             if case_id and not has_case_access(db, g.user, g.role, case_id):
                 return err("resource not found", 404)
-            # Record successful authenticated API access in the same tamper-evident
-            # custody stream. Never store bearer tokens, request bodies or query values.
-            try:
-                from .custody import record
-                record(db, case_id, evidence_id, "api_access", g.user, {
-                    "method": request.method,
-                    "endpoint": request.endpoint or "unknown",
-                    "resource_type": ("evidence" if evidence_id else
-                                      "finding" if finding_id else
-                                      "report" if report_id else
-                                      "processing_run" if run_id else
-                                      "case" if case_id else "global"),
-                })
-            except Exception:
-                # Fail closed for forensic routes: a successful protected response
-                # must not be served if its access event cannot be persisted.
-                db.rollback()
-                return err("access event could not be recorded", 503)
-            return fn(*args, **kwargs)
+            response = current_app.make_response(fn(*args, **kwargs))
+            # Log completed successful access, not rejected/failed requests. This
+            # avoids recording an evidence-access event for an upload that failed
+            # validation or rolled back before acquisition.
+            if response.status_code < 400:
+                try:
+                    from .custody import record
+                    record(db, case_id, evidence_id, "api_access", g.user, {
+                        "method": request.method,
+                        "endpoint": request.endpoint or "unknown",
+                        "resource_type": ("evidence" if evidence_id else
+                                          "finding" if finding_id else
+                                          "report" if report_id else
+                                          "processing_run" if run_id else
+                                          "case" if case_id else "global"),
+                        "status_code": response.status_code,
+                    })
+                except Exception:
+                    # Do not serve a successful protected response if its access
+                    # event cannot be persisted in the tamper-evident custody chain.
+                    db.rollback()
+                    return err("access event could not be recorded", 503)
+            return response
         return wrapper
     return deco
 
