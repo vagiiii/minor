@@ -6,7 +6,7 @@ from flask import Flask, g, jsonify, request
 
 from . import analysis, cases, custody, db as dbm, evidence, findings_reports, historical_cases, historical_intelligence, processing, agents
 from .auth import ROLES, create_user, require_role, hash_password, verify_password, issue_password_login, hash_token
-from .storage_encryption import load_key
+from .storage_encryption import encrypt_file_in_place, load_key
 
 
 def create_app(config=None):
@@ -118,6 +118,32 @@ def create_app(config=None):
             resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, DELETE, OPTIONS"
             resp.headers["Vary"] = "Origin"
         return resp
+
+    @app.cli.command("encrypt-existing-evidence")
+    def encrypt_existing_evidence_cmd():
+        """Encrypt existing plaintext evidence without changing acquisition fingerprints."""
+        key = load_key()
+        if key is None:
+            raise click.ClickException("TRACEDF_EVIDENCE_ENCRYPTION_KEY is required.")
+        db = dbm.get_db()
+        rows = db.execute("SELECT * FROM evidence WHERE stored_name IS NOT NULL ORDER BY id").fetchall()
+        encrypted = 0
+        for row in rows:
+            path = os.path.join(app.config["QUARANTINE_DIR"], row["stored_name"])
+            if not os.path.isfile(path):
+                raise click.ClickException("Evidence file missing; migration stopped at " + row["evidence_id"])
+            before = evidence.file_hashes(path)
+            if any(row[name] and row[name] != before[name] for name in ("sha256", "sha1", "md5")):
+                raise click.ClickException("Evidence integrity mismatch; migration stopped at " + row["evidence_id"])
+            if encrypt_file_in_place(path, key):
+                after = evidence.file_hashes(path)
+                if before != after:
+                    raise click.ClickException("Evidence digest changed during encryption: " + row["evidence_id"])
+                custody.record(db, row["case_id"], row["evidence_id"], "evidence_encrypted_at_rest",
+                               "system", {"algorithm": "AES-256-GCM", "sha256_unchanged": True}, commit=False)
+                encrypted += 1
+        db.commit()
+        click.echo("Encrypted " + str(encrypted) + " existing evidence file(s); checked " + str(len(rows)) + ".")
 
     @app.cli.command("worker")
     @click.option("--poll-seconds", default=2, type=click.IntRange(1, 60), show_default=True)
