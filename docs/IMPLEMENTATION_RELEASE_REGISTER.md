@@ -35,9 +35,9 @@
 | 20 | Forensic safeguards | Agent tasks are read-only and reports separate accepted findings from observations; report limitations are explicit | Review every user-facing summary/export for unsupported attribution or conclusion language. |
 | 21 | Runtime acceptance | Compose API and isolated worker services exist | Full integrated runtime acceptance remains. |
 | 22 | Database/concurrency | SQLite transactions and serialized job claims exist | Production multi-user database choice, load/concurrency, migrations and recovery review remain. |
-| 23 | Backup/recovery | Durable queue restart recovery exists; `docs/BACKUP_RECOVERY_RUNBOOK.md` documents quiesced DB+evidence recovery-set procedures and restore validation | Automated consistent backup/restore utility and a successful restore drill are not implemented. |
-| 24 | Deployment security | Hardened containers, restricted worker network, CORS configuration and security headers exist | TLS, secret manager, dependency review, centralized logs/monitoring, encrypted storage and production topology remain. |
-| 25 | Final release review | This register records the known boundaries | Close every blocker and obtain independent review before any release-ready declaration. |
+| 23 | Backup/recovery | Encrypted backup bundle utility, SQLite online snapshot, SHA-256 manifest verification, wrong-key rejection, staged restore, automated round-trip tests, and no-cost runbook are implemented | Latest backend CI passed the backup tests; an operator-run restore drill on the target demonstration machine remains. Scheduling, live cutover and off-host media custody are manual. |
+| 24 | Deployment security | Worker has network restrictions, read-only root, dropped capabilities, resource limits, disposable parser child processes and a dedicated seccomp profile; local evidence encryption is supported when a key is configured | Seccomp loading must be validated on the actual container host. No managed secrets, central monitoring, independent WORM store, transparent SQLite encryption or production TLS deployment is claimed. |
+| 25 | Final release review | No-cost security self-assessment and residual-risk documentation added | Integrated runtime acceptance on the demonstration host and independent assessment remain external validation tasks; academic demo readiness is distinct from production readiness. |
 
 ## Parser worker configuration
 
