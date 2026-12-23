@@ -2568,3 +2568,19 @@ def test_report_signature_requires_available_verification_key(monkeypatch):
     monkeypatch.setenv("TRACEDF_REPORT_ED25519_PUBLIC_KEY", base64.urlsafe_b64encode(b"z" * 32).decode())
     assert verify_report(content)["signature_valid"] is False
     assert verify_report(content)["valid"] is False
+
+
+def test_worker_seccomp_profile_and_compose_hardening_are_present():
+    import json
+
+    profile_path = REPO_ROOT / "deploy" / "seccomp-parser.json"
+    profile = json.loads(profile_path.read_text(encoding="utf-8"))
+    assert profile["defaultAction"] in {"SCMP_ACT_ERRNO", "SCMP_ACT_KILL", "SCMP_ACT_KILL_PROCESS"}
+    assert isinstance(profile.get("syscalls"), list) and profile["syscalls"]
+    compose = (REPO_ROOT / "compose.yaml").read_text(encoding="utf-8")
+    worker = compose.split("  tracedf-worker:", 1)[1]
+    assert "network_mode: none" in worker
+    assert "seccomp:./deploy/seccomp-parser.json" in worker
+    assert "read_only: true" in worker
+    assert "cap_drop:" in worker and "ALL" in worker
+    assert "pids_limit:" in worker and "mem_limit:" in worker
