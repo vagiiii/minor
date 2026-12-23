@@ -46,7 +46,7 @@ def verify_report(content, key=None):
     secret = key if key is not None else os.environ.get("TRACEDF_REPORT_SIGNING_KEY", "")
     if signature and secret:
         if len(secret.encode("utf-8")) < 32:
-            return {"valid": False, "signed": True, "reason": "configured signing key is too short"}
+            return {"valid": False, "signed": True, "digest_valid": digest_valid, "signature_valid": False, "signature_verification_available": True, "reason": "configured signing key is too short"}
         expected = hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
         signature_valid = hmac.compare_digest(str(signature), expected)
     elif signature:
