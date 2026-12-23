@@ -2368,3 +2368,23 @@ def test_encrypted_evidence_fails_closed_without_key(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="encryption key is not configured"):
         with plaintext_path(str(path)):
             pass
+
+
+def test_evidence_key_rotation_preserves_acquisition_hashes(tmp_path):
+    import hashlib
+    from minor.storage_encryption import encrypted_writer, plaintext_path, rotate_encrypted_file
+
+    old_key = hashlib.sha256(b"TRACE-DF old test encryption key").digest()
+    new_key = hashlib.sha256(b"TRACE-DF new test encryption key").digest()
+    path = tmp_path / "synthetic-evidence.enc"
+    original = b"synthetic evidence bytes for key rotation" * 1000
+    with encrypted_writer(str(path), old_key) as target:
+        target.write(original)
+
+    assert rotate_encrypted_file(str(path), old_key, new_key) is True
+    with plaintext_path(str(path), new_key) as decrypted:
+        with open(decrypted, "rb") as stream:
+            assert stream.read() == original
+    with pytest.raises(Exception):
+        with plaintext_path(str(path), old_key):
+            pass
