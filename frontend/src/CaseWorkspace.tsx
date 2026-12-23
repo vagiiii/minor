@@ -116,6 +116,12 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [reportBusy, setReportBusy] = useState(false);
   const [reportError, setReportError] = useState("");
   const [reportNotice, setReportNotice] = useState("");
+  const [findingPage, setFindingPage] = useState(1);
+  const [findingPages, setFindingPages] = useState(1);
+  const [findingTotal, setFindingTotal] = useState(0);
+  const [reportPage, setReportPage] = useState(1);
+  const [reportPages, setReportPages] = useState(1);
+  const [reportTotal, setReportTotal] = useState(0);
   const [findingRecords, setFindingRecords] = useState<Array<{finding_id:string;title:string;statement:string;status:string;confidence:string;sources:Array<{evidence_id:string;rationale:string;artifact_id?:number}>}>>([]);
   const [findingTitle, setFindingTitle] = useState("");
   const [editingFindingId, setEditingFindingId] = useState<string | null>(null);
@@ -526,18 +532,22 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     if ((section !== "findings" && section !== "overview") || session?.mode !== "api" || !session.api) return;
     let active = true;
     setFindingError("");
-    session.api.listFindings(caseId)
-      .then((payload) => { if (active) setFindingRecords(payload.items as typeof findingRecords); })
+    session.api.listFindings(caseId, findingPage, 25)
+      .then((payload) => { if (active) {
+        setFindingRecords(payload.items as typeof findingRecords);
+        setFindingPages(payload.pagination.pages);
+        setFindingTotal(payload.pagination.total);
+      } })
       .catch((cause: unknown) => { if (active) setFindingError(cause instanceof Error ? cause.message : "Could not load findings."); });
     return () => { active = false; };
-  }, [caseId, section, session?.mode, session?.api]);
+  }, [caseId, section, session?.mode, session?.api, findingPage]);
 
   const closureChecks = [
     { label: "At least one evidence item is registered", complete: apiEvidenceRecords.length > 0, detail: apiEvidenceRecords.length + " server-backed evidence item(s)" },
     { label: "Every finding has an accepted reviewer decision", complete: findingRecords.length > 0 && findingRecords.every((finding) => finding.status === "accepted"), detail: findingRecords.length + " finding(s); " + findingRecords.filter((finding) => finding.status === "accepted").length + " accepted" },
     { label: "A server-generated report snapshot exists", complete: serverReports.length > 0, detail: serverReports.length + " saved report(s)" },
   ];
-  const closureReady = session?.mode === "api" && closureChecks.every((check) => check.complete);
+  const closureReady = session?.mode === "api" && findingTotal <= 25 && closureChecks.every((check) => check.complete);
   const transitionCaseStatus = async (nextStatus: "under_review" | "closed") => {
     if (!session?.api || session.mode !== "api" || closureBusy || !closureReady || !closureAcknowledged) return;
     setClosureBusy(true); setClosureError(""); setClosureNotice("");
@@ -563,8 +573,10 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
         sources: [{ evidence_id: findingSourceId, ...(findingSourceArtifactId !== undefined ? { artifact_id: findingSourceArtifactId } : {}), rationale: findingRationale.trim() }],
         limitations: findingLimitations.split("\n").map((value) => value.trim()).filter(Boolean),
       });
-      const latest = await session.api.listFindings(caseId);
+      const latest = await session.api.listFindings(caseId, findingPage, 25);
       setFindingRecords(latest.items as typeof findingRecords);
+      setFindingPages(latest.pagination.pages);
+      setFindingTotal(latest.pagination.total);
       setFindingTitle(""); setFindingStatement(""); setFindingRationale(""); setFindingSourceId(""); setFindingSourceArtifactId(undefined); setFindingLimitations("Requires independent investigator review against the original source.");
       setFindingNotice("Source-linked finding draft saved and reloaded from the backend. It has not been approved.");
     } catch (cause) { setFindingError(cause instanceof Error ? cause.message : "Could not create finding."); }
@@ -639,20 +651,27 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     if ((section !== "reports" && section !== "overview") || session?.mode !== "api" || !session.api) return;
     let active = true;
     setReportError("");
-    session.api.listReports(caseId)
-      .then((payload) => { if (active) setServerReports(payload.items as typeof serverReports); })
+    session.api.listReports(caseId, reportPage, 25)
+      .then((payload) => { if (active) {
+        setServerReports(payload.items as typeof serverReports);
+        setReportPages(payload.pagination.pages);
+        setReportTotal(payload.pagination.total);
+      } })
       .catch((cause: unknown) => { if (active) setReportError(cause instanceof Error ? cause.message : "Could not load reports."); });
     return () => { active = false; };
-  }, [caseId, section, session?.mode, session?.api]);
+  }, [caseId, section, session?.mode, session?.api, reportPage]);
 
   const generateServerReport = async () => {
     if (!session?.api || session.mode !== "api" || !reportTitle.trim() || reportBusy) return;
     setReportBusy(true); setReportError(""); setReportNotice("");
     try {
       const created = await session.api.createReport(caseId, reportTitle.trim()) as {report_id?:string};
-      const refreshed = await session.api.listReports(caseId);
+      setReportPage(1);
+      const refreshed = await session.api.listReports(caseId, 1, 25);
       if (!Array.isArray(refreshed.items)) throw new Error("The report was created, but the server returned an invalid report list.");
       setServerReports(refreshed.items as typeof serverReports);
+      setReportPages(refreshed.pagination.pages);
+      setReportTotal(refreshed.pagination.total);
       setReportNotice("Report snapshot generated and report history refreshed from the backend. It is unsigned and must be reviewed." + (created.report_id ? " Reference: " + created.report_id : ""));
     } catch (cause) { setReportError(cause instanceof Error ? cause.message : "Could not generate the report."); }
     finally { setReportBusy(false); }
@@ -1119,6 +1138,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
             {findingError&&<p className="login-error" role="alert">{findingError}</p>}
             {findingNotice&&<p className="report-preview-status" role="status">{findingNotice}</p>}
             {findingRecords.length ? <div className="module-record-list">{findingRecords.map((finding)=><article className="case-record-placeholder" key={finding.finding_id}><span className="module-kicker">{finding.finding_id} · {finding.status.toUpperCase()}</span><strong>{finding.title}</strong><p>{finding.statement}</p><p>Confidence: {finding.confidence} · Sources: {finding.sources.map((source)=>source.evidence_id).join(", ")}</p>{finding.status==="draft"&&(session.profile.role==="investigator"||session.profile.role==="admin")&&<button type="button" className="secondary-button" disabled={findingBusy} onClick={()=>void submitServerFinding(finding.finding_id)}>Submit for reviewer decision</button>}{finding.status==="needs_revision"&&(session.profile.role==="investigator"||session.profile.role==="admin")&&<button type="button" className="secondary-button" disabled={findingBusy} onClick={()=>beginFindingRevision(finding)}>Revise finding</button>}{finding.status==="submitted"&&(session.profile.role==="reviewer"||session.profile.role==="admin")&&<><label className="report-preparation-note">Reviewer rationale (required)<textarea rows={3} maxLength={1200} value={reviewerDecisionNote} onChange={(event)=>setReviewerDecisionNote(event.target.value)} placeholder="Explain the source checks, reasoning, limitations or required corrections."/><span className="module-footnote">{reviewerDecisionNote.trim().length}/1200 characters · minimum 12</span></label><div className="module-modal-actions"><button type="button" className="secondary-button" disabled={findingBusy||reviewerDecisionNote.trim().length<12} onClick={()=>void reviewServerFinding(finding.finding_id,"accepted")}>Accept</button><button type="button" className="secondary-button" disabled={findingBusy||reviewerDecisionNote.trim().length<12} onClick={()=>void reviewServerFinding(finding.finding_id,"needs_revision")}>Needs revision</button><button type="button" className="secondary-button" disabled={findingBusy||reviewerDecisionNote.trim().length<12} onClick={()=>void reviewServerFinding(finding.finding_id,"rejected")}>Reject</button></div></>}</article>)}</div> : <EmptyCaseState title="No persisted findings" detail="Create a source-linked draft above. Accepted findings can be included in generated report snapshots."/>}
+            {findingTotal > 25 && <nav className="module-modal-actions" aria-label="Finding result pages"><span className="module-footnote">Showing page {findingPage} of {findingPages} · {findingTotal} findings</span><button type="button" className="secondary-button" disabled={findingPage <= 1} onClick={()=>setFindingPage((page)=>Math.max(1,page-1))}>Previous findings</button><button type="button" className="secondary-button" disabled={findingPage >= findingPages} onClick={()=>setFindingPage((page)=>Math.min(findingPages,page+1))}>Next findings</button></nav>}
           </> : <div className="module-callout"><LockKeyhole size={16}/><div><strong>Demo records are not findings.</strong><span>Sign in to the Flask API to create persisted, source-linked drafts and submit them for reviewer decisions. Demo preparation does not create approvals or audit events.</span></div></div>}
         </section>}
 {section === "reports" && <section className="panel case-module-panel">
@@ -1130,6 +1150,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
             {reportError&&<p className="login-error" role="alert">{reportError}</p>}
             {reportNotice&&<p className="report-preview-status" role="status">{reportNotice}</p>}
             {serverReports.length ? <div className="module-record-list">{serverReports.map((report)=><article className="case-record-placeholder" key={report.report_id}><span className="module-kicker">{report.report_id} · VERSION {report.version}</span><strong>{report.title}</strong><p>Generated {report.created_at} · Unsigned snapshot</p><div className="module-modal-actions">{(["pdf","docx","md","json"] as const).map((format)=><button type="button" className="secondary-button" key={format} disabled={reportBusy} onClick={()=>void downloadServerReport(report.report_id,format)}>Export {format.toUpperCase()}</button>)}</div></article>)}</div> : <EmptyCaseState title="No server reports yet" detail="Generate a snapshot after reviewing the evidence register and accepted findings."/>}
+            {reportTotal > 25 && <nav className="module-modal-actions" aria-label="Report result pages"><span className="module-footnote">Showing page {reportPage} of {reportPages} · {reportTotal} reports</span><button type="button" className="secondary-button" disabled={reportPage <= 1} onClick={()=>setReportPage((page)=>Math.max(1,page-1))}>Previous reports</button><button type="button" className="secondary-button" disabled={reportPage >= reportPages} onClick={()=>setReportPage((page)=>Math.min(reportPages,page+1))}>Next reports</button></nav>}
           </> : <>
             <article className="case-record-placeholder"><span className="module-kicker">LOCAL DEMO · DRAFT OUTLINE</span><strong>Sample report outline</strong><p>No official report has been generated, signed or exported from demo data.</p></article>
             <div className="case-report-builder">
