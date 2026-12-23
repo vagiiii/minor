@@ -383,7 +383,7 @@ test("creates, submits and reviews an evidence-linked finding before generating 
     if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
     if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
     if (path === "/api/cases/CASE-001/findings" && method === "GET") {
-      return { body: { case_id: "CASE-001", items: finding ? [finding] : [] } };
+      return { body: { case_id: "CASE-001", items: finding ? [finding] : [], pagination: { page: 1, per_page: 25, total: finding ? 1 : 0, pages: 1, has_previous: false, has_next: false } } };
     }
     if (path === "/api/cases/CASE-001/findings" && method === "POST") {
       const body = route.request().postDataJSON() as { title: string; statement: string; sources: Array<{ evidence_id: string; rationale: string }> };
@@ -405,7 +405,7 @@ test("creates, submits and reviews an evidence-linked finding before generating 
       return { body: finding };
     }
     if (path === "/api/cases/CASE-001/reports" && method === "GET") {
-      return { body: { case_id: "CASE-001", items: report ? [report] : [] } };
+      return { body: { case_id: "CASE-001", items: report ? [report] : [], pagination: { page: 1, per_page: 25, total: report ? 1 : 0, pages: 1, has_previous: false, has_next: false } } };
     }
     if (path === "/api/cases/CASE-001/reports" && method === "POST") {
       report = {
@@ -664,7 +664,7 @@ test("requires persisted evidence, accepted findings, report and acknowledgement
     if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
     if (path === "/api/cases/CASE-001/findings" && method === "GET") return { body: {
       case_id: "CASE-001",
-      items: [{ finding_id: "FND-001", title: "Reviewed indicator", statement: "A synthetic indicator is present.", status: "accepted", confidence: "moderate", sources: [{ evidence_id: "EVD-001", rationale: "Verified against source." }] }],
+      items: [{ finding_id: "FND-001", title: "Reviewed indicator", statement: "A synthetic indicator is present.", status: "accepted", confidence: "moderate", sources: [{ evidence_id: "EVD-001", rationale: "Verified against source." }]}], pagination: { page: 1, per_page: 25, total: 1, pages: 1, has_previous: false, has_next: false },
     } };
     if (path === "/api/cases/CASE-001/reports" && method === "GET") return { body: {
       case_id: "CASE-001",
@@ -761,7 +761,7 @@ test("maps real cited agent observations into artifact-linked finding drafts", a
       }] },
       provenance: { source: "synthetic-e2e" },
     }] } };
-    if (path === "/api/cases/CASE-001/findings" && method === "GET") return { body: { case_id: "CASE-001", items: [] } };
+    if (path === "/api/cases/CASE-001/findings" && method === "GET") return { body: { case_id: "CASE-001", items: [], pagination: { page: 1, per_page: 25, total: 0, pages: 1, has_previous: false, has_next: false } } };
     if (path === "/api/cases/CASE-001/findings" && method === "POST") {
       const body = route.request().postDataJSON() as {sources:Array<{evidence_id:string;artifact_id?:number;rationale:string}>};
       submittedSources = body.sources;
