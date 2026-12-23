@@ -2328,3 +2328,43 @@ def test_password_login_lockout_and_account_disable_lifecycle(client, app):
     disabled = app.test_cli_runner().invoke(args=["disable-user", "lifecycle-user"])
     assert disabled.exit_code == 0, disabled.output
     assert client.get("/api/me", headers=headers(token)).status_code == 401
+
+
+def test_encrypted_evidence_upload_round_trip_and_integrity(client, admin_token, monkeypatch, app):
+    import base64
+    from minor.storage_encryption import MAGIC, plaintext_path
+
+    key = base64.urlsafe_b64encode(b"trace-df-test-key-material-32bytes").decode("ascii")
+    monkeypatch.setenv("TRACEDF_EVIDENCE_ENCRYPTION_KEY", key)
+    case_id = create_case(client, admin_token, "Encrypted evidence fixture")
+    original = b"synthetic evidence with a stable digest\n"
+    uploaded = upload_text(client, admin_token, case_id, original)
+    assert uploaded.status_code == 201
+    evidence_id = uploaded.get_json()["evidence_id"]
+    with app.app_context():
+        from minor.evidence import evidence_path, get_evidence
+        from minor.db import get_db
+        row = get_evidence(get_db(), evidence_id)
+        path = evidence_path(row)
+        with open(path, "rb") as stored:
+            assert stored.read(len(MAGIC)) == MAGIC
+        with plaintext_path(path) as plain:
+            with open(plain, "rb") as source:
+                assert source.read() == original
+    verified = client.post(f"/api/evidence/{evidence_id}/verify", headers=headers(admin_token))
+    assert verified.status_code == 200
+    assert verified.get_json()["status"] == "verified"
+
+
+def test_encrypted_evidence_fails_closed_without_key(tmp_path, monkeypatch):
+    import base64
+    from minor.storage_encryption import encrypted_writer, plaintext_path
+
+    key = base64.urlsafe_b64encode(b"trace-df-test-key-material-32bytes").decode("ascii")
+    path = tmp_path / "evidence.enc"
+    with encrypted_writer(str(path), base64.urlsafe_b64decode(key)) as output:
+        output.write(b"synthetic evidence")
+    monkeypatch.delenv("TRACEDF_EVIDENCE_ENCRYPTION_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="encryption key is not configured"):
+        with plaintext_path(str(path)):
+            pass
