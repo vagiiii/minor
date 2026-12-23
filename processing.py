@@ -25,6 +25,8 @@ def run_dict(row):
 @bp.post("")
 @require_role(*WRITE)
 def run_processing():
+    if not current_app.config.get("ALLOW_INLINE_PROCESSING", False):
+        return err("inline processing is disabled; submit the job to the isolated worker", 409, use="/api/processing/enqueue")
     db = get_db()
     body = request.get_json(silent=True) or {}
     ev = get_evidence(db, body.get("evidence_id", ""))
