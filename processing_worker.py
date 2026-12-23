@@ -11,6 +11,7 @@ from .custody import record
 from .db import get_db
 from .evidence import check_integrity, evidence_path, get_evidence
 from .sandbox import apply_worker_limits, run_with_timeout
+from .storage_encryption import plaintext_path
 from .util import canon, now_iso, sha256_hex
 
 
@@ -79,7 +80,8 @@ def process_next_job(app):
             modules = list(forensic.PROFILES[job["profile"]])
             if ev["mime"] == "application/zip" and job["profile"] == "identify":
                 modules = ["identify", "archive_metadata"]
-            result = run_with_timeout(forensic.process_file, evidence_path(ev), ident, modules, tz, year, max_bytes)
+            with plaintext_path(evidence_path(ev)) as parser_input:
+                result = run_with_timeout(forensic.process_file, parser_input, ident, modules, tz, year, max_bytes)
             db.executemany(
                 "INSERT INTO artifacts(run_id, evidence_id, type, value, line_no, ts, data_json) VALUES(?,?,?,?,?,?,?)",
                 [(run_id, ev["evidence_id"], kind, value, line_no, timestamp, json.dumps(data))
