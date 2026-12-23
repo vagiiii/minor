@@ -2307,3 +2307,24 @@ def test_generated_report_includes_integrity_metadata(client, admin_token):
     status = client.get(f"/api/reports/{payload['report_id']}/integrity", headers=headers(admin_token))
     assert status.status_code == 200
     assert status.get_json()["valid"] is True
+
+
+def test_password_login_lockout_and_account_disable_lifecycle(client, app):
+    created = app.test_cli_runner().invoke(args=["create-user", "lifecycle-user", "investigator"])
+    assert created.exit_code == 0, created.output
+    password = "correct horse battery staple 2026"
+    set_password = app.test_cli_runner().invoke(args=["set-password", "lifecycle-user"], input=password + "\n" + password + "\n")
+    assert set_password.exit_code == 0, set_password.output
+    for _ in range(5):
+        bad = client.post("/api/auth/login", json={"username": "lifecycle-user", "password": "wrong password value"})
+        assert bad.status_code == 401
+    locked = client.post("/api/auth/login", json={"username": "lifecycle-user", "password": password})
+    assert locked.status_code == 423
+    enabled = app.test_cli_runner().invoke(args=["enable-user", "lifecycle-user"])
+    assert enabled.exit_code == 0, enabled.output
+    login = client.post("/api/auth/login", json={"username": "lifecycle-user", "password": password})
+    assert login.status_code == 200
+    token = login.get_json()["access_token"]
+    disabled = app.test_cli_runner().invoke(args=["disable-user", "lifecycle-user"])
+    assert disabled.exit_code == 0, disabled.output
+    assert client.get("/api/me", headers=headers(token)).status_code == 401
