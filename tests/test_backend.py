@@ -2276,3 +2276,34 @@ def test_custody_chain_verifier_detects_database_tampering(client, admin_token, 
     payload = result.get_json()
     assert payload["valid"] is False
     assert payload["first_invalid_event_id"] is not None
+
+
+def test_report_snapshot_integrity_detects_content_tampering(client, admin_token, app):
+    from minor.db import get_db
+    from minor.report_integrity import seal_report, verify_report
+
+    unsigned = seal_report({"report_id": "RPT-TEST", "content": {"finding": "synthetic"}} , key="")
+    assert unsigned["integrity"]["signed"] is False
+    assert verify_report(unsigned, key="")["valid"] is True
+    tampered = {**unsigned, "content": {"finding": "changed"}}
+    assert verify_report(tampered, key="")["valid"] is False
+
+    signed = seal_report({"report_id": "RPT-SIGNED", "content": {"finding": "synthetic"}}, key="test-only-high-entropy-key")
+    assert signed["integrity"]["signed"] is True
+    assert verify_report(signed, key="test-only-high-entropy-key")["signature_valid"] is True
+    assert verify_report(signed, key="wrong-key")["signature_valid"] is False
+
+
+def test_generated_report_includes_integrity_metadata(client, admin_token):
+    case_id = create_case(client, admin_token, "Synthetic report integrity")
+    response = client.post(
+        f"/api/cases/{case_id}/reports",
+        json={"title": "Integrity test report"},
+        headers=headers(admin_token),
+    )
+    assert response.status_code == 201
+    payload = response.get_json()
+    assert payload["content"]["integrity"]["algorithm"] == "sha256"
+    status = client.get(f"/api/reports/{payload['report_id']}/integrity", headers=headers(admin_token))
+    assert status.status_code == 200
+    assert status.get_json()["valid"] is True
