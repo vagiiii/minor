@@ -170,6 +170,18 @@ test("uses the shared case register to upload synthetic evidence and display the
       uploadedEvidence = { ...TEST_EVIDENCE };
       return { status: 201, body: uploadedEvidence };
     }
+    if (path === "/api/processing/enqueue" && method === "POST") {
+      return { status: 202, body: {
+        job_id: "JOB-EVD-001", evidence_id: "EVD-001", status: "queued",
+        profile: "full", attempts: 0, run_id: null, error: null,
+      } };
+    }
+    if (path === "/api/processing/jobs/JOB-EVD-001" && method === "GET") {
+      return { body: {
+        job_id: "JOB-EVD-001", evidence_id: "EVD-001", status: "queued",
+        profile: "full", attempts: 0, run_id: null, error: null,
+      } };
+    }
     if (path === "/api/evidence/EVD-001/verify" && method === "POST") {
       verifyCalls += 1;
       return {
