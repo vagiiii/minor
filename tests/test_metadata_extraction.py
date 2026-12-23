@@ -565,21 +565,15 @@ def test_audio_metadata_does_not_fall_back_to_unbounded_mutagen(tmp_path, monkey
 
 def test_pdf_adapter_extracts_page_text_with_page_provenance(tmp_path):
     path = tmp_path / "content.pdf"
-    writer = PdfWriter()
-    page = writer.add_blank_page(width=300, height=300)
-    # Add a simple text content stream that pypdf can extract.
-    from pypdf.generic import DecodedStreamObject, NameObject
-    stream = DecodedStreamObject()
-    stream.set_data(b"BT /F1 12 Tf 20 200 Td (Contact analyst@example.org) Tj ET")
-    page[NameObject("/Contents")] = writer._add_object(stream)
-    writer.add_metadata({"/Title": "Evidence text extraction"})
-    with path.open("wb") as handle:
-        writer.write(handle)
+    from reportlab.pdfgen import canvas
+    output = canvas.Canvas(str(path), pagesize=(300, 300))
+    output.drawString(20, 200, "Contact analyst@example.org")
+    output.save()
     result = extract_metadata(str(path), path.name)
     extracted = [row for row in result["artifacts"] if row[0] == "extracted_text"]
     assert extracted
     assert extracted[0][4]["page"] == 1
-
+    assert "analyst@example.org" in extracted[0][1]
 
 def test_docx_adapter_extracts_paragraphs_and_table_text(tmp_path):
     path = tmp_path / "content.docx"
