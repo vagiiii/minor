@@ -612,6 +612,12 @@ def extract_metadata(path: str, filename: str, max_bytes: int = 50 * 1024 * 1024
         limits.extend(transcript_limits)
     elif mime.startswith("video/") or extension in (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm"):
         artifacts, limits, supported = _video(path)
+        # MP4/MOV containers may carry audio-only streams (as in recorder exports).
+        # Whisper.cpp can decode supported media containers; record the limitation
+        # when local ASR is not configured rather than silently skipping transcription.
+        transcript, transcript_limits = _audio_transcription(path)
+        artifacts.extend(transcript)
+        limits.extend(transcript_limits)
     else:
         return {"artifacts": common, "limitations": [], "supported": False}
     if size > max_bytes:
