@@ -838,6 +838,8 @@ def test_finding_review_and_report_generation_require_sources_and_preserve_audit
     assert "Parsed artifact register" in exported.get_data(as_text=True)
     assert "Cross-evidence correlation" in exported.get_data(as_text=True)
     assert "Event timeline" in exported.get_data(as_text=True)
+    assert "AI-assisted observations (human review required)" in exported.get_data(as_text=True)
+    assert "No provider-assisted AI synthesis was run for this case" in exported.get_data(as_text=True)
 
     json_export = client.get(
         f"/api/reports/{report_body['report_id']}/export.json",
