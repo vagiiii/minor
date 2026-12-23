@@ -139,48 +139,6 @@ def _image(path: str):
     return artifacts[:MAX_METADATA_ITEMS], limitations, True
 
 
-def _image_ocr(path: str):
-    """Optional local Tesseract OCR; no network calls and bounded output/time."""
-    artifacts, limitations = [], []
-    executable = shutil.which("tesseract")
-    if not executable:
-        return artifacts, ["Image OCR not run: local Tesseract is not installed. No image was sent to an external service."]
-    try:
-        with tempfile.TemporaryDirectory(prefix="tracedf-ocr-") as work:
-            output_base = os.path.join(work, "ocr")
-            completed = subprocess.run(
-                [executable, path, output_base, "--psm", "6", "txt"],
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                timeout=45, check=False, shell=False,
-            )
-            output_path = output_base + ".txt"
-            if completed.returncode != 0 or not os.path.isfile(output_path):
-                return artifacts, ["Local Tesseract OCR failed; verify installation and supported image format."]
-            if os.path.getsize(output_path) > 1024 * 1024:
-                return artifacts, ["OCR output exceeded the 1 MiB safety limit and was not retained."]
-            with open(output_path, "r", encoding="utf-8", errors="replace") as stream:
-                text = stream.read(1024 * 1024).strip()
-            if not text:
-                limitations.append("Local Tesseract OCR completed but found no readable text.")
-            else:
-                for line_no, line in enumerate(text.splitlines(), 1):
-                    value = line.strip()
-                    if value:
-                        artifacts.append(("ocr_text", value[:5000], line_no, None, {
-                            "engine": "tesseract", "line_number": line_no,
-                            "requires_human_review": True,
-                            "note": "OCR output is a machine transcription and must be checked against the original image.",
-                        }))
-                artifacts.append(("ocr_summary", f"Recovered {len(artifacts)} OCR text line(s).", None, None, {
-                    "engine": "tesseract", "requires_human_review": True,
-                }))
-    except subprocess.TimeoutExpired:
-        limitations.append("Local image OCR exceeded the 45-second job limit.")
-    except OSError as exc:
-        limitations.append(f"Local image OCR failed safely: {type(exc).__name__}.")
-    return artifacts[:MAX_METADATA_ITEMS], limitations
-
-
 def _pdf(path: str):
     artifacts, limitations = [], []
     try:
@@ -643,9 +601,6 @@ def extract_metadata(path: str, filename: str, max_bytes: int = 50 * 1024 * 1024
         intelligence, intelligence_limits = _image_intelligence(path)
         artifacts.extend(intelligence)
         limits.extend(intelligence_limits)
-        ocr_artifacts, ocr_limits = _image_ocr(path)
-        artifacts.extend(ocr_artifacts)
-        limits.extend(ocr_limits)
     elif mime == "application/pdf" or extension == ".pdf":
         artifacts, limits, supported = _pdf(path)
     elif extension == ".docx":
