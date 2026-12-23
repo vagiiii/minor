@@ -1243,6 +1243,39 @@ def process_file(path, ident, modules, tz, year, max_bytes):
         metadata_result = extract_metadata(path, ident.get("filename", ""), max_bytes, ident.get("mime"))
         metadata_artifacts = metadata_result.get("artifacts", [])
         result["artifacts"].extend(metadata_artifacts)
+        # Extract deterministic indicators from text recovered inside PDFs/DOCX
+        # and other format adapters. Keep a direct artifact reference to the
+        # extracted-text record so reports can trace every match to its page,
+        # paragraph, table row or source container.
+        if "indicators" in modules:
+            for artifact in list(metadata_artifacts):
+                if artifact[0] != "extracted_text":
+                    continue
+                text_value = str(artifact[1])[:200_000]
+                source_data = artifact[4] if isinstance(artifact[4], dict) else {}
+                source_ref = {key: source_data[key] for key in
+                              ("source_format", "page", "paragraph", "table", "row")
+                              if key in source_data}
+                for indicator_kind, pattern in INDICATOR_PATTERNS.items():
+                    matches = pattern.findall(text_value)
+                    for match in matches[:100]:
+                        value = match.rstrip(".,;)") if indicator_kind == "url" else match
+                        normal_kind = indicator_kind
+                        if indicator_kind == "ipv6_candidate":
+                            try:
+                                value = str(ipaddress.IPv6Address(value))
+                            except ValueError:
+                                continue
+                            normal_kind = "ipv6"
+                        if normal_kind in ("email", "md5", "sha1", "sha256"):
+                            value = value.lower()
+                        result["artifacts"].append((
+                            "indicator", value, None, None,
+                            {"indicator_type": normal_kind, "count": 1,
+                             "extraction_source": "embedded_document_text",
+                             "source_location": source_ref,
+                             "requires_human_review": True}
+                        ))
         from .metadata_analysis import analyse_metadata
         result["artifacts"].extend(
             analyse_metadata(metadata_artifacts, ident.get("filename", ""), ident.get("mime", ""))
