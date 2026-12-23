@@ -358,11 +358,75 @@ def create_report(case_id):
         item = dict(row)
         item["source_refs"] = json.loads(item.pop("source_refs_json"))
         historical.append(item)
+    # Case-level correlation and timeline are frozen into the report snapshot.
+    # Only the latest completed run for each non-withdrawn evidence item is used.
+    latest_runs = [row["run_id"] for row in db.execute(
+        """SELECT r.run_id FROM processing_runs r
+           JOIN evidence e ON e.evidence_id=r.evidence_id
+           WHERE e.case_id=? AND e.deleted_at IS NULL AND r.status='completed'
+             AND r.id=(SELECT MAX(r2.id) FROM processing_runs r2
+                       WHERE r2.evidence_id=r.evidence_id AND r2.status='completed')
+           ORDER BY r.id""", (case_id,))]
+    cross_evidence_correlations = []
+    timeline_events = []
+    if latest_runs:
+        placeholders = ",".join("?" for _ in latest_runs)
+        indicator_rows = db.execute(
+            f"""SELECT a.id, a.evidence_id, a.run_id, a.type, a.value, a.line_no,
+                       a.ts, a.data_json, e.original_name, e.sha256
+                FROM artifacts a JOIN evidence e ON e.evidence_id=a.evidence_id
+                WHERE a.type='indicator' AND a.run_id IN ({placeholders})
+                ORDER BY a.id LIMIT 10001""", latest_runs)
+        groups = {}
+        for row in indicator_rows:
+            data = json.loads(row["data_json"] or "{}")
+            kind = data.get("indicator_type")
+            value = str(row["value"]).strip()
+            if not kind or not value:
+                continue
+            key = (str(kind), value.casefold() if kind in ("ipv4", "ipv6", "md5", "sha1", "sha256") else value)
+            groups.setdefault(key, []).append({
+                "artifact_id": row["id"], "evidence_id": row["evidence_id"],
+                "run_id": row["run_id"], "original_name": row["original_name"],
+                "evidence_sha256": row["sha256"], "value": value,
+                "line_no": row["line_no"], "timestamp": row["ts"],
+            })
+        for (kind, normalized), occurrences in sorted(groups.items()):
+            evidence_refs = sorted({item["evidence_id"] for item in occurrences})
+            if len(evidence_refs) > 1:
+                cross_evidence_correlations.append({
+                    "type": "cross_evidence_indicator", "indicator_type": kind,
+                    "normalized_value": normalized, "evidence_refs": evidence_refs,
+                    "occurrences": occurrences, "status": "requires_review",
+                    "method": "exact_or_casefolded_indicator_match",
+                    "limitations": ["A repeated indicator is a lead only; it does not prove common origin, attribution, communication or causation."],
+                })
+            if len(cross_evidence_correlations) >= 200:
+                break
+        for row in db.execute(
+            f"""SELECT a.id, a.evidence_id, a.run_id, a.value, a.line_no, a.ts,
+                       a.data_json, e.original_name, e.sha256
+                FROM artifacts a JOIN evidence e ON e.evidence_id=a.evidence_id
+                WHERE a.type='log_event' AND a.run_id IN ({placeholders})
+                ORDER BY a.ts, a.evidence_id, a.line_no LIMIT 5001""", latest_runs):
+            if len(timeline_events) >= 5000:
+                break
+            data = json.loads(row["data_json"] or "{}")
+            timeline_events.append({
+                "artifact_id": row["id"], "timestamp": row["ts"],
+                "description": row["value"], "line_no": row["line_no"],
+                "evidence_id": row["evidence_id"], "run_id": row["run_id"],
+                "original_name": row["original_name"], "evidence_sha256": row["sha256"],
+                "timestamp_assumptions": {key: data[key] for key in ("timezone_assumed", "year_assumed") if data.get(key) is True},
+            })
     content = {
         "case": case,
         "evidence_register": evidence,
         "processing_runs": processing,
         "parsed_artifacts": parsed_artifacts,
+        "cross_evidence_correlations": cross_evidence_correlations,
+        "timeline_events": timeline_events,
+        "timeline_truncated": len(timeline_events) >= 5000,
         "metasleuth_analysis": metasleuth_summary,
         "artifact_total": artifact_total,
         "artifact_truncated": artifact_total > len(parsed_artifacts),
