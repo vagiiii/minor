@@ -2518,3 +2518,53 @@ def test_backup_archive_rejects_path_traversal_members(tmp_path):
     with tarfile.open(archive, "r:") as tar:
         with pytest.raises(ValueError, match="unsafe path"):
             _validate_members(tar)
+
+
+def test_custody_checkpoint_exports_and_verifies_offline(tmp_path, client, admin_token):
+    from minor.audit_checkpoint import export_checkpoint, verify_checkpoint
+    from minor.db import get_db
+
+    client.post("/api/cases", headers=auth(admin_token), json={"title": "Checkpoint test"})
+    with client.application.app_context():
+        db = get_db()
+        case = db.execute("SELECT case_id FROM cases ORDER BY id DESC LIMIT 1").fetchone()
+        from minor.custody import record
+        record(db, case["case_id"], None, "checkpoint_test", "test-admin", {"safe": True})
+        checkpoint = tmp_path / "custody.json"
+        exported = export_checkpoint(db, checkpoint)
+    result = verify_checkpoint(checkpoint)
+    assert result["valid"] is True
+    assert result["event_count"] == exported["event_count"]
+
+    import json
+    envelope = json.loads(checkpoint.read_text(encoding="utf-8"))
+    envelope["checkpoint"]["events"][0]["actor"] = "tampered"
+    checkpoint.write_text(json.dumps(envelope), encoding="utf-8")
+    invalid = verify_checkpoint(checkpoint)
+    assert invalid["valid"] is False
+
+
+def test_report_signature_requires_available_verification_key(monkeypatch):
+    import base64
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives import serialization
+    from minor.report_integrity import seal_report, verify_report
+
+    private = Ed25519PrivateKey.generate()
+    private_raw = private.private_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PrivateFormat.Raw,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+    public_raw = private.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    monkeypatch.setenv("TRACEDF_REPORT_ED25519_PRIVATE_KEY", base64.urlsafe_b64encode(private_raw).decode())
+    monkeypatch.setenv("TRACEDF_REPORT_ED25519_PUBLIC_KEY", base64.urlsafe_b64encode(public_raw).decode())
+    content = seal_report({"case_id": "CASE-TEST", "findings": []})
+    assert verify_report(content)["valid"] is True
+
+    monkeypatch.setenv("TRACEDF_REPORT_ED25519_PUBLIC_KEY", base64.urlsafe_b64encode(b"z" * 32).decode())
+    assert verify_report(content)["signature_valid"] is False
+    assert verify_report(content)["valid"] is False
