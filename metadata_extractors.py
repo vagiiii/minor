@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import zipfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 MAX_METADATA_ITEMS = 500
@@ -79,8 +80,14 @@ def _image(path: str):
                 return [], [f"Image frame count exceeds the {MAX_IMAGE_FRAMES}-frame metadata safety limit."], False
             for key, value in (("Image format", image.format), ("Image width", width),
                                ("Image height", height), ("Image mode", image.mode),
-                               ("Image frames", frame_count)):
+                               ("Image frames", frame_count), ("Image aspect ratio", f"{width}:{height}"),
+                               ("Image DPI", getattr(image, "info", {}).get("dpi")),
+                               ("Image ICC profile bytes", len(getattr(image, "info", {}).get("icc_profile", b"")) or None)):
                 row = _artifact(key, value, source)
+                if row: artifacts.append(row)
+            image_info = getattr(image, "info", {}) or {}
+            for key in ("description", "comment", "software", "creation_time", "author", "copyright"):
+                row = _artifact(f"Image container: {key}", image_info.get(key), source)
                 if row: artifacts.append(row)
             exif = image.getexif()
             if not exif:
@@ -155,11 +162,48 @@ def _pdf(path: str):
                 if row: artifacts.append(row)
         artifacts.append(_artifact("PDF page count", page_count, "application/pdf"))
         artifacts.append(_artifact("PDF version", getattr(reader, "pdf_header", None), "application/pdf"))
+        # Extract bounded page text and link annotations so document content is
+        # available to downstream entity extraction and case-level correlation.
+        text_budget = 200_000
+        for page_number, page in enumerate(reader.pages[:200], start=1):
+            if text_budget <= 0:
+                limitations.append("PDF text extraction stopped at the 200,000-character aggregate limit.")
+                break
+            try:
+                page_text = (page.extract_text() or "")[:min(20_000, text_budget)]
+                if page_text.strip():
+                    artifacts.append(("extracted_text", page_text, None, None, {
+                        "source_format": "application/pdf", "page": page_number,
+                        "extraction_method": "pypdf_page_text", "requires_human_review": True,
+                    }))
+                    text_budget -= len(page_text)
+                annotations = page.get("/Annots") or []
+                for annotation_index, annotation_ref in enumerate(annotations[:100], start=1):
+                    annotation = annotation_ref.get_object()
+                    action = annotation.get("/A")
+                    if action and action.get("/URI"):
+                        row = _artifact(f"PDF page {page_number} link {annotation_index}",
+                                        action.get("/URI"), "application/pdf")
+                        if row: artifacts.append(row)
+            except Exception:
+                limitations.append(f"PDF page {page_number} text or annotations could not be extracted.")
         try:
             root = reader.trailer.get("/Root", {})
-            if root.get("/Metadata") is not None:
-                artifacts.append(("metadata_observation", "PDF contains an XMP metadata stream; raw XML is not expanded by this adapter.",
-                                  None, None, {"observation": "xmp_stream_present", "source_format": "application/pdf"}))
+            metadata_ref = root.get("/Metadata")
+            if metadata_ref is not None:
+                metadata_stream = metadata_ref.get_object()
+                raw_xmp = metadata_stream.get_data()[:256 * 1024]
+                try:
+                    xmp_root = ET.fromstring(raw_xmp)
+                    for element in list(xmp_root.iter())[:MAX_METADATA_ITEMS]:
+                        if element.text and element.text.strip():
+                            tag = element.tag.rsplit("}", 1)[-1]
+                            row = _artifact(f"XMP: {tag}", element.text, "application/pdf")
+                            if row: artifacts.append(row)
+                    artifacts.append(("metadata_observation", "PDF XMP metadata stream was parsed.",
+                                      None, None, {"observation": "xmp_stream_parsed", "source_format": "application/pdf"}))
+                except (ET.ParseError, ValueError):
+                    limitations.append("PDF XMP metadata stream exists but could not be parsed as bounded XML.")
         except Exception:
             pass
     except Exception as exc:
@@ -212,6 +256,32 @@ def _docx(path: str):
         for key, value in fields.items():
             row = _artifact(key, value, "DOCX")
             if row: artifacts.append(row)
+        # Extract visible document text with stable paragraph/table provenance.
+        text_budget = 100_000
+        for paragraph_index, paragraph in enumerate(doc.paragraphs, start=1):
+            value = (paragraph.text or "").strip()
+            if value and text_budget > 0:
+                value = value[:min(5000, text_budget)]
+                artifacts.append(("extracted_text", value, None, None, {
+                    "source_format": "DOCX", "paragraph": paragraph_index,
+                    "extraction_method": "python_docx_paragraph", "requires_human_review": True,
+                }))
+                text_budget -= len(value)
+        for table_index, table in enumerate(doc.tables[:100], start=1):
+            for row_index, table_row in enumerate(table.rows[:500], start=1):
+                value = " | ".join((cell.text or "").strip()[:1000] for cell in table_row.cells)
+                if value.strip(" |") and text_budget > 0:
+                    value = value[:min(5000, text_budget)]
+                    artifacts.append(("extracted_text", value, None, None, {
+                        "source_format": "DOCX", "table": table_index, "row": row_index,
+                        "extraction_method": "python_docx_table", "requires_human_review": True,
+                    }))
+                    text_budget -= len(value)
+        with zipfile.ZipFile(path) as archive:
+            media = [name for name in archive.namelist() if name.startswith("word/media/") and not name.endswith("/")]
+            artifacts.append(_artifact("DOCX embedded media count", len(media), "DOCX"))
+            for media_name in media[:100]:
+                artifacts.append(_artifact("DOCX embedded media", media_name, "DOCX"))
         if not props.author:
             artifacts.append(("metadata_observation",
                 "DOCX core properties contain no author value; this may be normal or may reflect metadata sanitisation.",
