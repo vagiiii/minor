@@ -18,6 +18,8 @@ def seal_report(content, key=None):
     payload = canonical_json(content).encode("utf-8")
     digest = hashlib.sha256(payload).hexdigest()
     secret = key if key is not None else os.environ.get("TRACEDF_REPORT_SIGNING_KEY", "")
+    if secret and len(secret.encode("utf-8")) < 32:
+        raise RuntimeError("TRACEDF_REPORT_SIGNING_KEY must contain at least 32 bytes")
     signature = hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest() if secret else None
     return {
         **content,
@@ -43,6 +45,8 @@ def verify_report(content, key=None):
     signature = integrity.get("signature")
     secret = key if key is not None else os.environ.get("TRACEDF_REPORT_SIGNING_KEY", "")
     if signature and secret:
+        if len(secret.encode("utf-8")) < 32:
+            return {"valid": False, "signed": True, "reason": "configured signing key is too short"}
         expected = hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
         signature_valid = hmac.compare_digest(str(signature), expected)
     elif signature:
