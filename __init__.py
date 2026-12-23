@@ -200,6 +200,51 @@ def create_app(config=None):
             rotated += 1
         click.echo("Rotated " + str(rotated) + " encrypted evidence file(s); checked " + str(len(rows)) + ".")
 
+    @app.cli.command("backup")
+    @click.option("--output", required=True, type=click.Path())
+    @click.option("--without-evidence", is_flag=True, help="Back up only the database; evidence must be protected separately.")
+    def backup_cmd(output, without_evidence):
+        """Create an encrypted, checksum-manifested database/evidence backup."""
+        key = load_key()
+        if key is None:
+            raise click.ClickException("TRACEDF_EVIDENCE_ENCRYPTION_KEY is required for encrypted backups.")
+        from .backup_recovery import create_backup
+        try:
+            manifest = create_backup(app.config["DB_PATH"], app.config["QUARANTINE_DIR"],
+                                     output, key, include_evidence=not without_evidence)
+        except Exception as exc:
+            raise click.ClickException("Backup failed: " + str(exc))
+        click.echo("Backup created: " + output + " (" + str(len(manifest["evidence_files"])) + " evidence files).")
+
+    @app.cli.command("verify-backup")
+    @click.argument("backup_path", type=click.Path(exists=True, dir_okay=False))
+    def verify_backup_cmd(backup_path):
+        """Authenticate and verify every checksum in an encrypted backup."""
+        key = load_key()
+        if key is None:
+            raise click.ClickException("TRACEDF_EVIDENCE_ENCRYPTION_KEY is required.")
+        from .backup_recovery import verify_backup
+        try:
+            manifest = verify_backup(backup_path, key)
+        except Exception as exc:
+            raise click.ClickException("Backup verification failed: " + str(exc))
+        click.echo("Backup verified: " + str(len(manifest["evidence_files"])) + " evidence file(s).")
+
+    @app.cli.command("restore-backup")
+    @click.argument("backup_path", type=click.Path(exists=True, dir_okay=False))
+    @click.option("--staging-dir", required=True, type=click.Path())
+    def restore_backup_cmd(backup_path, staging_dir):
+        """Restore into a new staging directory; live service cutover is manual."""
+        key = load_key()
+        if key is None:
+            raise click.ClickException("TRACEDF_EVIDENCE_ENCRYPTION_KEY is required.")
+        from .backup_recovery import restore_to_staging
+        try:
+            manifest = restore_to_staging(backup_path, key, staging_dir)
+        except Exception as exc:
+            raise click.ClickException("Staged restore failed: " + str(exc))
+        click.echo("Staged restore verified at " + staging_dir + " (" + str(len(manifest["evidence_files"])) + " evidence file(s)).")
+
     @app.cli.command("worker")
     @click.option("--poll-seconds", default=2, type=click.IntRange(1, 60), show_default=True)
     def processing_worker_cmd(poll_seconds):
