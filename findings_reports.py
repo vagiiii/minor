@@ -572,6 +572,45 @@ def _markdown_report(item):
         lines.append("No parsed artifacts were recorded.")
     if content.get("artifact_truncated"):
         lines.append(f"Artifact list limited to 1,000 of {content.get('artifact_total')} records.")
+    lines.extend(["", "## Cross-evidence correlation", ""])
+    correlations = content.get("cross_evidence_correlations", [])
+    if correlations:
+        for correlation in correlations:
+            lines.extend([
+                f"- **{correlation.get('indicator_type', 'indicator')}** "
+                f"`{correlation.get('normalized_value', '')}`",
+                f"  - Evidence: {', '.join(correlation.get('evidence_refs', []))}",
+                f"  - Method: {correlation.get('method', 'recorded match')}; status: {correlation.get('status', 'requires review')}",
+            ])
+            for occurrence in correlation.get("occurrences", []):
+                lines.append(
+                    f"  - Source occurrence: artifact {occurrence.get('artifact_id')} · "
+                    f"{occurrence.get('original_name')} · evidence {occurrence.get('evidence_id')} · "
+                    f"run {occurrence.get('run_id')} · line {occurrence.get('line_no')} · "
+                    f"SHA-256 {occurrence.get('evidence_sha256')}"
+                )
+            for limitation in correlation.get("limitations", []):
+                lines.append(f"  - Limitation: {limitation}")
+    else:
+        lines.append("No matching indicators were found across the latest completed runs of active evidence items.")
+    lines.extend(["", "## Event timeline", ""])
+    timeline = content.get("timeline_events", [])
+    if timeline:
+        for event in timeline:
+            lines.append(
+                f"- {event.get('timestamp') or 'Timestamp unavailable'} · {event.get('description', '')}"
+            )
+            lines.append(
+                f"  - Source: artifact {event.get('artifact_id')} · {event.get('original_name')} · "
+                f"evidence {event.get('evidence_id')} · run {event.get('run_id')} · "
+                f"line {event.get('line_no')} · SHA-256 {event.get('evidence_sha256')}"
+            )
+            if event.get("timestamp_assumptions"):
+                lines.append(f"  - Timestamp assumptions: {json.dumps(event['timestamp_assumptions'], sort_keys=True)}")
+    else:
+        lines.append("No parsed log events were recorded in the latest completed runs.")
+    if content.get("timeline_truncated"):
+        lines.append("Timeline output was limited to the first 5,000 events.")
     lines.extend(["", "## Agent task history", ""])
     tasks = content.get("agent_task_history", [])
     if tasks:
