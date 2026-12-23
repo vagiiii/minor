@@ -128,3 +128,24 @@ def plaintext_path(path, key=None):
             os.remove(temporary)
         except FileNotFoundError:
             pass
+
+
+def encrypt_file_in_place(path, key):
+    """Atomically encrypt one legacy plaintext file; preserve its original bytes."""
+    if is_encrypted(path):
+        return False
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, temporary = tempfile.mkstemp(prefix=".tracedf-encrypt-", dir=directory)
+    os.close(fd)
+    try:
+        with open(path, "rb") as source, encrypted_writer(temporary, key) as target:
+            for chunk in iter(lambda: source.read(CHUNK), b""):
+                target.write(chunk)
+        os.chmod(temporary, 0o444)
+        os.replace(temporary, path)
+        return True
+    finally:
+        try:
+            os.remove(temporary)
+        except FileNotFoundError:
+            pass
