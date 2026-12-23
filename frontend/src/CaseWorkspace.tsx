@@ -849,8 +849,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
         await refreshSessionData();
         setEventsRevision((value) => value + 1);
         clearUploadForm();
-        navigateSection("analysis");
-        setUploadNotice("Evidence " + uploaded.id + " was preserved and automatically queued for full forensic examination. The worker will report extracted findings and any unavailable parsers.");
+        setUploadNotice("Evidence " + uploaded.id + " was preserved and automatically queued for full forensic examination (job " + processingJob.job_id + "). Open Forensic analysis to monitor the job and inspect source-linked results.");
       } catch (error) {
         setUploadError(error instanceof Error ? error.message : "The evidence upload failed.");
       } finally {
