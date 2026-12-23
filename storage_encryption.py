@@ -184,16 +184,16 @@ def rotate_encrypted_file(path, old_key, new_key):
             with open(plain, "rb") as source, encrypted_writer(temporary, new_key) as target:
                 for chunk in iter(lambda: source.read(CHUNK), b""):
                     target.write(chunk)
-        os.chmod(temporary, 0o444)
-        # Authenticate the new ciphertext before replacing the original.
-        with plaintext_path(temporary, new_key) as verified:
-            with open(plain, "rb") as expected, open(verified, "rb") as actual:
-                while True:
-                    left, right = expected.read(CHUNK), actual.read(CHUNK)
-                    if left != right:
-                        raise RuntimeError("rotated evidence failed plaintext verification")
-                    if not left:
-                        break
+            os.chmod(temporary, 0o444)
+            # Authenticate new ciphertext and compare while the source plaintext still exists.
+            with plaintext_path(temporary, new_key) as verified:
+                with open(plain, "rb") as expected, open(verified, "rb") as actual:
+                    while True:
+                        left, right = expected.read(CHUNK), actual.read(CHUNK)
+                        if left != right:
+                            raise RuntimeError("rotated evidence failed plaintext verification")
+                        if not left:
+                            break
         os.replace(temporary, path)
         return True
     finally:
