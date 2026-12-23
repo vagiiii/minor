@@ -415,8 +415,8 @@ export class TraceDfApi {
     return this.request("/api/cases/" + encodeURIComponent(caseId) + "/historical-graph");
   }
 
-  async listFindings(caseId: string): Promise<{ case_id: string; items: unknown[] }> {
-    return this.request("/api/cases/" + encodeURIComponent(caseId) + "/findings");
+  async listFindings(caseId: string, page = 1, perPage = 25): Promise<{ case_id: string; items: unknown[]; pagination: { page: number; per_page: number; total: number; pages: number; has_previous: boolean; has_next: boolean } }> {
+    return this.request("/api/cases/" + encodeURIComponent(caseId) + "/findings?page=" + page + "&per_page=" + perPage);
   }
 
   async createFinding(caseId: string, input: { title: string; statement: string; confidence?: string; limitations?: string[]; sources: Array<{ evidence_id: string; artifact_id?: number; rationale: string }> }): Promise<unknown> {
@@ -452,8 +452,8 @@ export class TraceDfApi {
     return this.request("/api/agents/tasks?case_id=" + encodeURIComponent(caseId));
   }
 
-  async listReports(caseId: string): Promise<{ case_id: string; items: unknown[] }> {
-    return this.request("/api/cases/" + encodeURIComponent(caseId) + "/reports");
+  async listReports(caseId: string, page = 1, perPage = 25): Promise<{ case_id: string; items: unknown[]; pagination: { page: number; per_page: number; total: number; pages: number; has_previous: boolean; has_next: boolean } }> {
+    return this.request("/api/cases/" + encodeURIComponent(caseId) + "/reports?page=" + page + "&per_page=" + perPage);
   }
 
 
