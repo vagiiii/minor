@@ -1249,12 +1249,12 @@ def process_file(path, ident, modules, tz, year, max_bytes):
         # paragraph, table row or source container.
         if "indicators" in modules:
             for artifact in list(metadata_artifacts):
-                if artifact[0] != "extracted_text":
+                if artifact[0] not in ("extracted_text", "transcript_segment"):
                     continue
                 text_value = str(artifact[1])[:200_000]
                 source_data = artifact[4] if isinstance(artifact[4], dict) else {}
                 source_ref = {key: source_data[key] for key in
-                              ("source_format", "page", "paragraph", "table", "row")
+                              ("source_format", "page", "paragraph", "table", "row", "start", "end", "engine")
                               if key in source_data}
                 for indicator_kind, pattern in INDICATOR_PATTERNS.items():
                     matches = pattern.findall(text_value)
@@ -1272,7 +1272,7 @@ def process_file(path, ident, modules, tz, year, max_bytes):
                         result["artifacts"].append((
                             "indicator", value, None, None,
                             {"indicator_type": normal_kind, "count": 1,
-                             "extraction_source": "embedded_document_text",
+                             "extraction_source": ("timestamped_audio_transcript" if artifact[0] == "transcript_segment" else "embedded_document_text"),
                              "source_location": source_ref,
                              "requires_human_review": True}
                         ))
