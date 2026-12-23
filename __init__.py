@@ -6,6 +6,7 @@ from flask import Flask, g, jsonify, request
 
 from . import analysis, cases, custody, db as dbm, evidence, findings_reports, historical_cases, historical_intelligence, processing, agents
 from .auth import ROLES, create_user, require_role, hash_password, verify_password, issue_password_login, hash_token
+from .storage_encryption import load_key
 
 
 def create_app(config=None):
@@ -20,8 +21,11 @@ def create_app(config=None):
         MAX_UPLOAD_BYTES=int(os.environ.get("TRACEDF_MAX_UPLOAD_BYTES", str(500 * 1024 * 1024))),
         MAX_TEXT_BYTES=50 * 1024 * 1024,
         CORS_ORIGIN=os.environ.get("TRACEDF_CORS_ORIGIN"),
+        REQUIRE_EVIDENCE_ENCRYPTION=os.environ.get("TRACEDF_REQUIRE_EVIDENCE_ENCRYPTION", "false").lower() == "true",
     )
     app.config.update({k: v for k, v in config.items() if k not in ("DATA_DIR", "DB_PATH", "QUARANTINE_DIR")})
+    if app.config["REQUIRE_EVIDENCE_ENCRYPTION"] and load_key() is None:
+        raise RuntimeError("Evidence encryption is required but TRACEDF_EVIDENCE_ENCRYPTION_KEY is not configured")
     os.makedirs(app.config["QUARANTINE_DIR"], exist_ok=True)
     dbm.init_db(app)
     app.teardown_appcontext(dbm.close_db)
