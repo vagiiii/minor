@@ -124,6 +124,9 @@ def upload():
         sha, sha1, md5, size, head = hashlib.sha256(), hashlib.sha1(), hashlib.md5(), 0, b""
         with open(tmp, "xb") as out:
             for chunk in iter(lambda: f.stream.read(1 << 20), b""):
+                if size + len(chunk) > current_app.config["MAX_UPLOAD_BYTES"]:
+                    return err("file exceeds the configured upload limit", 413,
+                               max_upload_bytes=current_app.config["MAX_UPLOAD_BYTES"])
                 sha.update(chunk)
                 sha1.update(chunk)
                 md5.update(chunk)
