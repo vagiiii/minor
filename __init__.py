@@ -173,7 +173,18 @@ def create_app(config=None):
                         for digest in digests.values():
                             digest.update(chunk)
                 return {name: digest.hexdigest() for name, digest in digests.items()}
-            before = digest_with(old_key)
+            try:
+                before = digest_with(old_key)
+            except Exception:
+                # Idempotent recovery after a partial batch: accept files already
+                # encrypted with the new key only when their acquisition hashes match.
+                try:
+                    current = digest_with(new_key)
+                except Exception as exc:
+                    raise click.ClickException("Neither configured key can authenticate " + row["evidence_id"] + ": " + str(exc))
+                if any(row[name] and row[name] != current[name] for name in ("sha256", "sha1", "md5")):
+                    raise click.ClickException("Evidence fingerprint mismatch; rotation stopped at " + row["evidence_id"])
+                continue
             if any(row[name] and row[name] != before[name] for name in ("sha256", "sha1", "md5")):
                 raise click.ClickException("Evidence fingerprint mismatch; rotation stopped at " + row["evidence_id"])
             try:
