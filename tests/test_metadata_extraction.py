@@ -604,3 +604,26 @@ def test_process_file_extracts_indicators_from_embedded_document_text(tmp_path):
     assert "analyst@example.org" in values
     assert all(row[4].get("extraction_source") == "embedded_document_text"
                for row in indicators)
+
+
+def test_image_intelligence_emits_non_cryptographic_perceptual_fingerprint(tmp_path):
+    path = tmp_path / "triage.jpg"
+    _make_image(path)
+    artifacts, limitations = metadata_module._image_intelligence(str(path))
+    fingerprints = [row for row in artifacts if row[0] == "image_fingerprint"]
+    assert fingerprints
+    assert len(fingerprints[0][1]) == 16
+    assert fingerprints[0][4]["algorithm"] == "dHash-8x8"
+    assert fingerprints[0][4]["not_a_cryptographic_hash"] is True
+
+
+def test_audio_transcription_reports_missing_local_engine_without_external_fallback(tmp_path, monkeypatch):
+    path = tmp_path / "recording.wav"
+    path.write_bytes(b"RIFF\\x00\\x00\\x00\\x00WAVE")
+    monkeypatch.delenv("TRACEDF_WHISPER_MODEL", raising=False)
+    monkeypatch.setattr(metadata_module.shutil, "which", lambda _name: None)
+    artifacts, limitations = metadata_module._audio_transcription(str(path))
+    assert artifacts == []
+    assert limitations
+    assert "not run" in limitations[0].lower()
+    assert "No evidence was sent to an external service" in limitations[0]
