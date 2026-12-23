@@ -78,7 +78,8 @@ def timeline():
         return err("'from'/'to' must be ISO 8601 timestamps")
     if request.args.get("evidence_id"):
         sql, args = sql + " AND a.evidence_id=?", args + [request.args["evidence_id"]]
-    total = db.execute(count_sql + sql[len("SELECT a.*, e.sha256, e.original_name FROM artifacts a JOIN evidence e ON e.evidence_id=a.evidence_id"):], args).fetchone()[0]
+    filter_suffix = sql.split(" WHERE a.type='log_event' AND a.run_id IN (%s)" % ",".join("?" * len(runs)), 1)[1]
+    total = db.execute(count_sql + filter_suffix, args).fetchone()[0]
     events = []
     for r in db.execute(sql + " ORDER BY a.ts, a.evidence_id, a.line_no LIMIT ? OFFSET ?", args + [per_page, offset]):
         data = json.loads(r["data_json"] or "{}")
