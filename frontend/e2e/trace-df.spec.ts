@@ -583,6 +583,7 @@ test("renders parsed timeline events with evidence digest, run and timestamp ass
       timelineCalls += 1;
       return { body: {
         case_id: "CASE-001", timezone: "UTC", count: 1,
+        pagination: { page: 1, per_page: 100, total: 1, pages: 1, has_previous: false, has_next: false },
         events: [{
           timestamp: "2026-12-16T08:15:30.000000Z",
           description: "Synthetic authentication event",
