@@ -225,7 +225,7 @@ test("uses the shared case register to upload synthetic evidence and display the
   });
   await page.getByRole("button", { name: "Upload to Flask" }).click();
 
-  await expect(page.getByText(/Evidence EVD-001 was preserved and automatically queued for full forensic examination/)).toBeVisible();
+  await expect(page.getByText(/Evidence EVD-001 was accepted and automatically queued for full forensic examination/)).toBeVisible();
   await expect(page.getByText("synthetic-test-evidence.txt")).toBeVisible();
   await page.getByRole("button", { name: "Verify integrity" }).click();
   await expect(page.getByText(/LAST CHECK: VERIFIED/)).toBeVisible();
