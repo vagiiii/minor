@@ -802,6 +802,30 @@ def test_finding_review_and_report_generation_require_sources_and_preserve_audit
     assert reviewed.get_json()["status"] == "accepted"
     assert reviewed.get_json()["reviews"][-1]["reviewer"] == "test-reviewer"
 
+    # Persist a bounded, source-cited AI task to verify that the report carries
+    # the actual model/task provenance and review caveats into its export.
+    import json
+    from minor.db import get_db
+    with app.app_context():
+        get_db().execute(
+            """INSERT INTO agent_tasks(task_id, case_id, agent_id, objective, status,
+               result_json, limitations_json, created_by, created_at)
+               VALUES(?,?,?,?,?,?,?,?,?)""",
+            ("TASK-REPORT-AI-001", case_id, "llm_synthesis", "Synthetic report export test",
+             "completed", json.dumps({
+                 "summary": "A synthetic AI summary for report export coverage.",
+                 "observations": [{
+                     "claim": "The training fixture contains a synthetic indicator.",
+                     "classification": "observation", "source_refs": [evidence_id],
+                     "confidence": "moderate", "requires_human_review": True,
+                 }],
+                 "provider_model": "synthetic-test-model",
+                 "warning": "Human verification is mandatory.",
+                 "execution_mode": "provider_assisted_read_only",
+             }), json.dumps(["Synthetic fixture only."]), "test-admin", "2026-12-23T12:00:00Z"),
+        )
+        get_db().commit()
+
     report = client.post(
         f"/api/cases/{case_id}/reports",
         json={"title": "Synthetic investigation report"},
@@ -813,7 +837,8 @@ def test_finding_review_and_report_generation_require_sources_and_preserve_audit
     assert report_body["content"]["evidence_register"][0]["evidence_id"] == evidence_id
     assert "processing_runs" in report_body["content"]
     assert "agent_task_history" in report_body["content"]
-    assert report_body["content"]["agent_task_history"] == []
+    assert report_body["content"]["agent_task_history"][0]["task_id"] == "TASK-REPORT-AI-001"
+    assert report_body["content"]["agent_task_history"][0]["observations"][0]["source_refs"] == [evidence_id]
     assert report_body["content"]["custody_history"]
     assert "historical_context" in report_body["content"]
     assert "cross_evidence_correlations" in report_body["content"]
@@ -839,7 +864,10 @@ def test_finding_review_and_report_generation_require_sources_and_preserve_audit
     assert "Cross-evidence correlation" in exported.get_data(as_text=True)
     assert "Event timeline" in exported.get_data(as_text=True)
     assert "AI-assisted observations (human review required)" in exported.get_data(as_text=True)
-    assert "No provider-assisted AI synthesis was run for this case" in exported.get_data(as_text=True)
+    assert "A synthetic AI summary for report export coverage" in exported.get_data(as_text=True)
+    assert "synthetic-test-model" in exported.get_data(as_text=True)
+    assert "The training fixture contains a synthetic indicator" in exported.get_data(as_text=True)
+    assert "Human verification is mandatory" in exported.get_data(as_text=True)
 
     json_export = client.get(
         f"/api/reports/{report_body['report_id']}/export.json",
