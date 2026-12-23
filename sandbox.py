@@ -84,31 +84,44 @@ def _parser_child(send_conn, callable_, args, kwargs):
 
 
 def run_in_parser_process(callable_, *args, timeout_seconds=None, **kwargs):
-    """Execute a parser in a disposable forked process with a hard parent deadline."""
+    """Execute a parser in a disposable forked process with a hard parent deadline.
+
+    Drain the result pipe before joining: large parser results can exceed the OS
+    pipe buffer, so joining first can deadlock a child blocked in send().
+    """
+    import time
+
     if os.name != "posix" or "fork" not in multiprocessing.get_all_start_methods():
         raise RuntimeError("per-parser process isolation requires the Linux worker runtime")
     timeout = timeout_seconds or _positive_env("TRACEDF_PARSER_TIMEOUT_SECONDS", 120)
     context = multiprocessing.get_context("fork")
     receive_conn, send_conn = context.Pipe(duplex=False)
     process = context.Process(target=_parser_child, args=(send_conn, callable_, args, kwargs), daemon=True)
+    deadline = time.monotonic() + timeout
     process.start()
     send_conn.close()
-    process.join(timeout)
-    if process.is_alive():
-        process.terminate()
-        process.join(5)
+    try:
+        if not receive_conn.poll(timeout):
+            raise ParserTimeoutError(f"parser process exceeded the {timeout}-second hard deadline")
+        try:
+            ok, payload = receive_conn.recv()
+        except EOFError as exc:
+            raise RuntimeError(f"parser process exited without a complete result (exit code {process.exitcode})") from exc
+        remaining = max(0.0, deadline - time.monotonic())
+        process.join(remaining)
+        if process.is_alive():
+            raise ParserTimeoutError(f"parser process exceeded the {timeout}-second hard deadline")
+        if not ok:
+            error_name, message = payload
+            raise RuntimeError(f"isolated parser failed ({error_name}): {message}")
+        return payload
+    finally:
+        receive_conn.close()
+        if process.is_alive():
+            process.terminate()
+            process.join(2)
         if process.is_alive() and hasattr(process, "kill"):
             process.kill()
             process.join()
-        receive_conn.close()
-        raise ParserTimeoutError(f"parser process exceeded the {timeout}-second hard deadline")
-    try:
-        if not receive_conn.poll():
-            raise RuntimeError(f"parser process exited without a result (exit code {process.exitcode})")
-        ok, payload = receive_conn.recv()
-    finally:
-        receive_conn.close()
-    if not ok:
-        error_name, message = payload
-        raise RuntimeError(f"isolated parser failed ({error_name}): {message}")
-    return payload
+        if process.pid is not None:
+            process.close()
