@@ -1,5 +1,8 @@
 """Bounded analysis endpoint pagination and empty-state contract tests."""
 
+# Reuse the established application/client/token fixtures from the backend suite.
+from test_backend import app, client, admin_token
+
 def headers(token):
     return {"Authorization": f"Bearer {token}"}
 
