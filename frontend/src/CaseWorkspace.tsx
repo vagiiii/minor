@@ -70,6 +70,9 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [apiTimelineEvents, setApiTimelineEvents] = useState<Array<{id:string;timestamp:string;description:string;evidence_ref:string;source_file:string;line_no:number|null;run_id:string;evidence_sha256:string;assumptions:Record<string,unknown>;format:string|null}>>([]);
   const [apiTimelineLoading, setApiTimelineLoading] = useState(false);
   const [apiTimelineError, setApiTimelineError] = useState("");
+  const [timelinePage, setTimelinePage] = useState(1);
+  const [timelinePages, setTimelinePages] = useState(0);
+  const [timelineTotal, setTimelineTotal] = useState(0);
   const [timelineAnalysis, setTimelineAnalysis] = useState<Record<string, unknown> | null>(null);
   const [timelineAnalysisLoading, setTimelineAnalysisLoading] = useState(false);
   const [timelineAnalysisError, setTimelineAnalysisError] = useState("");
@@ -406,14 +409,19 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     }
     let active = true;
     setApiTimelineLoading(true); setApiTimelineError("");
-    session.api.getTimeline(caseId).then((payload) => {
+    session.api.getTimeline(caseId, timelinePage, 100).then((payload) => {
       const value = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
       const rows = Array.isArray(value.events) ? value.events : [];
+      const pagination = value.pagination && typeof value.pagination === "object" ? value.pagination as Record<string, unknown> : null;
+      if (!pagination || pagination.page !== timelinePage || typeof pagination.pages !== "number" || typeof pagination.total !== "number" || pagination.total < 0 || pagination.pages < 0) throw new Error("The API returned invalid timeline pagination metadata.");
       if (!rows.every((event) => event && typeof event === "object" &&
         typeof (event as Record<string, unknown>).timestamp === "string" &&
         typeof (event as Record<string, unknown>).evidence_ref === "string" &&
         typeof (event as Record<string, unknown>).description === "string")) throw new Error("The API returned an invalid parsed timeline payload.");
-      if (active) setApiTimelineEvents(rows.map((raw, index) => {
+      if (active) {
+        setTimelinePages(pagination.pages as number);
+        setTimelineTotal(pagination.total as number);
+        setApiTimelineEvents(rows.map((raw, index) => {
         const event = raw as Record<string, unknown>;
         return {
           id: caseId + "/PARSED/" + index + "/" + String(event.evidence_ref),
@@ -426,12 +434,13 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
           assumptions: event.assumptions && typeof event.assumptions === "object" ? event.assumptions as Record<string, unknown> : {},
           format: typeof event.format === "string" ? event.format : null,
         };
-      }));
+        }));
+      }
     }).catch((cause: unknown) => {
       if (active) { setApiTimelineEvents([]); setApiTimelineError(cause instanceof Error ? cause.message : "Could not load parsed case events."); }
     }).finally(() => { if (active) setApiTimelineLoading(false); });
     return () => { active = false; };
-  }, [caseId, section, session?.mode, session?.api]);
+  }, [caseId, section, session?.mode, session?.api, timelinePage]);
 
   useEffect(() => {
     if (section !== "timeline" || session?.mode !== "api" || !session.api) {
@@ -1073,6 +1082,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
               </button>)}{!visibleTimelineEvents.length&&<div className="module-empty">No case events match these filters.</div>}</div>
               <aside className="case-timeline-inspector" aria-live="polite">{selectedTimelineEvent?<><span className="module-kicker">EVENT / {selectedTimelineEvent.id}</span><h3>{selectedTimelineEvent.title}</h3><dl className="detail-grid-list"><div><dt>Date shown</dt><dd>{selectedTimelineEvent.date}</dd></div><div><dt>Time shown</dt><dd>{selectedTimelineEvent.time}</dd></div><div><dt>Event type</dt><dd>{selectedTimelineEvent.kind}</dd></div><div><dt>Source</dt><dd>{selectedTimelineEvent.source}</dd></div><div><dt>Actor</dt><dd>{selectedTimelineEvent.actor || (session?.mode === "api" ? "Not supplied by parser" : "Demo investigator")}</dd></div><div><dt>Provenance</dt><dd>{session?.mode === "api" ? "Completed parser run" : "Synthetic fixture"}</dd></div>{session?.mode === "api" && apiTimelineEvents.find((event) => event.id === selectedTimelineEvent.id) && <><div><dt>Evidence digest</dt><dd>{apiTimelineEvents.find((event) => event.id === selectedTimelineEvent.id)?.evidence_sha256 || "Not supplied"}</dd></div><div><dt>Processing run</dt><dd>{apiTimelineEvents.find((event) => event.id === selectedTimelineEvent.id)?.run_id}</dd></div><div><dt>Source line</dt><dd>{apiTimelineEvents.find((event) => event.id === selectedTimelineEvent.id)?.line_no ?? "Not available"}</dd></div><div><dt>Timestamp assumptions</dt><dd>{JSON.stringify(apiTimelineEvents.find((event) => event.id === selectedTimelineEvent.id)?.assumptions ?? {})}</dd></div></>}</dl><p>{session?.mode === "api" ? "Parser-derived UTC event. Validate the source file and timestamp assumptions before relying on chronology." : "Timezone reconciliation has not been performed. This is not a parsed or authoritative event."}</p></>:<div className="module-empty">Select an event to inspect its sample context.</div>}</aside>
             </div>
+            {session?.mode === "api" && timelinePages > 1 && <nav className="module-modal-actions" aria-label="Timeline result pages"><span className="module-footnote">Showing page {timelinePage} of {timelinePages} · {timelineTotal} parsed events</span><button type="button" className="secondary-button" disabled={timelinePage <= 1 || apiTimelineLoading} onClick={()=>setTimelinePage((page)=>Math.max(1,page-1))}>Previous timeline</button><button type="button" className="secondary-button" disabled={timelinePage >= timelinePages || apiTimelineLoading} onClick={()=>setTimelinePage((page)=>Math.min(timelinePages,page+1))}>Next timeline</button></nav>}
           </> : <EmptyCaseState title="No timeline events for this case" detail="Events will be added from case activity and parsed artifacts after backend integration."/>}
           {session?.mode === "api" && <section className="panel case-module-panel" aria-labelledby="timeline-conflict-title">
             <div className="panel-header"><div><div className="panel-kicker">CHRONOLOGY INTELLIGENCE</div><h2 id="timeline-conflict-title">Timestamp conflict review</h2></div>
