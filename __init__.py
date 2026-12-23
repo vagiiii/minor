@@ -14,9 +14,10 @@ def create_app(config=None):
     data_dir = os.path.abspath(config.get("DATA_DIR") or os.environ.get("TRACEDF_DATA", "data"))
     app.config.update(
         DATA_DIR=data_dir,
-        DB_PATH=config.get("DB_PATH") or os.path.join(data_dir, "tracedf.db"),
-        QUARANTINE_DIR=config.get("QUARANTINE_DIR") or os.path.join(data_dir, "quarantine"),
-        MAX_CONTENT_LENGTH=512 * 1024 * 1024,
+        DB_PATH=config.get("DB_PATH") or os.environ.get("TRACEDF_DB_PATH") or os.path.join(data_dir, "tracedf.db"),
+        QUARANTINE_DIR=config.get("QUARANTINE_DIR") or os.environ.get("TRACEDF_QUARANTINE_DIR") or os.path.join(data_dir, "quarantine"),
+        MAX_CONTENT_LENGTH=int(os.environ.get("TRACEDF_MAX_REQUEST_BYTES", str(512 * 1024 * 1024))),
+        MAX_UPLOAD_BYTES=int(os.environ.get("TRACEDF_MAX_UPLOAD_BYTES", str(500 * 1024 * 1024))),
         MAX_TEXT_BYTES=50 * 1024 * 1024,
         CORS_ORIGIN=os.environ.get("TRACEDF_CORS_ORIGIN"),
     )
