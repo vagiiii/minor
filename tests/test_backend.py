@@ -1828,6 +1828,18 @@ def test_upload_storage_failure_rolls_back_record_and_cleans_temporary_file(clie
     assert not list(Path(app.config["QUARANTINE_DIR"]).glob(".incoming-*"))
 
 
+def test_upload_stream_enforces_configured_size_limit_and_cleans_partial_file(client, admin_token, app):
+    case_id = create_case(client, admin_token)
+    app.config["MAX_UPLOAD_BYTES"] = 8
+
+    response = upload_text(client, admin_token, case_id, b"123456789")
+
+    assert response.status_code == 413
+    assert response.get_json()["error"] == "file exceeds the configured upload limit"
+    assert not list(Path(app.config["QUARANTINE_DIR"]).glob(".incoming-*"))
+    assert client.get(f"/api/evidence?case_id={case_id}", headers=headers(admin_token)).get_json() == []
+
+
 def test_upload_empty_file_leaves_no_temporary_file_or_record(client, admin_token, app):
     case_id = create_case(client, admin_token)
     with app.app_context():
