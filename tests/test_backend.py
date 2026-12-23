@@ -2334,7 +2334,7 @@ def test_encrypted_evidence_upload_round_trip_and_integrity(client, admin_token,
     import base64
     from minor.storage_encryption import MAGIC, plaintext_path
 
-    key = base64.urlsafe_b64encode(b"trace-df-test-key-material-32bytes").decode("ascii")
+    key = base64.urlsafe_b64encode(b"trace-df-test-key-material-32bts").decode("ascii")
     monkeypatch.setenv("TRACEDF_EVIDENCE_ENCRYPTION_KEY", key)
     case_id = create_case(client, admin_token, "Encrypted evidence fixture")
     original = b"synthetic evidence with a stable digest\n"
@@ -2360,7 +2360,7 @@ def test_encrypted_evidence_fails_closed_without_key(tmp_path, monkeypatch):
     import base64
     from minor.storage_encryption import encrypted_writer, plaintext_path
 
-    key = base64.urlsafe_b64encode(b"trace-df-test-key-material-32bytes").decode("ascii")
+    key = base64.urlsafe_b64encode(b"trace-df-test-key-material-32bts").decode("ascii")
     path = tmp_path / "evidence.enc"
     with encrypted_writer(str(path), base64.urlsafe_b64decode(key)) as output:
         output.write(b"synthetic evidence")
