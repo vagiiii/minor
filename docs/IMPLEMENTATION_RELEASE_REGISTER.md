@@ -13,18 +13,18 @@
 
 | # | Area | Implementation state | Remaining implementation / boundary |
 |---:|---|---|---|
-| 1 | Playwright timeline regression | Existing test and fixture are present | Diagnose and correct the parsed-event count assertion; then run Playwright in the consolidated pass. |
-| 2 | CI workflow | Backend, frontend, E2E and documentation jobs are defined | Full run intentionally deferred until implementation batch is complete. |
+| 1 | Playwright timeline regression | Connected timeline test and real-backend E2E suite are present | Current exact-head Playwright run is pending; confirm parsed-event count and all browser journeys in CI. |
+| 2 | CI workflow | Backend, frontend typecheck/build, real Flask E2E and documentation jobs are defined; backend suite passed on commit `6977c24131ba82d4fa9fd581547abb1db1337605` | Await the same commit's browser E2E result and final workflow conclusion. |
 | 3 | Local synchronization | Branch remains the source of implementation commits | No local pull instruction until exact latest-head CI is green. |
 | 4 | API contract | Pagination, auth, evidence, processing, findings and reports endpoints exist | Complete systematic frontend/backend parity review and edge-case tests. |
 | 5 | Workflow acceptance | Investigator and reviewer endpoints/UI exist | Full real-backend end-to-end acceptance is deferred. |
 | 6 | Parser isolation | API inline processing is disabled by default; worker has no network, read-only root/evidence, dropped capabilities, no-new-privileges, container CPU/memory/PID ceilings, OS rlimits and parser wall-clock deadline | Add and validate a syscall confinement profile (seccomp/AppArmor/SELinux) and disposable per-job container boundary before hostile live evidence. |
 | 7 | Upload protection | Quarantine staging, streaming size cap, content identification, digesting, fsync, atomic move, read-only permissions and cleanup are implemented | Complete malicious-file corpus testing and verify all error/cleanup paths. |
-| 8 | Encryption/key management | Deployment boundary documented | Application-layer evidence/database encryption, envelope keys, KMS/HSM integration, rotation and recovery are not implemented. Use encrypted host volumes and TLS termination in the meantime; do not claim application encryption. |
+| 8 | Encryption/key management | Evidence files support streaming AES-256-GCM encryption at rest; encrypted uploads and legacy `encrypt-existing-evidence` migration preserve plaintext acquisition hashes; startup can fail closed when encryption is required | Key rotation, envelope/KMS/HSM lifecycle, recovery/escrow drills and database encryption are not implemented. Key loss means encrypted evidence is unrecoverable; back up keys separately and securely. |
 | 9 | Evidence storage integrity | SHA-256 acquisition and re-verification, read-only file mode, custody events | External immutable/WORM storage or independently controlled anchoring is not implemented. Host/root compromise remains in scope. |
-| 10 | Audit integrity | Canonical hash chain, chain verifier and tamper regression test | External anchoring, independent export/retention and access-event coverage need implementation/review. |
+| 10 | Audit integrity | Canonical hash chain, serialized SQLite append, chain verifier and tamper regression test | External anchoring, independent export/retention and complete access-event coverage remain unimplemented. |
 | 11 | Authentication | Argon2 password hashing, expiring bearer tokens, revocation, role/case membership checks, failed-login lockout and disable/enable CLI controls | MFA/SSO, administrative audit events and production rate-limiting at ingress remain deployment work. |
-| 12 | Report authenticity | Report snapshots include SHA-256 integrity metadata and optional HMAC-SHA-256 authentication | HMAC is not a public-key digital signature or non-repudiation. Public-key signing, trust distribution and key lifecycle require a defined institutional policy. |
+| 12 | Report authenticity | Report snapshots include SHA-256 integrity metadata and optional HMAC-SHA-256; wrong/undersized key verification now explicitly returns `signature_valid: false` | HMAC is not a public-key digital signature or non-repudiation. Public-key signing, trust distribution and key lifecycle require a defined institutional policy. |
 | 13 | Independent security review | Review scope and evidence checklist can be prepared | Requires an independent qualified reviewer; cannot be self-certified by implementation. |
 | 14 | Findings/reports pagination | Server-side pagination exists | Large-dataset, invalid-parameter, empty-page and UI interaction acceptance remains. |
 | 15 | Timeline pagination | Server-side pagination and frontend navigation exist | Parsed-event count regression and complete acceptance remain. |
@@ -35,7 +35,7 @@
 | 20 | Forensic safeguards | Agent tasks are read-only and reports separate accepted findings from observations; report limitations are explicit | Review every user-facing summary/export for unsupported attribution or conclusion language. |
 | 21 | Runtime acceptance | Compose API and isolated worker services exist | Full integrated runtime acceptance remains. |
 | 22 | Database/concurrency | SQLite transactions and serialized job claims exist | Production multi-user database choice, load/concurrency, migrations and recovery review remain. |
-| 23 | Backup/recovery | Durable queue restart recovery exists | Document and test consistent DB+evidence backups, restore drills and worker recovery. |
+| 23 | Backup/recovery | Durable queue restart recovery exists | A consistent database+evidence backup/restore command and restore drill are not implemented. Stop API/worker writes during any manual snapshot to avoid cross-resource inconsistency. |
 | 24 | Deployment security | Hardened containers, restricted worker network, CORS configuration and security headers exist | TLS, secret manager, dependency review, centralized logs/monitoring, encrypted storage and production topology remain. |
 | 25 | Final release review | This register records the known boundaries | Close every blocker and obtain independent review before any release-ready declaration. |
 
@@ -61,7 +61,7 @@ The Linux worker refuses startup if OS resource-limit support is unavailable. Th
 
 1. Independent security assessment and documented disposition of findings.
 2. Production TLS and secret-management deployment.
-3. Encrypted evidence/database storage with tested key rotation and recovery.
+3. Evidence/database key lifecycle, database encryption and tested key rotation/recovery.
 4. Immutable or independently anchored evidence and audit storage.
 5. Syscall confinement profile and per-job parser isolation for hostile evidence.
 6. Backup/restore and multi-user runtime drills.
