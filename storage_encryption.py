@@ -137,6 +137,7 @@ def encrypt_file_in_place(path, key):
     directory = os.path.dirname(os.path.abspath(path))
     fd, temporary = tempfile.mkstemp(prefix=".tracedf-encrypt-", dir=directory)
     os.close(fd)
+    os.remove(temporary)  # encrypted_writer creates the file with O_EXCL
     try:
         with open(path, "rb") as source, encrypted_writer(temporary, key) as target:
             for chunk in iter(lambda: source.read(CHUNK), b""):
