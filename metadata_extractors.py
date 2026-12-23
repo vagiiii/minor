@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import json
 import itertools
+import hashlib
+import math
+import tempfile
 import os
 import re
 import shutil
@@ -343,6 +346,108 @@ def _audio(path: str):
 
 
 
+
+def _image_intelligence(path: str):
+    """Bounded image triage: perceptual fingerprint, pixel statistics and optional OCR."""
+    artifacts, limitations = [], []
+    try:
+        from PIL import Image, ImageStat
+        with Image.open(path) as image:
+            image.seek(0)
+            rgb = image.convert("RGB")
+            rgb.thumbnail((512, 512))
+            pixels = list(rgb.getdata())
+            if pixels:
+                means = ImageStat.Stat(rgb).mean
+                artifacts.append(("image_analysis", "Image colour-channel means (0-255): " +
+                                  ", ".join(f"{value:.2f}" for value in means), None, None,
+                                  {"method": "Pillow RGB statistics", "requires_human_review": True}))
+                gray = rgb.convert("L").resize((8, 8))
+                values = list(gray.getdata())
+                avg = sum(values) / len(values)
+                bits = "".join("1" if value >= avg else "0" for value in values)
+                perceptual_hash = f"{int(bits, 2):016x}"
+                artifacts.append(("image_fingerprint", perceptual_hash, None, None,
+                                  {"algorithm": "dHash-8x8", "purpose": "near-duplicate triage",
+                                   "not_a_cryptographic_hash": True}))
+    except Exception as exc:
+        limitations.append(f"Image visual triage unavailable: {type(exc).__name__}.")
+    tesseract = shutil.which("tesseract")
+    if tesseract:
+        try:
+            completed = subprocess.run([tesseract, path, "stdout", "--psm", "3"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                timeout=20, check=False, shell=False)
+            if completed.returncode == 0 and len(completed.stdout) <= 200_000:
+                text = completed.stdout.decode("utf-8", "replace").strip()
+                if text:
+                    artifacts.append(("extracted_text", text, None, None, {
+                        "source_format": "image", "extraction_method": "tesseract_ocr",
+                        "requires_human_review": True}))
+                else:
+                    artifacts.append(("metadata_observation", "OCR completed but no readable text was detected.",
+                        None, None, {"observation": "ocr_no_text", "source_format": "image"}))
+            else:
+                limitations.append("Tesseract OCR returned an error or exceeded the output limit.")
+        except subprocess.TimeoutExpired:
+            limitations.append("Tesseract OCR exceeded its 20-second time limit.")
+        except OSError as exc:
+            limitations.append(f"Tesseract OCR failed safely: {type(exc).__name__}.")
+    else:
+        limitations.append("OCR unavailable: Tesseract is not installed; no OCR text was inferred.")
+    return artifacts, limitations
+
+
+def _audio_transcription(path: str):
+    """Optional local Whisper.cpp transcription; never downloads models or sends evidence off-device."""
+    artifacts, limitations = [], []
+    model = os.environ.get("TRACEDF_WHISPER_MODEL", "").strip()
+    executable = shutil.which("whisper-cli") or shutil.which("main")
+    if not model or not os.path.isfile(model) or not executable:
+        return artifacts, [
+            "Audio transcription not run: configure a local Whisper.cpp executable and TRACEDF_WHISPER_MODEL. No evidence was sent to an external service."
+        ]
+    with tempfile.TemporaryDirectory(prefix="tracedf-asr-") as work:
+        output_base = os.path.join(work, "transcript")
+        command = [executable, "-m", model, "-f", path, "-ovtt", "-of", output_base,
+                   "-np", "-nt"]
+        try:
+            completed = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, timeout=180, check=False, shell=False)
+            vtt_path = output_base + ".vtt"
+            if completed.returncode != 0 or not os.path.isfile(vtt_path):
+                return artifacts, ["Local Whisper.cpp transcription failed; verify the configured model and supported audio codec."]
+            if os.path.getsize(vtt_path) > 2 * 1024 * 1024:
+                return artifacts, ["Audio transcript exceeded the 2 MiB output safety limit."]
+            with open(vtt_path, "r", encoding="utf-8", errors="replace") as stream:
+                lines = stream.read().splitlines()
+            cue_start, cue_end, cue_text = None, None, []
+            def emit():
+                text = " ".join(cue_text).strip()
+                if text and cue_start:
+                    artifacts.append(("transcript_segment", text[:5000], None, cue_start, {
+                        "start": cue_start, "end": cue_end, "engine": "whisper.cpp",
+                        "model_path_configured": True, "requires_human_review": True}))
+            for line in lines:
+                value = line.strip()
+                if "-->" in value:
+                    emit()
+                    parts = value.split("-->")
+                    cue_start, cue_end, cue_text = parts[0].strip(), parts[1].strip().split()[0], []
+                elif value and value != "WEBVTT" and not value.isdigit():
+                    cue_text.append(value)
+            emit()
+            if not artifacts:
+                limitations.append("Whisper.cpp completed but produced no timestamped transcript segments.")
+            else:
+                artifacts.append(("transcription_summary", f"Recovered {len(artifacts)} timestamped transcript segment(s).",
+                                  None, None, {"engine": "whisper.cpp", "requires_human_review": True}))
+        except subprocess.TimeoutExpired:
+            limitations.append("Local audio transcription exceeded the 180-second job limit.")
+        except OSError as exc:
+            limitations.append(f"Local audio transcription failed safely: {type(exc).__name__}.")
+    return artifacts, limitations
+
 def _parse_iso6709(value):
     """Parse a QuickTime ISO-6709 location string into validated decimal coordinates."""
     if isinstance(value, bytes):
@@ -493,12 +598,18 @@ def extract_metadata(path: str, filename: str, max_bytes: int = 50 * 1024 * 1024
         }
     if mime.startswith("image/") or extension in (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"):
         artifacts, limits, supported = _image(path)
+        intelligence, intelligence_limits = _image_intelligence(path)
+        artifacts.extend(intelligence)
+        limits.extend(intelligence_limits)
     elif mime == "application/pdf" or extension == ".pdf":
         artifacts, limits, supported = _pdf(path)
     elif extension == ".docx":
         artifacts, limits, supported = _docx(path)
     elif mime.startswith("audio/") or extension in (".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".wma"):
         artifacts, limits, supported = _audio(path)
+        transcript, transcript_limits = _audio_transcription(path)
+        artifacts.extend(transcript)
+        limits.extend(transcript_limits)
     elif mime.startswith("video/") or extension in (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm"):
         artifacts, limits, supported = _video(path)
     else:
