@@ -2424,3 +2424,58 @@ def test_evidence_key_rotation_preserves_acquisition_hashes(tmp_path):
     with pytest.raises(Exception):
         with plaintext_path(str(path), old_key):
             pass
+
+
+def test_encrypted_backup_verify_and_staged_restore_round_trip(tmp_path):
+    import base64
+    import sqlite3
+    from minor.backup_recovery import create_backup, verify_backup, restore_to_staging
+
+    data = tmp_path / "source"
+    evidence = data / "evidence"
+    evidence.mkdir(parents=True)
+    db_path = data / "tracedf.sqlite3"
+    connection = sqlite3.connect(db_path)
+    connection.execute("CREATE TABLE sample(value TEXT)")
+    connection.execute("INSERT INTO sample VALUES('synthetic-case')")
+    connection.commit()
+    connection.close()
+    evidence_file = evidence / "EVD-TEST.bin"
+    evidence_file.write_bytes(b"synthetic evidence bytes")
+    key = __import__("hashlib").sha256(b"TRACE-DF backup test key").digest()
+    backup = tmp_path / "backup.tracedf"
+    manifest = create_backup(str(db_path), str(evidence), str(backup), key)
+    assert len(manifest["evidence_files"]) == 1
+    assert verify_backup(str(backup), key)["database_sha256"] == manifest["database_sha256"]
+
+    staging = tmp_path / "restored"
+    restored = restore_to_staging(str(backup), key, str(staging))
+    assert restored["database_sha256"] == manifest["database_sha256"]
+    assert (staging / "evidence" / "EVD-TEST.bin").read_bytes() == b"synthetic evidence bytes"
+    connection = sqlite3.connect(staging / "database.sqlite3")
+    assert connection.execute("SELECT value FROM sample").fetchone()[0] == "synthetic-case"
+    connection.close()
+
+
+def test_encrypted_backup_rejects_wrong_key_and_nonempty_restore_directory(tmp_path):
+    import sqlite3
+    from minor.backup_recovery import create_backup, verify_backup, restore_to_staging
+
+    db_path = tmp_path / "source.sqlite3"
+    connection = sqlite3.connect(db_path)
+    connection.execute("CREATE TABLE sample(value TEXT)")
+    connection.commit()
+    connection.close()
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    key = __import__("hashlib").sha256(b"TRACE-DF backup key A").digest()
+    wrong = __import__("hashlib").sha256(b"TRACE-DF backup key B").digest()
+    backup = tmp_path / "backup.tracedf"
+    create_backup(str(db_path), str(evidence), str(backup), key)
+    with pytest.raises(Exception):
+        verify_backup(str(backup), wrong)
+    staging = tmp_path / "not-empty"
+    staging.mkdir()
+    (staging / "keep.txt").write_text("do not overwrite")
+    with pytest.raises(ValueError, match="must be empty"):
+        restore_to_staging(str(backup), key, str(staging))
