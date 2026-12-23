@@ -7,6 +7,7 @@ does not claim a syscall/seccomp sandbox.
 import os
 import signal
 import threading
+import multiprocessing
 
 try:
     import resource
@@ -71,3 +72,43 @@ def run_with_timeout(callable_, *args, timeout_seconds=None, **kwargs):
         signal.signal(signal.SIGALRM, previous_handler)
         if previous_alarm:
             signal.alarm(previous_alarm)
+
+
+def _parser_child(send_conn, callable_, args, kwargs):
+    try:
+        send_conn.send((True, callable_(*args, **kwargs)))
+    except BaseException as exc:
+        send_conn.send((False, (type(exc).__name__, str(exc)[:1000])))
+    finally:
+        send_conn.close()
+
+
+def run_in_parser_process(callable_, *args, timeout_seconds=None, **kwargs):
+    """Execute a parser in a disposable forked process with a hard parent deadline."""
+    if os.name != "posix" or "fork" not in multiprocessing.get_all_start_methods():
+        raise RuntimeError("per-parser process isolation requires the Linux worker runtime")
+    timeout = timeout_seconds or _positive_env("TRACEDF_PARSER_TIMEOUT_SECONDS", 120)
+    context = multiprocessing.get_context("fork")
+    receive_conn, send_conn = context.Pipe(duplex=False)
+    process = context.Process(target=_parser_child, args=(send_conn, callable_, args, kwargs), daemon=True)
+    process.start()
+    send_conn.close()
+    process.join(timeout)
+    if process.is_alive():
+        process.terminate()
+        process.join(5)
+        if process.is_alive() and hasattr(process, "kill"):
+            process.kill()
+            process.join()
+        receive_conn.close()
+        raise ParserTimeoutError(f"parser process exceeded the {timeout}-second hard deadline")
+    try:
+        if not receive_conn.poll():
+            raise RuntimeError(f"parser process exited without a result (exit code {process.exitcode})")
+        ok, payload = receive_conn.recv()
+    finally:
+        receive_conn.close()
+    if not ok:
+        error_name, message = payload
+        raise RuntimeError(f"isolated parser failed ({error_name}): {message}")
+    return payload
