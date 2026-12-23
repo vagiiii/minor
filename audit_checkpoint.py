@@ -4,6 +4,7 @@ A checkpoint is tamper-evident, not immutable: copy it to separately controlled
 media and retain its SHA-256 digest independently for a stronger local anchor.
 """
 import hashlib
+import hmac
 import json
 from pathlib import Path
 
@@ -43,7 +44,7 @@ def verify_checkpoint(input_path):
         envelope = json.loads(Path(input_path).read_text(encoding="utf-8"))
         body = envelope["checkpoint"]
         digest = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
-        if not hashlib.compare_digest(envelope.get("sha256", ""), digest):
+        if not hmac.compare_digest(envelope.get("sha256", ""), digest):
             return {"valid": False, "reason": "checkpoint digest mismatch"}
         if body.get("format") != "TRACE-DF-CUSTODY-CHECKPOINT-v1" or body.get("genesis_hash") != GENESIS:
             return {"valid": False, "reason": "unsupported checkpoint format"}
