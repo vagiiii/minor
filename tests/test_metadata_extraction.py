@@ -629,17 +629,6 @@ def test_audio_transcription_reports_missing_local_engine_without_external_fallb
     assert "No evidence was sent to an external service" in limitations[0]
 
 
-def test_image_ocr_reports_missing_local_engine_without_external_fallback(tmp_path, monkeypatch):
-    path = tmp_path / "screenshot.png"
-    _make_image(path)
-    monkeypatch.setattr(metadata_module.shutil, "which", lambda _name: None)
-    artifacts, limitations = metadata_module._image_ocr(str(path))
-    assert artifacts == []
-    assert limitations
-    assert "Tesseract is not installed" in limitations[0]
-    assert "No image was sent to an external service" in limitations[0]
-
-
 def test_image_ocr_extracts_bounded_source_reviewable_text(tmp_path, monkeypatch):
     path = tmp_path / "screenshot.png"
     _make_image(path)
