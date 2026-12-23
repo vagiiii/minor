@@ -13,6 +13,7 @@ from .cases import get_case
 from .custody import event_dict, record
 from .db import get_db
 from .util import err, now_iso
+from .storage_encryption import encrypted_writer, is_encrypted, load_key, plaintext_path
 
 bp = Blueprint("evidence", __name__, url_prefix="/api/evidence")
 STRICT_MIMES = {"image/png", "image/jpeg", "application/pdf", "application/x-elf", "application/x-dosexec"}
@@ -33,10 +34,11 @@ def file_hashes(path):
         "sha1": hashlib.sha1(),
         "md5": hashlib.md5(),
     }
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            for digest in digests.values():
-                digest.update(chunk)
+    with plaintext_path(path) as readable:
+        with open(readable, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                for digest in digests.values():
+                    digest.update(chunk)
     return {name: digest.hexdigest() for name, digest in digests.items()}
 
 
@@ -122,7 +124,9 @@ def upload():
     committed = False
     try:
         sha, sha1, md5, size, head = hashlib.sha256(), hashlib.sha1(), hashlib.md5(), 0, b""
-        with open(tmp, "xb") as out:
+        encryption_key = load_key()
+        writer = encrypted_writer(tmp, encryption_key) if encryption_key else open(tmp, "xb")
+        with writer as out:
             for chunk in iter(lambda: f.stream.read(1 << 20), b""):
                 if size + len(chunk) > current_app.config["MAX_UPLOAD_BYTES"]:
                     return err("file exceeds the configured upload limit", 413,
