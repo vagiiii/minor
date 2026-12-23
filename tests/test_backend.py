@@ -2479,3 +2479,20 @@ def test_encrypted_backup_rejects_wrong_key_and_nonempty_restore_directory(tmp_p
     (staging / "keep.txt").write_text("do not overwrite")
     with pytest.raises(ValueError, match="must be empty"):
         restore_to_staging(str(backup), key, str(staging))
+
+
+def test_parser_runs_in_disposable_process_and_returns_result():
+    from minor.sandbox import run_in_parser_process
+
+    result = run_in_parser_process(pow, 7, 3, timeout_seconds=5)
+    assert result == 343
+
+
+def test_parser_process_is_killed_at_hard_deadline():
+    import time
+    from minor.sandbox import ParserTimeoutError, run_in_parser_process
+
+    started = time.monotonic()
+    with pytest.raises(ParserTimeoutError, match="hard deadline"):
+        run_in_parser_process(time.sleep, 2, timeout_seconds=1)
+    assert time.monotonic() - started < 4
