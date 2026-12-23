@@ -162,6 +162,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [processingBusy, setProcessingBusy] = useState(false);
   const [processingError, setProcessingError] = useState("");
   const [processingNotice, setProcessingNotice] = useState("");
+  const [autoProcessingJobId, setAutoProcessingJobId] = useState("");
   const apiEvidenceRecords = useMemo(
     () => evidenceRecords.filter((record) => record.origin === "api"),
     [evidenceRecords],
@@ -217,6 +218,51 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     return () => dialog?.removeEventListener("keydown", handleDialogKeyDown);
   }, [showEvidenceForm, uploadBusy]);
   const selectedProcessingRun = processingRuns.find((run) => run.run_id === selectedProcessingRunId) ?? null;
+
+  // Follow automatically queued uploads through the real worker lifecycle.
+  // The job remains persisted server-side if the investigator leaves this view.
+  useEffect(() => {
+    if (!autoProcessingJobId || session?.mode !== "api" || !session.api) return;
+    let active = true;
+    let timer: number | undefined;
+    let attempts = 0;
+    const poll = async () => {
+      try {
+        const job = await session.api!.getProcessingJob(autoProcessingJobId);
+        if (!active) return;
+        if (job.status === "completed" && job.run_id) {
+          const latestRuns = await session.api!.listProcessingRuns(job.evidence_id);
+          if (!active) return;
+          setProcessingRuns(latestRuns.sort((left, right) =>
+            Date.parse(right.started_at) - Date.parse(left.started_at)));
+          setSelectedProcessingRunId(job.run_id);
+          setProcessingNotice("Automatic forensic processing completed. Review each extracted artifact against its original evidence and recorded limitations.");
+          setEventsRevision((value) => value + 1);
+          setAutoProcessingJobId("");
+          return;
+        }
+        if (job.status === "failed") {
+          setProcessingError(job.error || "Automatic forensic processing failed. The failure is recorded in the job history.");
+          setProcessingNotice("Automatic processing failed for job " + job.job_id + ".");
+          setAutoProcessingJobId("");
+          return;
+        }
+        attempts += 1;
+        setProcessingNotice("Automatic forensic job " + job.job_id + " is " + job.status + ". Attempts: " + job.attempts + ".");
+        if (attempts < 180) timer = window.setTimeout(poll, 1500);
+        else {
+          setProcessingNotice("Automatic forensic job " + job.job_id + " is still pending or running. Its status is saved on the server; reopen processing history to check it.");
+          setAutoProcessingJobId("");
+        }
+      } catch (cause) {
+        if (!active) return;
+        setProcessingError(cause instanceof Error ? cause.message : "Could not retrieve automatic processing status.");
+        setAutoProcessingJobId("");
+      }
+    };
+    timer = window.setTimeout(poll, 500);
+    return () => { active = false; if (timer !== undefined) window.clearTimeout(timer); };
+  }, [autoProcessingJobId, session?.mode, session?.api]);
 
   useEffect(() => {
     if (section !== "agents" || session?.mode !== "api" || !session.api) {
@@ -841,6 +887,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
         // processing queue. The worker records parser coverage and limitations.
         const processingJob = await session.api.enqueueProcessing(uploaded.id, "full");
         setProcessingEvidenceId(uploaded.id);
+        setAutoProcessingJobId(processingJob.job_id);
         setProcessingProfile("full");
         setSelectedProcessingRunId("");
         setProcessingRuns([]);
