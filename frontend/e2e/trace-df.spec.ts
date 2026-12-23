@@ -669,6 +669,7 @@ test("requires persisted evidence, accepted findings, report and acknowledgement
     if (path === "/api/cases/CASE-001/reports" && method === "GET") return { body: {
       case_id: "CASE-001",
       items: [{ report_id: "RPT-001", title: "Investigation report", version: 1, created_at: "2026-12-16T10:00:00Z" }],
+      pagination: { page: 1, per_page: 25, total: 1, pages: 1, has_previous: false, has_next: false },
     } };
     if (path === "/api/cases/CASE-001/status" && method === "PATCH") {
       statusTransition = route.request().postDataJSON();
@@ -946,4 +947,50 @@ test("shows source-linked timeline conflict analysis and normalized cross-eviden
   await expect(page.getByText(/Original observations:/)).toBeVisible();
   expect(timelineAnalysisCalls).toBeGreaterThanOrEqual(1);
   expect(correlationCalls).toBeGreaterThanOrEqual(1);
+});
+
+
+test("paginates persisted findings through the connected workspace", async ({ page }) => {
+  const allFindings = Array.from({ length: 26 }, (_, index) => ({
+    finding_id: "FND-" + String(index + 1).padStart(4, "0"),
+    title: "Synthetic finding " + (index + 1),
+    statement: "A synthetic observation used only to verify finding pagination.",
+    status: "accepted",
+    confidence: "undetermined",
+    sources: [{ evidence_id: "EVD-001", rationale: "Synthetic test fixture." }],
+  }));
+  const requestedPages: number[] = [];
+  await installApiMock(page, async (path, method, route) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
+    if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
+    if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
+    if (path === "/api/cases/CASE-001/findings" && method === "GET") {
+      const url = new URL(route.request().url());
+      const pageNumber = Number(url.searchParams.get("page") || "1");
+      const perPage = Number(url.searchParams.get("per_page") || "25");
+      requestedPages.push(pageNumber);
+      const start = (pageNumber - 1) * perPage;
+      return { body: {
+        case_id: "CASE-001",
+        items: allFindings.slice(start, start + perPage),
+        pagination: { page: pageNumber, per_page: perPage, total: allFindings.length, pages: 2, has_previous: pageNumber > 1, has_next: pageNumber < 2 },
+      } };
+    }
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
+  await page.goto("/");
+  await enterConnectedMode(page);
+  await page.getByRole("button", { name: "Cases log" }).click();
+  await page.getByRole("button", { name: /Open API Training Investigation, case CASE-001/ }).click();
+  await page.getByRole("navigation", { name: "Case workspace sections" }).getByRole("button", { name: "Findings" }).click();
+
+  await expect(page.getByText("Showing page 1 of 2 · 26 findings")).toBeVisible();
+  await expect(page.getByText("Synthetic finding 1", { exact: true })).toBeVisible();
+  await expect(page.getByText("Synthetic finding 26", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Next findings" }).click();
+  await expect(page.getByText("Showing page 2 of 2 · 26 findings")).toBeVisible();
+  await expect(page.getByText("Synthetic finding 26", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Next findings" })).toBeDisabled();
+  expect(requestedPages).toContain(2);
 });
