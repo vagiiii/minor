@@ -2253,3 +2253,26 @@ def test_inline_processing_is_disabled_by_default(tmp_path):
         )
         assert response.status_code == 409
         assert response.get_json()["use"] == "/api/processing/enqueue"
+
+
+def test_custody_chain_verifier_detects_database_tampering(client, admin_token, app):
+    from minor.db import get_db
+
+    case_id = create_case(client, admin_token, "Audit tamper fixture")
+    uploaded = upload_text(client, admin_token, case_id, b"synthetic audit tamper test\n")
+    evidence_id = uploaded.get_json()["evidence_id"]
+    assert client.get("/api/custody/verify", headers=headers(admin_token)).get_json()["valid"] is True
+
+    with app.app_context():
+        db = get_db()
+        db.execute(
+            "UPDATE custody_events SET details_json=? WHERE evidence_id=? AND action='acquired'",
+            ('{"modified":true}', evidence_id),
+        )
+        db.commit()
+
+    result = client.get("/api/custody/verify", headers=headers(admin_token))
+    assert result.status_code == 200
+    payload = result.get_json()
+    assert payload["valid"] is False
+    assert payload["first_invalid_event_id"] is not None
