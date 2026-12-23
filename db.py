@@ -6,7 +6,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, token_hash TEXT UNIQUE NOT NULL,
   role TEXT NOT NULL CHECK(role IN ('admin','investigator','reviewer')), created_at TEXT NOT NULL,
-  expires_at TEXT, revoked_at TEXT);
+  expires_at TEXT, revoked_at TEXT, failed_login_attempts INTEGER NOT NULL DEFAULT 0, locked_until TEXT, is_active INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS cases(
   id INTEGER PRIMARY KEY AUTOINCREMENT, case_id TEXT UNIQUE, title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open',
@@ -188,6 +188,12 @@ def init_db(app):
             db.execute("ALTER TABLE users ADD COLUMN revoked_at TEXT")
         if "password_hash" not in user_columns:
             db.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
+        if "failed_login_attempts" not in user_columns:
+            db.execute("ALTER TABLE users ADD COLUMN failed_login_attempts INTEGER NOT NULL DEFAULT 0")
+        if "locked_until" not in user_columns:
+            db.execute("ALTER TABLE users ADD COLUMN locked_until TEXT")
+        if "is_active" not in user_columns:
+            db.execute("ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1")
         link_columns = {row["name"] for row in db.execute("PRAGMA table_info(case_historical_links)")}
         for column, definition in (
             ("reviewed_by", "TEXT"),
