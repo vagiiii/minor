@@ -223,7 +223,7 @@ def shared_indicators(db, case_id):
     if not runs:
         return {}
     rows = db.execute(
-        "SELECT evidence_id, run_id, value, line_no, data_json FROM artifacts WHERE type='indicator' AND run_id IN (%s)"
+        "SELECT evidence_id, run_id, value, line_no, data_json FROM artifacts WHERE type='indicator' AND run_id IN (%s) LIMIT 10001"
         % ",".join("?" * len(runs)), runs)
     groups = defaultdict(list)
     for r in rows:
@@ -252,7 +252,7 @@ def shared_gps(db, case_id):
         return {}
     rows = db.execute(
         "SELECT id, evidence_id, run_id, value, data_json FROM artifacts "
-        "WHERE type='gps_coordinate' AND run_id IN (%s)" % ",".join("?" * len(runs)),
+        "WHERE type='gps_coordinate' AND run_id IN (%s) LIMIT 10001" % ",".join("?" * len(runs)),
         runs,
     )
     groups = defaultdict(list)
@@ -331,7 +331,7 @@ def graph():
     shared = shared_indicators(db, case_id)
     nodes = [{"id": r["evidence_id"], "type": "evidence", "label": r["original_name"]}
              for r in db.execute(
-                 "SELECT evidence_id, original_name FROM evidence WHERE case_id=? AND deleted_at IS NULL ORDER BY id LIMIT 500",
+                 "SELECT evidence_id, original_name FROM evidence WHERE case_id=? AND deleted_at IS NULL ORDER BY id LIMIT 501",
                  (case_id,),
              )]
     edges = []
