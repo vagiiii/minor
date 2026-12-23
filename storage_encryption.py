@@ -120,6 +120,9 @@ def plaintext_path(path, key=None):
         raise RuntimeError("encrypted evidence cannot be opened: encryption key is not configured")
     fd, temporary = tempfile.mkstemp(prefix="tracedf-decrypted-", suffix=".bin")
     os.close(fd)
+    # decrypt_to_path uses O_EXCL to avoid following/replacing an existing path.
+    # Remove mkstemp's placeholder so the exclusive create can succeed.
+    os.remove(temporary)
     try:
         decrypt_to_path(path, temporary, key)
         yield temporary
