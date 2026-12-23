@@ -307,8 +307,11 @@ def create_report(case_id):
         task["limitations"] = json.loads(task.pop("limitations_json"))
         task["summary"] = result.get("summary", "")
         task["observation_count"] = len(result.get("observations", []))
+        task["observations"] = result.get("observations", [])[:100]
         task["warning"] = result.get("warning")
         task["execution_mode"] = result.get("execution_mode")
+        task["provider_model"] = result.get("provider_model")
+        task["agent_name"] = result.get("agent_name")
         agent_tasks.append(task)
     parsed_artifacts = []
     artifact_total = db.execute(
@@ -625,6 +628,29 @@ def _markdown_report(item):
                 lines.append(f"  - Warning: {task['warning']}")
     else:
         lines.append("No agent tasks were recorded.")
+    lines.extend(["", "## AI-assisted observations (human review required)", ""])
+    ai_tasks = [task for task in tasks if task.get("agent_id") == "llm_synthesis"]
+    if ai_tasks:
+        for task in ai_tasks:
+            lines.extend([
+                f"### {task.get('task_id', 'AI synthesis')} · model {task.get('provider_model') or 'not recorded'}",
+                task.get("summary", ""),
+                f"- Status: {task.get('status', 'unknown')}; created by: {task.get('created_by', 'unknown')} at {task.get('created_at', 'unknown')}",
+            ])
+            if task.get("warning"):
+                lines.append(f"- Warning: {task['warning']}")
+            for observation in task.get("observations", []):
+                lines.append(
+                    f"- [{observation.get('classification', 'hypothesis')}] "
+                    f"{observation.get('claim', '')} "
+                    f"(confidence: {observation.get('confidence', 'undetermined')}; "
+                    f"source refs: {', '.join(str(ref) for ref in observation.get('source_refs', []))})"
+                )
+                lines.append("  - Requires independent human review; not a finding or forensic conclusion.")
+            for limitation in task.get("limitations", []):
+                lines.append(f"- Limitation: {limitation}")
+    else:
+        lines.append("No provider-assisted AI synthesis was run for this case. Deterministic analysis results are not represented as LLM output.")
     lines.extend(["", "## Chain-of-custody history", ""])
     custody = content.get("custody_history", [])
     if custody:
