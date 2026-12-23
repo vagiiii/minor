@@ -26,6 +26,7 @@ def app(tmp_path: Path):
         "DATA_DIR": str(data_dir),
         "DB_PATH": str(data_dir / "test.sqlite3"),
         "QUARANTINE_DIR": str(data_dir / "quarantine"),
+        "ALLOW_INLINE_PROCESSING": True,  # test-only compatibility; production must use the isolated worker
     })
     return app
 
@@ -2220,3 +2221,35 @@ def test_findings_and_report_lists_are_paginated_with_stable_metadata(client, ad
         headers=headers(admin_token),
     )
     assert oversized.status_code == 400
+
+
+def test_parser_timeout_is_enforced_by_worker_wrapper(monkeypatch):
+    import time
+    from minor.sandbox import ParserTimeoutError, run_with_timeout
+
+    with pytest.raises(ParserTimeoutError):
+        run_with_timeout(time.sleep, 0.2, timeout_seconds=1)
+
+
+def test_inline_processing_is_disabled_by_default(tmp_path):
+    data_dir = tmp_path / "production-like-data"
+    app = create_app({
+        "TESTING": True,
+        "DATA_DIR": str(data_dir),
+        "DB_PATH": str(data_dir / "test.sqlite3"),
+        "QUARANTINE_DIR": str(data_dir / "quarantine"),
+        "ALLOW_INLINE_PROCESSING": False,
+    })
+    with app.test_client() as client:
+        result = app.test_cli_runner().invoke(args=["create-user", "inline-guard-admin", "admin"])
+        token = result.output.strip()
+        case_id = create_case(client, token)
+        uploaded = upload_text(client, token, case_id, b"synthetic parser isolation guard\n")
+        evidence_id = uploaded.get_json()["evidence_id"]
+        response = client.post(
+            "/api/processing",
+            json={"evidence_id": evidence_id, "profile": "identify"},
+            headers=headers(token),
+        )
+        assert response.status_code == 409
+        assert response.get_json()["use"] == "/api/processing/enqueue"
