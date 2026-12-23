@@ -2524,12 +2524,12 @@ def test_custody_checkpoint_exports_and_verifies_offline(tmp_path, client, admin
     from minor.audit_checkpoint import export_checkpoint, verify_checkpoint
     from minor.db import get_db
 
-    client.post("/api/cases", headers=auth(admin_token), json={"title": "Checkpoint test"})
+    case_id = create_case(client, admin_token, "Checkpoint test")
     with client.application.app_context():
         db = get_db()
         case = db.execute("SELECT case_id FROM cases ORDER BY id DESC LIMIT 1").fetchone()
         from minor.custody import record
-        record(db, case["case_id"], None, "checkpoint_test", "test-admin", {"safe": True})
+        record(db, case_id, None, "checkpoint_test", "test-admin", {"safe": True})
         checkpoint = tmp_path / "custody.json"
         exported = export_checkpoint(db, checkpoint)
     result = verify_checkpoint(checkpoint)
