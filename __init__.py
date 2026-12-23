@@ -142,7 +142,7 @@ def create_app(config=None):
             raise click.ClickException(str(exc))
         db = dbm.get_db()
         cursor = db.execute(
-            "UPDATE users SET password_hash=? WHERE username=?",
+            "UPDATE users SET password_hash=?, failed_login_attempts=0, locked_until=NULL WHERE username=?",
             (password_hash, username),
         )
         if cursor.rowcount != 1:
