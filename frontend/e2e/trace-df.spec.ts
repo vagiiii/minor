@@ -883,6 +883,7 @@ test("shows source-linked timeline conflict analysis and normalized cross-eviden
     if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
     if (path === "/api/timeline" && method === "GET") return { body: {
       case_id: "CASE-001", timezone: "UTC", count: 1,
+      pagination: { page: 1, per_page: 100, total: 1, pages: 1, has_previous: false, has_next: false },
       events: [{
         timestamp: "2026-12-16T08:15:30.000000Z", description: "Synthetic authentication event",
         evidence_ref: "EVD-001", source_file: "synthetic-test-evidence.txt", line_no: 17,
