@@ -62,12 +62,14 @@ def require_role(*roles):
             if not header.startswith("Bearer "):
                 return err("authentication required", 401)
             row = get_db().execute(
-                "SELECT username, role, expires_at, revoked_at FROM users WHERE token_hash=?",
+                "SELECT username, role, expires_at, revoked_at, is_active FROM users WHERE token_hash=?",
                 (hash_token(header[7:].strip()),),
             ).fetchone()
             if row is None:
                 return err("invalid token", 401)
             now = now_iso()
+            if not row["is_active"]:
+                return err("account disabled", 401)
             if row["revoked_at"] is not None:
                 return err("token revoked", 401)
             if row["expires_at"] is not None and row["expires_at"] <= now:
@@ -137,7 +139,7 @@ def issue_password_login(db, username, role, expires_in_hours=8):
     token = secrets.token_urlsafe(32)
     expires_at = (datetime.now(timezone.utc) + timedelta(hours=expires_in_hours)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     db.execute(
-        "UPDATE users SET token_hash=?, expires_at=?, revoked_at=NULL WHERE username=?",
+        "UPDATE users SET token_hash=?, expires_at=?, revoked_at=NULL, failed_login_attempts=0, locked_until=NULL WHERE username=? AND is_active=1",
         (hash_token(token), expires_at, username),
     )
     db.commit()
