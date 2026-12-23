@@ -151,6 +151,34 @@ def create_app(config=None):
         db.commit()
         click.echo("Password updated successfully.")
 
+    @app.cli.command("disable-user")
+    @click.argument("username")
+    def disable_user_cmd(username):
+        """Disable an account and revoke its active session."""
+        db = dbm.get_db()
+        cursor = db.execute(
+            "UPDATE users SET is_active=0, revoked_at=? WHERE username=?",
+            (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"), username),
+        )
+        db.commit()
+        if cursor.rowcount != 1:
+            raise click.ClickException("User account not found.")
+        click.echo("Account disabled and active token revoked.")
+
+    @app.cli.command("enable-user")
+    @click.argument("username")
+    def enable_user_cmd(username):
+        """Re-enable a previously disabled account."""
+        db = dbm.get_db()
+        cursor = db.execute(
+            "UPDATE users SET is_active=1, failed_login_attempts=0, locked_until=NULL WHERE username=?",
+            (username,),
+        )
+        db.commit()
+        if cursor.rowcount != 1:
+            raise click.ClickException("User account not found.")
+        click.echo("Account enabled; set a new password if required.")
+
     @app.cli.command("revoke-token")
     @click.argument("username")
     def revoke_token_cmd(username):
