@@ -12,7 +12,7 @@ const webServers = [
     timeout: 120_000,
   },
   ...(isCI ? [{
-    command: "cd .. && export PYTHONPATH=.. && export TRACEDF_DATA=$RUNNER_TEMP/trace-df-e2e-data && export TRACEDF_CORS_ORIGIN=http://127.0.0.1:5173 && (flask --app minor:create_app worker --poll-seconds 1 &) && python -c \"from minor import create_app; app=create_app(); app.run(host='127.0.0.1', port=5000)\"",
+    command: "cd .. && export PYTHONPATH=.. && export TRACEDF_DATA=$RUNNER_TEMP/trace-df-e2e-data && export TRACEDF_CORS_ORIGIN=http://127.0.0.1:5173 && python -c \"from minor import create_app; from minor.processing_worker import run_worker; run_worker(create_app(), poll_seconds=1)\" > $RUNNER_TEMP/trace-df-worker.log 2>&1 & worker_pid=$!; sleep 1; kill -0 $worker_pid || { cat $RUNNER_TEMP/trace-df-worker.log; exit 1; }; cd .. && export PYTHONPATH=.. && export TRACEDF_DATA=$RUNNER_TEMP/trace-df-e2e-data && export TRACEDF_CORS_ORIGIN=http://127.0.0.1:5173 && python -c \"from minor import create_app; app=create_app(); app.run(host='127.0.0.1', port=5000)\"",
     url: "http://127.0.0.1:5000/api/health",
     reuseExistingServer: false,
     timeout: 120_000,
