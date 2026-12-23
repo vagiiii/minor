@@ -1,6 +1,17 @@
 """Bounded analysis endpoint pagination and empty-state contract tests."""
 
-from tests.test_backend import create_case, headers
+def headers(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def create_case(client, token, title):
+    response = client.post(
+        "/api/cases",
+        json={"title": title, "description": "Synthetic bounded-result fixture."},
+        headers=headers(token),
+    )
+    assert response.status_code == 201, response.get_json()
+    return response.get_json()["case_id"]
 
 
 def test_timeline_empty_and_pagination_validation(client, admin_token):
