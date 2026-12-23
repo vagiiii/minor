@@ -49,12 +49,15 @@ def verify_report(content, key=None):
         signature_valid = None
     else:
         signature_valid = None
+    signature_required = bool(signature)
+    signature_verified = signature_valid is True if signature_required else True
     return {
-        "valid": digest_valid and signature_valid is not False,
+        "valid": digest_valid and signature_verified,
         "digest_valid": digest_valid,
         "signature_valid": signature_valid,
+        "signature_verification_available": (not signature_required) or bool(secret),
         "signed": bool(signature),
         "algorithm": integrity.get("algorithm"),
         "signing_key_id": integrity.get("signing_key_id"),
-        "reason": None if digest_valid and signature_valid is not False else "snapshot integrity check failed",
+        "reason": None if digest_valid and signature_verified else ("signature key unavailable" if digest_valid and signature_required and not secret else "snapshot integrity check failed"),
     }
