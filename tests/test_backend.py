@@ -2228,7 +2228,7 @@ def test_parser_timeout_is_enforced_by_worker_wrapper(monkeypatch):
     from minor.sandbox import ParserTimeoutError, run_with_timeout
 
     with pytest.raises(ParserTimeoutError):
-        run_with_timeout(time.sleep, 0.2, timeout_seconds=1)
+        run_with_timeout(time.sleep, 1.2, timeout_seconds=1)
 
 
 def test_inline_processing_is_disabled_by_default(tmp_path):
