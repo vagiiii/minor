@@ -2288,9 +2288,9 @@ def test_report_snapshot_integrity_detects_content_tampering(client, admin_token
     tampered = {**unsigned, "content": {"finding": "changed"}}
     assert verify_report(tampered, key="")["valid"] is False
 
-    signed = seal_report({"report_id": "RPT-SIGNED", "content": {"finding": "synthetic"}}, key="test-only-high-entropy-key")
+    signed = seal_report({"report_id": "RPT-SIGNED", "content": {"finding": "synthetic"}}, key="test-only-high-entropy-key-with-32-bytes-minimum")
     assert signed["integrity"]["signed"] is True
-    assert verify_report(signed, key="test-only-high-entropy-key")["signature_valid"] is True
+    assert verify_report(signed, key="test-only-high-entropy-key-with-32-bytes-minimum")["signature_valid"] is True
     assert verify_report(signed, key="wrong-key")["signature_valid"] is False
 
 
