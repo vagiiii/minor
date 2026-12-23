@@ -169,3 +169,35 @@ def encrypt_file_in_place(path, key):
             os.remove(temporary)
         except FileNotFoundError:
             pass
+
+
+def rotate_encrypted_file(path, old_key, new_key):
+    """Re-encrypt one evidence file with a new key, atomically preserving plaintext bytes."""
+    if not is_encrypted(path):
+        raise ValueError("key rotation refuses plaintext evidence; encrypt it first")
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, temporary = tempfile.mkstemp(prefix=".tracedf-rotate-", dir=directory)
+    os.close(fd)
+    os.remove(temporary)  # encrypted_writer uses exclusive creation
+    try:
+        with plaintext_path(path, old_key) as plain:
+            with open(plain, "rb") as source, encrypted_writer(temporary, new_key) as target:
+                for chunk in iter(lambda: source.read(CHUNK), b""):
+                    target.write(chunk)
+        os.chmod(temporary, 0o444)
+        # Authenticate the new ciphertext before replacing the original.
+        with plaintext_path(temporary, new_key) as verified:
+            with open(plain, "rb") as expected, open(verified, "rb") as actual:
+                while True:
+                    left, right = expected.read(CHUNK), actual.read(CHUNK)
+                    if left != right:
+                        raise RuntimeError("rotated evidence failed plaintext verification")
+                    if not left:
+                        break
+        os.replace(temporary, path)
+        return True
+    finally:
+        try:
+            os.remove(temporary)
+        except FileNotFoundError:
+            pass
