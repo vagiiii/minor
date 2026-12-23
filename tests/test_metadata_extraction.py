@@ -646,18 +646,19 @@ def test_image_ocr_extracts_bounded_source_reviewable_text(tmp_path, monkeypatch
     monkeypatch.setattr(metadata_module.shutil, "which", lambda _name: "/usr/bin/tesseract")
 
     def fake_run(command, **kwargs):
-        output_path = command[2] + ".txt"
-        with open(output_path, "w", encoding="utf-8") as stream:
-            stream.write("Case reference TRACE-2026-01\\nObserved IP 192.0.2.55\\n")
-        assert kwargs["timeout"] == 45
+        assert command[2] == "stdout"
+        assert kwargs["timeout"] == 20
         assert kwargs["shell"] is False
         assert kwargs["stdin"] is metadata_module.subprocess.DEVNULL
-        return type("Completed", (), {"returncode": 0})()
+        return type("Completed", (), {
+            "returncode": 0,
+            "stdout": b"Case reference TRACE-2026-01\\nObserved IP 192.0.2.55\\n",
+        })()
 
     monkeypatch.setattr(metadata_module.subprocess, "run", fake_run)
     result = metadata_module.extract_metadata(str(path), path.name)
-    ocr_rows = [row for row in result["artifacts"] if row[0] == "ocr_text"]
-    assert len(ocr_rows) == 2
+    ocr_rows = [row for row in result["artifacts"] if row[0] == "extracted_text"]
+    assert len(ocr_rows) == 1
     assert "TRACE-2026-01" in ocr_rows[0][1]
-    assert ocr_rows[0][4]["engine"] == "tesseract"
+    assert ocr_rows[0][4]["extraction_method"] == "tesseract_ocr"
     assert ocr_rows[0][4]["requires_human_review"] is True
