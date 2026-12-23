@@ -1,5 +1,5 @@
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import click
 from flask import Flask, g, jsonify, request
@@ -48,10 +48,22 @@ def create_app(config=None):
             return jsonify({"error": "Invalid username or password"}), 401
         db = dbm.get_db()
         user = db.execute(
-            "SELECT username, role, password_hash FROM users WHERE username=?",
+            "SELECT username, role, password_hash, failed_login_attempts, locked_until, is_active FROM users WHERE username=?",
             (username,),
         ).fetchone()
-        if user is None or not verify_password(user["password_hash"], password):
+        now = datetime.now(timezone.utc)
+        if user is None or not user["is_active"]:
+            return jsonify({"error": "Invalid username or password"}), 401
+        if user["locked_until"] and user["locked_until"] > now.strftime("%Y-%m-%dT%H:%M:%S.%fZ"):
+            return jsonify({"error": "Account temporarily locked; try again later."}), 423
+        if not verify_password(user["password_hash"], password):
+            attempts = int(user["failed_login_attempts"] or 0) + 1
+            locked_until = (now + timedelta(minutes=15)).strftime("%Y-%m-%dT%H:%M:%S.%fZ") if attempts >= 5 else None
+            db.execute(
+                "UPDATE users SET failed_login_attempts=?, locked_until=? WHERE username=?",
+                (0 if locked_until else attempts, locked_until, username),
+            )
+            db.commit()
             return jsonify({"error": "Invalid username or password"}), 401
         return jsonify(issue_password_login(db, user["username"], user["role"]))
 
