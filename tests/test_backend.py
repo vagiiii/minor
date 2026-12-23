@@ -2496,3 +2496,25 @@ def test_parser_process_is_killed_at_hard_deadline():
     with pytest.raises(ParserTimeoutError, match="hard deadline"):
         run_in_parser_process(time.sleep, 2, timeout_seconds=1)
     assert time.monotonic() - started < 4
+
+
+def test_parser_process_drains_large_results_without_pipe_deadlock():
+    from minor.sandbox import run_in_parser_process
+
+    payload = run_in_parser_process(lambda: b"x" * (2 * 1024 * 1024), timeout_seconds=10)
+    assert len(payload) == 2 * 1024 * 1024
+    assert payload[:8] == b"x" * 8
+
+
+def test_backup_archive_rejects_path_traversal_members(tmp_path):
+    import tarfile
+    from minor.backup_recovery import _validate_members
+
+    archive = tmp_path / "malicious.tar"
+    outside = tmp_path / "outside.txt"
+    outside.write_text("must not be extracted")
+    with tarfile.open(archive, "w") as tar:
+        tar.add(outside, arcname="../outside.txt")
+    with tarfile.open(archive, "r:") as tar:
+        with pytest.raises(ValueError, match="unsafe path"):
+            _validate_members(tar)
