@@ -337,8 +337,8 @@ export class TraceDfApi {
     return this.request("/api/cases/" + encodeURIComponent(caseId) + "/activity");
   }
 
-  async getTimeline(caseId: string): Promise<unknown> {
-    return this.request("/api/timeline?case_id=" + encodeURIComponent(caseId));
+  async getTimeline(caseId: string, page = 1, perPage = 100): Promise<unknown> {
+    return this.request("/api/timeline?case_id=" + encodeURIComponent(caseId) + "&page=" + page + "&per_page=" + perPage);
   }
 
   async getTimelineAnalysis(caseId: string): Promise<unknown> {
