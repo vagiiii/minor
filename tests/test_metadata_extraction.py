@@ -627,3 +627,37 @@ def test_audio_transcription_reports_missing_local_engine_without_external_fallb
     assert limitations
     assert "not run" in limitations[0].lower()
     assert "No evidence was sent to an external service" in limitations[0]
+
+
+def test_image_ocr_reports_missing_local_engine_without_external_fallback(tmp_path, monkeypatch):
+    path = tmp_path / "screenshot.png"
+    _make_image(path)
+    monkeypatch.setattr(metadata_module.shutil, "which", lambda _name: None)
+    artifacts, limitations = metadata_module._image_ocr(str(path))
+    assert artifacts == []
+    assert limitations
+    assert "Tesseract is not installed" in limitations[0]
+    assert "No image was sent to an external service" in limitations[0]
+
+
+def test_image_ocr_extracts_bounded_source_reviewable_text(tmp_path, monkeypatch):
+    path = tmp_path / "screenshot.png"
+    _make_image(path)
+    monkeypatch.setattr(metadata_module.shutil, "which", lambda _name: "/usr/bin/tesseract")
+
+    def fake_run(command, **kwargs):
+        output_path = command[2] + ".txt"
+        with open(output_path, "w", encoding="utf-8") as stream:
+            stream.write("Case reference TRACE-2026-01\\nObserved IP 192.0.2.55\\n")
+        assert kwargs["timeout"] == 45
+        assert kwargs["shell"] is False
+        assert kwargs["stdin"] is metadata_module.subprocess.DEVNULL
+        return type("Completed", (), {"returncode": 0})()
+
+    monkeypatch.setattr(metadata_module.subprocess, "run", fake_run)
+    result = metadata_module.extract_metadata(str(path), path.name)
+    ocr_rows = [row for row in result["artifacts"] if row[0] == "ocr_text"]
+    assert len(ocr_rows) == 2
+    assert "TRACE-2026-01" in ocr_rows[0][1]
+    assert ocr_rows[0][4]["engine"] == "tesseract"
+    assert ocr_rows[0][4]["requires_human_review"] is True
