@@ -837,10 +837,20 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
       setUploadBusy(true);
       try {
         const uploaded = await session.api.uploadEvidence(caseId, selectedFile, evidenceType);
+        // Every accepted upload immediately enters the bounded full forensic
+        // processing queue. The worker records parser coverage and limitations.
+        const processingJob = await session.api.enqueueProcessing(uploaded.id, "full");
+        setProcessingEvidenceId(uploaded.id);
+        setProcessingProfile("full");
+        setSelectedProcessingRunId("");
+        setProcessingRuns([]);
+        setProcessingArtifacts([]);
+        setProcessingNotice("Evidence " + uploaded.id + " was accepted and automatically queued for full forensic examination (job " + processingJob.job_id + "). Track its status in Forensic analysis.");
         await refreshSessionData();
         setEventsRevision((value) => value + 1);
         clearUploadForm();
-        setUploadNotice("Evidence " + uploaded.id + " was accepted by the Flask API. Review the server-returned digest and verify it below.");
+        navigateSection("analysis");
+        setUploadNotice("Evidence " + uploaded.id + " was preserved and automatically queued for full forensic examination. The worker will report extracted findings and any unavailable parsers.");
       } catch (error) {
         setUploadError(error instanceof Error ? error.message : "The evidence upload failed.");
       } finally {
