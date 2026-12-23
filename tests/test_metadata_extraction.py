@@ -561,3 +561,52 @@ def test_audio_metadata_does_not_fall_back_to_unbounded_mutagen(tmp_path, monkey
     assert artifacts == []
     assert called is False
     assert any("FFprobe" in item for item in limitations)
+
+
+def test_pdf_adapter_extracts_page_text_with_page_provenance(tmp_path):
+    path = tmp_path / "content.pdf"
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=300, height=300)
+    # Add a simple text content stream that pypdf can extract.
+    from pypdf.generic import DecodedStreamObject, NameObject
+    stream = DecodedStreamObject()
+    stream.set_data(b"BT /F1 12 Tf 20 200 Td (Contact analyst@example.org) Tj ET")
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    writer.add_metadata({"/Title": "Evidence text extraction"})
+    with path.open("wb") as handle:
+        writer.write(handle)
+    result = extract_metadata(str(path), path.name)
+    extracted = [row for row in result["artifacts"] if row[0] == "extracted_text"]
+    assert extracted
+    assert extracted[0][4]["page"] == 1
+
+
+def test_docx_adapter_extracts_paragraphs_and_table_text(tmp_path):
+    path = tmp_path / "content.docx"
+    document = Document()
+    document.add_paragraph("Contact analyst@example.org for review.")
+    table = document.add_table(rows=1, cols=1)
+    table.cell(0, 0).text = "Reference 192.0.2.10"
+    document.save(path)
+    result = extract_metadata(str(path), path.name)
+    extracted = [row for row in result["artifacts"] if row[0] == "extracted_text"]
+    assert any("analyst@example.org" in row[1] for row in extracted)
+    assert any("192.0.2.10" in row[1] for row in extracted)
+    assert any(row[4].get("table") == 1 for row in extracted)
+
+
+def test_process_file_extracts_indicators_from_embedded_document_text(tmp_path):
+    path = tmp_path / "case.docx"
+    document = Document()
+    document.add_paragraph("Observed endpoint 192.0.2.44 and contact analyst@example.org")
+    document.save(path)
+    ident = forensic.identify(path.read_bytes()[:4096], path.name)
+    ident["filename"] = path.name
+    result = forensic.process_file(path, ident, forensic.PROFILES["full"],
+                                   forensic.parse_tz("UTC"), 2026, 50 * 1024 * 1024)
+    indicators = [row for row in result["artifacts"] if row[0] == "indicator"]
+    values = {row[1] for row in indicators}
+    assert "192.0.2.44" in values
+    assert "analyst@example.org" in values
+    assert all(row[4].get("extraction_source") == "embedded_document_text"
+               for row in indicators)
