@@ -9,3 +9,4 @@ Pillow>=10.0,<13.0
 pypdf>=4.0,<7.0
 mutagen>=1.47,<2.0
 pymediainfo>=6.0,<8.0
+cryptography>=42,<47
