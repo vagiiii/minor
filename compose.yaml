@@ -1,4 +1,25 @@
 services:
+  tracedf-migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tracedf:local
+    restart: "no"
+    command:
+      - sh
+      - -c
+      - >-
+        if [ -f /legacy/tracedf.db ] && [ ! -f /data/db/tracedf.db ]; then
+          cp -p /legacy/tracedf.db /data/db/tracedf.db;
+        fi;
+        if [ -d /legacy/quarantine ] && [ -z "$(ls -A /evidence)" ]; then
+          cp -a /legacy/quarantine/. /evidence/;
+        fi
+    volumes:
+      - tracedf-data:/legacy:ro
+      - tracedf-db:/data/db
+      - tracedf-evidence:/evidence
+
   tracedf:
     build:
       context: .
@@ -6,16 +27,24 @@ services:
     image: tracedf:local
     restart: unless-stopped
     init: true
+    depends_on:
+      tracedf-migrate:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:8000:8000"
     environment:
       TRACEDF_DATA: /data
+      TRACEDF_DB_PATH: /data/db/tracedf.db
+      TRACEDF_QUARANTINE_DIR: /evidence
       TRACEDF_CORS_ORIGIN: ${TRACEDF_CORS_ORIGIN:-}
+      TRACEDF_MAX_REQUEST_BYTES: ${TRACEDF_MAX_REQUEST_BYTES:-536870912}
+      TRACEDF_MAX_UPLOAD_BYTES: ${TRACEDF_MAX_UPLOAD_BYTES:-524288000}
       TRACE_DF_LLM_API_KEY: ${TRACE_DF_LLM_API_KEY:-}
       TRACE_DF_LLM_MODEL: ${TRACE_DF_LLM_MODEL:-}
       TRACE_DF_LLM_BASE_URL: ${TRACE_DF_LLM_BASE_URL:-https://api.openai.com/v1}
     volumes:
-      - tracedf-data:/data
+      - tracedf-db:/data/db
+      - tracedf-evidence:/evidence
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m
@@ -34,11 +63,20 @@ services:
     image: tracedf:local
     restart: unless-stopped
     init: true
+    depends_on:
+      tracedf-migrate:
+        condition: service_completed_successfully
     command: ["flask", "--app", "minor:create_app", "worker", "--poll-seconds", "2"]
     environment:
       TRACEDF_DATA: /data
+      TRACEDF_DB_PATH: /data/db/tracedf.db
+      TRACEDF_QUARANTINE_DIR: /evidence
+      TRACEDF_MAX_REQUEST_BYTES: ${TRACEDF_MAX_REQUEST_BYTES:-536870912}
+      TRACEDF_MAX_UPLOAD_BYTES: ${TRACEDF_MAX_UPLOAD_BYTES:-524288000}
     volumes:
-      - tracedf-data:/data
+      - tracedf-db:/data/db
+      - tracedf-evidence:/evidence:ro
+    network_mode: none
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m
@@ -52,3 +90,5 @@ services:
 
 volumes:
   tracedf-data:
+  tracedf-db:
+  tracedf-evidence:
