@@ -361,7 +361,8 @@ def test_processing_outputs_artifacts_timeline_correlation_and_graph(client, adm
     )
     assert artifacts.status_code == 200
     assert any(row["type"] == "indicator" for row in artifacts.get_json())
-    assert any(row["type"] == "log_event" for row in artifacts.get_json())\n    assert any(row["type"] == "triage_assessment" for row in artifacts.get_json())
+    assert any(row["type"] == "log_event" for row in artifacts.get_json())
+    assert any(row["type"] == "triage_assessment" for row in artifacts.get_json())
 
     # An accessible evidence selector must not authorize a different case's run.
     other_case = create_case(client, admin_token, "Second isolated synthetic case")
