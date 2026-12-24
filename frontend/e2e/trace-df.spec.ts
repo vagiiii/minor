@@ -167,7 +167,10 @@ test("uses the shared case register to upload synthetic evidence and display the
     if (path === "/api/evidence" && method === "GET") return { body: uploadedEvidence ? [uploadedEvidence] : [] };
     if (path === "/api/cases/CASE-001/activity" && method === "GET") return { body: [] };
     if (path === "/api/evidence/upload" && method === "POST") {
-      uploadedEvidence = { ...TEST_EVIDENCE };
+      uploadedEvidence = {
+        ...TEST_EVIDENCE,
+        processing_job: { job_id: "JOB-EVD-001", status: "queued", profile: "full" },
+      };
       return { status: 201, body: uploadedEvidence };
     }
     if (path === "/api/processing/enqueue" && method === "POST") {
