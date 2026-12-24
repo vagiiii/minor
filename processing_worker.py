@@ -82,6 +82,45 @@ def process_next_job(app):
                 modules = ["identify", "archive_metadata"]
             with plaintext_path(evidence_path(ev)) as parser_input:
                 result = run_in_parser_process(forensic.process_file, parser_input, ident, modules, tz, year, max_bytes)
+
+            # Persist a transparent rule-based triage assessment for every upload.
+            # This is not an LLM opinion and must never be represented as proof.
+            indicators = [
+                (index, artifact[4]) for index, artifact in enumerate(result["artifacts"])
+                if artifact[0] in ("forensic_indicator", "metasleuth_assessment")
+                and isinstance(artifact[4], dict)
+            ]
+            severity_weight = {"high": 30, "moderate": 15, "medium": 15, "low": 5}
+            score = min(100, sum(severity_weight.get(data.get("severity"), 0)
+                                 for _index, data in indicators))
+            highest = max((severity_weight.get(data.get("severity"), 0)
+                           for _index, data in indicators), default=0)
+            priority = ("high" if highest >= 30 or score >= 50 else
+                        "medium" if score >= 15 else "low")
+            reasons = [
+                {"artifact_index": index, "indicator_id": data.get("indicator_id"),
+                 "severity": data.get("severity"), "title": result["artifacts"][index][1]}
+                for index, data in indicators
+            ]
+            result["artifacts"].append((
+                "triage_assessment",
+                f"Rule-based forensic triage: {priority} priority; score {score}/100; "
+                f"{len(reasons)} source indicator(s).",
+                None, None,
+                {"priority": priority, "score": score, "method": "explainable_rule_based_triage",
+                 "source_artifact_indexes": [item["artifact_index"] for item in reasons],
+                 "reasons": reasons,
+                 "requires_human_review": True,
+                 "limitations": [
+                     "This is deterministic rule-based triage, not an AI model or probability.",
+                     "A priority level is an investigative queue aid, not a finding of guilt, attribution or tampering.",
+                     "Review each referenced artifact and original evidence before taking action."
+                 ] if reasons else [
+                     "No configured rule indicators were produced by the supported parsers.",
+                     "No information found by these parsers does not prove the file contains no relevant information.",
+                     "This is not a full content examination."
+                 ]}
+            ))
             db.executemany(
                 "INSERT INTO artifacts(run_id, evidence_id, type, value, line_no, ts, data_json) VALUES(?,?,?,?,?,?,?)",
                 [(run_id, ev["evidence_id"], kind, value, line_no, timestamp, json.dumps(data))
