@@ -367,7 +367,10 @@ def parse_pcapng(path, max_bytes):
     limitations, interfaces = [], []
     total_read = packet_count = 0
     untimed_packet_numbers = set()
-    with tempfile.NamedTemporaryFile(prefix="tracedf-pcapng-", suffix=".pcap") as converted:
+    fd, converted_path = tempfile.mkstemp(prefix="tracedf-pcapng-", suffix=".pcap")
+    os.close(fd)
+    try:
+        with open(converted_path, "wb") as converted:
         with open(path, "rb") as source:
             first = source.read(12)
             total_read += len(first)
@@ -518,7 +521,7 @@ def parse_pcapng(path, max_bytes):
         if not packet_count:
             return {"artifacts": [], "limitations": limitations + ["No supported Ethernet Simple or Enhanced Packet Blocks were found."], "supported": False}
         converted.flush()
-        parsed = parse_classic_pcap(converted.name, max_bytes)
+        parsed = parse_classic_pcap(converted_path, max_bytes)
         if untimed_packet_numbers:
             parsed["artifacts"] = [
                 (*item[:3], None, *item[4:]) if len(item) >= 4 and item[2] in untimed_packet_numbers else item
