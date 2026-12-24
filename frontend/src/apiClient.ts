@@ -329,6 +329,20 @@ export class TraceDfApi {
     return this.request("/api/evidence/" + encodeURIComponent(evidenceId) + "/verify", { method: "POST" });
   }
 
+  async verifyComparisonCopy(evidenceId: string, file: File): Promise<{
+    evidence_id: string; comparison_filename: string; comparison_size: number;
+    expected: Record<string, string | null>; actual: Record<string, string>;
+    compared_algorithms: string[]; mismatched_algorithms: string[];
+    match: boolean; status: "MATCH" | "MISMATCH"; checked_at: string;
+    comparison_copy_stored: false;
+  }> {
+    const body = new FormData();
+    body.set("file", file, file.name);
+    return this.request("/api/evidence/" + encodeURIComponent(evidenceId) + "/verify-copy", {
+      method: "POST", body,
+    });
+  }
+
   async getCaseManifest(caseId: string): Promise<ApiManifestDto> {
     return this.request("/api/cases/" + encodeURIComponent(caseId) + "/manifest");
   }
