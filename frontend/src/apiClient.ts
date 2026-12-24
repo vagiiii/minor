@@ -31,6 +31,7 @@ export interface ApiEvidenceDto {
   added_by?: string;
   added_at?: string;
   metadata?: Record<string, unknown>;
+  processing_job?: ApiProcessingJobDto;
 }
 
 export interface ApiVerificationDto {
