@@ -1,17 +1,19 @@
-"""OS resource and wall-clock limits for the isolated TRACE-DF worker.
+"""Resource limits and disposable-process execution for evidence parsers.
 
-These limits are defense in depth; the worker must also run in the hardened,
-network-disabled container defined in compose.yaml. This module intentionally
-does not claim a syscall/seccomp sandbox.
+Linux production workers additionally use the container seccomp profile, dropped
+capabilities, read-only root filesystem and disabled networking. Windows local
+development uses a spawned disposable process; it is not a substitute for the
+Linux production sandbox.
 """
+import multiprocessing
 import os
 import signal
 import threading
-import multiprocessing
+import time
 
 try:
     import resource
-except ImportError:  # pragma: no cover - Windows development hosts
+except ImportError:  # Windows development hosts
     resource = None
 
 
@@ -32,7 +34,7 @@ def _positive_env(name, default):
 def apply_worker_limits():
     """Apply hard OS limits before the worker starts accepting parser jobs."""
     if resource is None:
-        raise RuntimeError("OS resource limits are unavailable; isolated worker startup refused")
+        raise RuntimeError("OS resource limits are unavailable; use the hardened Linux worker container")
     limits = (
         ("TRACEDF_WORKER_CPU_SECONDS", resource.RLIMIT_CPU, 300),
         ("TRACEDF_WORKER_MEMORY_BYTES", resource.RLIMIT_AS, 768 * 1024 * 1024),
@@ -52,8 +54,10 @@ def apply_worker_limits():
 
 
 def run_with_timeout(callable_, *args, timeout_seconds=None, **kwargs):
-    """Run one parser call with a SIGALRM wall-clock deadline (Linux worker)."""
+    """Run with a hard deadline; Windows uses a disposable process."""
     timeout = timeout_seconds or _positive_env("TRACEDF_PARSER_TIMEOUT_SECONDS", 120)
+    if os.name == "nt":
+        return run_in_parser_process(callable_, *args, timeout_seconds=timeout, **kwargs)
     if threading.current_thread() is not threading.main_thread() or not hasattr(signal, "SIGALRM"):
         raise RuntimeError("parser timeout enforcement requires the isolated worker main thread")
 
@@ -74,29 +78,32 @@ def run_with_timeout(callable_, *args, timeout_seconds=None, **kwargs):
             signal.alarm(previous_alarm)
 
 
-def _parser_child(send_conn, callable_, args, kwargs):
+def _parser_child(send_conn, payload):
+    """Spawn-safe child entry point; payload uses cloudpickle for local callables."""
     try:
-        send_conn.send((True, callable_(*args, **kwargs)))
+        import cloudpickle
+        callable_, args, kwargs = cloudpickle.loads(payload)
+        result = callable_(*args, **kwargs)
+        send_conn.send((True, result))
     except BaseException as exc:
-        send_conn.send((False, (type(exc).__name__, str(exc)[:1000])))
+        try:
+            send_conn.send((False, (type(exc).__name__, str(exc)[:1000])))
+        except Exception:
+            pass
     finally:
         send_conn.close()
 
 
 def run_in_parser_process(callable_, *args, timeout_seconds=None, **kwargs):
-    """Execute a parser in a disposable forked process with a hard parent deadline.
+    """Execute one parser in a disposable process with a parent-enforced deadline."""
+    import cloudpickle
 
-    Drain the result pipe before joining: large parser results can exceed the OS
-    pipe buffer, so joining first can deadlock a child blocked in send().
-    """
-    import time
-
-    if os.name != "posix" or "fork" not in multiprocessing.get_all_start_methods():
-        raise RuntimeError("per-parser process isolation requires the Linux worker runtime")
     timeout = timeout_seconds or _positive_env("TRACEDF_PARSER_TIMEOUT_SECONDS", 120)
-    context = multiprocessing.get_context("fork")
+    method = "fork" if os.name == "posix" and "fork" in multiprocessing.get_all_start_methods() else "spawn"
+    context = multiprocessing.get_context(method)
     receive_conn, send_conn = context.Pipe(duplex=False)
-    process = context.Process(target=_parser_child, args=(send_conn, callable_, args, kwargs), daemon=True)
+    payload = cloudpickle.dumps((callable_, args, kwargs))
+    process = context.Process(target=_parser_child, args=(send_conn, payload), daemon=True)
     deadline = time.monotonic() + timeout
     process.start()
     send_conn.close()
@@ -104,17 +111,18 @@ def run_in_parser_process(callable_, *args, timeout_seconds=None, **kwargs):
         if not receive_conn.poll(timeout):
             raise ParserTimeoutError(f"parser process exceeded the {timeout}-second hard deadline")
         try:
-            ok, payload = receive_conn.recv()
+            ok, result = receive_conn.recv()
         except EOFError as exc:
-            raise RuntimeError(f"parser process exited without a complete result (exit code {process.exitcode})") from exc
-        remaining = max(0.0, deadline - time.monotonic())
-        process.join(remaining)
+            raise RuntimeError(
+                f"parser process exited without a complete result (exit code {process.exitcode})"
+            ) from exc
+        process.join(max(0.0, deadline - time.monotonic()))
         if process.is_alive():
             raise ParserTimeoutError(f"parser process exceeded the {timeout}-second hard deadline")
         if not ok:
-            error_name, message = payload
+            error_name, message = result
             raise RuntimeError(f"isolated parser failed ({error_name}): {message}")
-        return payload
+        return result
     finally:
         receive_conn.close()
         if process.is_alive():
