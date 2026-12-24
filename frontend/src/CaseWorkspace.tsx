@@ -15,7 +15,7 @@ import type { ApiArtifactDto, ApiProcessingRunDto } from "./apiClient";
 
 type EvidenceListItem = import("./models").EvidenceRecord & { isDraft: boolean };
 
-export type CaseSection = "overview" | "evidence" | "analysis" | "graph" | "timeline" | "agents" | "findings" | "reports" | "custody" | "audit";
+export type CaseSection = "overview" | "evidence" | "analysis" | "graph" | "timeline" | "agents" | "findings" | "reports" | "custody" | "audit" | "stories";
 const sections: { id: CaseSection; label: string; icon: typeof Activity }[] = [
   { id: "overview", label: "Overview", icon: Layers3 },
   { id: "evidence", label: "Evidence", icon: Fingerprint },
@@ -27,6 +27,7 @@ const sections: { id: CaseSection; label: string; icon: typeof Activity }[] = [
   { id: "reports", label: "Reports", icon: FileText },
   { id: "custody", label: "Chain of custody", icon: ShieldCheck },
   { id: "audit", label: "Case audit", icon: FileClock },
+  { id: "stories", label: "Case Stories", icon: FileText },
 ];
 
 const agentRoles = [
@@ -115,7 +116,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [llmNotice, setLlmNotice] = useState("");
   const [storyBusy, setStoryBusy] = useState(false);
   const [storyError, setStoryError] = useState("");
-  const [storyResult, setStoryResult] = useState<Awaited<ReturnType<NonNullable<typeof session>["api"]["createCaseStory"]>> | null>(null);
+  const [storyResult, setStoryResult] = useState<Awaited<ReturnType<NonNullable<NonNullable<typeof session>["api"]>["createCaseStory"]>> | null>(null);
   const [storyPlaying, setStoryPlaying] = useState(false);
   const [storyChapterIndex, setStoryChapterIndex] = useState(0);
   const [storyHistoricalIds, setStoryHistoricalIds] = useState<number[]>([]);
@@ -1076,6 +1077,30 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
             <section className="panel case-overview-panel"><div className="panel-header"><div><div className="panel-kicker">CASE MODULES <span>01.02</span></div><h2>Continue investigation</h2></div><ArrowUpRight size={16} /></div><div className="case-module-quicklinks">{sections.filter((entry) => entry.id !== "overview").slice(0, 6).map((entry) => { const Icon = entry.icon; return <button key={entry.id} onClick={() => navigateSection(entry.id)}><Icon size={16} /><span>{entry.label}</span><ChevronRight size={14} /></button>; })}</div></section>
           </div>
         </>}
+        {section === "stories" && <section className="panel case-module-panel">
+          <div className="panel-header"><div><div className="panel-kicker">SOURCE-BACKED INVESTIGATION NARRATIVE <span>11.01</span></div><h2>Case Stories</h2></div><FileText size={18}/></div>
+          <p className="module-panel-description">Compile a chronological narrative from this case's recorded background, evidence acquisition and completed parser artifacts. Every chapter carries source references and limitations. Historical context remains a separate chapter, never active-case evidence.</p>
+          {session?.mode === "api" && session.api ? <>
+            <div className="module-modal-actions">
+              <button type="button" className="button-primary" disabled={storyBusy} onClick={()=>void generateCaseStory()}>{storyBusy?"Compiling source-backed story…":"Generate Case Story"}</button>
+              {storyPlaying ? <button type="button" className="secondary-button" onClick={stopStoryNarration}>Stop narration</button>
+                : <button type="button" className="secondary-button" disabled={!storyChapters.length} onClick={()=>speakStoryChapter(storyChapterIndex)}>Narrate chapters</button>}
+            </div>
+            <p className="module-footnote">Narration uses your browser's local speech synthesis. It is not a downloadable audio recording, and voice availability depends on the device/browser.</p>
+            {storyError&&<p className="login-error" role="alert">{storyError}</p>}
+            {storyResult&&<>
+              <div className="module-callout"><ShieldCheck size={16}/><div><strong>Deterministic source compilation.</strong><span>{storyResult.generation_method}. This is not an LLM-generated account. Missing facts are not inferred.</span></div></div>
+              <div className="module-record-list">{storyChapters.map((chapter,index)=><article className="module-callout" key={chapter.chapter_id}>
+                <div><strong>{index+1}. {chapter.title}</strong><span>{chapter.narration_text}</span>
+                  <span>Sources: {chapter.sources.length ? chapter.sources.map((source)=>String(source.evidence_id??source.artifact_id??source.label??source.type??"reference")).join(", ") : "No source references available"}</span>
+                  {chapter.limitations.map((limitation)=><span key={limitation}>Limitation: {limitation}</span>)}
+                  <button type="button" className="secondary-button" onClick={()=>speakStoryChapter(index)}>Narrate this chapter</button>
+                </div>
+              </article>)}</div>
+              <p className="module-footnote">{storyResult.limitations.join(" ")}</p>
+            </>}
+          </> : <EmptyCaseState title="Connect an investigator API session" detail="Case Stories use server-authorized evidence and historical records. Local demo fixtures are not represented as verified forensic narratives."/>}
+        </section>}
         {section === "evidence" && <section className="panel case-module-panel">
           <div className="panel-header"><div><div className="panel-kicker">CASE EVIDENCE REGISTER <span>02.01</span></div><h2>Evidence locker</h2></div><div className="case-evidence-actions"><span className="module-record-count">{visibleEvidence.length} RECORDS</span><button ref={evidenceTriggerRef} className="button-primary" onClick={()=>{setUploadError("");setUploadNotice("");setShowEvidenceForm(true);}}><Plus size={14}/> {session?.mode==="api"?"Upload evidence":"Add evidence draft"}</button></div></div>
           <label className="module-search case-evidence-search"><ScanSearch size={15}/><input value={query} onChange={(event)=>setQuery(event.target.value)} placeholder="Search this case's evidence" aria-label="Search this case's evidence"/></label>
