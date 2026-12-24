@@ -542,6 +542,42 @@ def test_historical_case_catalog_requires_sources_and_auth(client, admin_token, 
     assert any(item["id"] == reference_id for item in listed.get_json()["items"])
 
 
+
+def test_historical_profile_fields_are_validated_and_returned(client, admin_token, reviewer_token):
+    payload = {
+        "title": "Synthetic structured profile",
+        "jurisdiction": "India",
+        "case_year": 2022,
+        "category": "digital evidence",
+        "procedural_status": "Synthetic fixture; not a real case",
+        "summary": "A synthetic profile for schema validation.",
+        "narrative": "No real persons or events are described.",
+        "source_refs": [{"label": "Synthetic fixture", "url": "https://example.test/synthetic"}],
+        "profile": {
+            "background": "Synthetic background",
+            "people_roles": [{"role": "investigator", "status": "fictional"}],
+            "agencies": ["Synthetic test agency"],
+            "evidence_categories": ["email"],
+            "chronology": [{"date": "2022-01-01", "event": "Synthetic event"}],
+            "court_proceedings": [],
+            "outcome": "No real proceeding",
+            "forensic_lessons": ["Preserve original evidence"],
+            "unresolved_questions": ["None; synthetic fixture"],
+        },
+    }
+    created = client.post("/api/historical-cases", json=payload, headers=headers(admin_token))
+    assert created.status_code == 201, created.get_json()
+    reference_id = created.get_json()["id"]
+    assert created.get_json()["profile"]["people_roles"][0]["status"] == "fictional"
+    read = client.get(f"/api/historical-cases/{reference_id}", headers=headers(reviewer_token))
+    assert read.status_code == 200
+    assert read.get_json()["profile"]["chronology"][0]["event"] == "Synthetic event"
+
+    invalid = dict(payload)
+    invalid["profile"] = {"chronology": "not a list"}
+    rejected = client.post("/api/historical-cases", json=invalid, headers=headers(admin_token))
+    assert rejected.status_code == 400
+
 def test_historical_candidates_are_case_scoped_and_never_auto_linked(client, admin_token):
     case_id = create_case(client, admin_token, "Phishing email investigation")
     reference = client.post(
