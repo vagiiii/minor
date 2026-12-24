@@ -31,7 +31,7 @@ export interface ApiEvidenceDto {
   added_by?: string;
   added_at?: string;
   metadata?: Record<string, unknown>;
-  processing_job?: ApiProcessingJobDto;
+  processing_job?: { job_id: string; status: "queued"; profile: "full" };
 }
 
 export interface ApiVerificationDto {
