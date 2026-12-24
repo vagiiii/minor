@@ -249,6 +249,61 @@ def test_upload_hash_verification_and_custody_chain(client, admin_token):
     assert chain.get_json()["valid"] is True
 
 
+
+def test_reuploaded_comparison_copy_verification_is_separate_and_audited(client, admin_token):
+    case_id = create_case(client, admin_token)
+    original = b"original forensic evidence bytes"
+    evidence = upload_text(client, admin_token, case_id, original).get_json()
+    evidence_id = evidence["evidence_id"]
+
+    matching = client.post(
+        f"/api/evidence/{evidence_id}/verify-copy",
+        data={"file": (io.BytesIO(original), "comparison-copy.bin")},
+        headers=headers(admin_token),
+        content_type="multipart/form-data",
+    )
+    assert matching.status_code == 200, matching.get_json()
+    assert matching.get_json()["status"] == "MATCH"
+    assert matching.get_json()["match"] is True
+    assert matching.get_json()["comparison_copy_stored"] is False
+
+    mismatching = client.post(
+        f"/api/evidence/{evidence_id}/verify-copy",
+        data={"file": (io.BytesIO(b"different bytes"), "comparison-copy.bin")},
+        headers=headers(admin_token),
+        content_type="multipart/form-data",
+    )
+    assert mismatching.status_code == 200, mismatching.get_json()
+    assert mismatching.get_json()["status"] == "MISMATCH"
+    assert mismatching.get_json()["mismatched_algorithms"] == ["sha256", "sha1", "md5"]
+
+    # Re-upload verification must not mutate the stored-original verification state.
+    stored_check = client.post(f"/api/evidence/{evidence_id}/verify", headers=headers(admin_token))
+    assert stored_check.status_code == 200
+    assert stored_check.get_json()["status"] == "verified"
+
+    events = client.get(f"/api/evidence/{evidence_id}/custody", headers=headers(admin_token))
+    actions = [event["action"] for event in events.get_json()]
+    assert "comparison_copy_match" in actions
+    assert "comparison_copy_mismatch" in actions
+
+
+def test_reuploaded_comparison_copy_verification_rejects_missing_or_empty_file(client, admin_token):
+    case_id = create_case(client, admin_token)
+    evidence = upload_text(client, admin_token, case_id, b"original").get_json()
+    evidence_id = evidence["evidence_id"]
+
+    missing = client.post(f"/api/evidence/{evidence_id}/verify-copy", headers=headers(admin_token))
+    assert missing.status_code == 400
+    empty = client.post(
+        f"/api/evidence/{evidence_id}/verify-copy",
+        data={"file": (io.BytesIO(b""), "empty.bin")},
+        headers=headers(admin_token),
+        content_type="multipart/form-data",
+    )
+    assert empty.status_code == 400
+
+
 def test_processing_outputs_artifacts_timeline_correlation_and_graph(client, admin_token):
     case_id = create_case(client, admin_token)
     sample = b"2025-01-02T03:04:05Z 198.51.100.25 analyst@example.test https://example.test/path\n"
