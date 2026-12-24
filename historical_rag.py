@@ -119,6 +119,17 @@ def historical_graphrag(case_id):
     query = (active_text + " " + question).strip()
     if len(query) < 8:
         return err("the active case has insufficient context for semantic retrieval", 422)
+    # Historical profiles are curated public references, but the active-case
+    # query may contain sensitive indicators. Require explicit opt-in before
+    # sending any active-case-derived text to an embedding endpoint.
+    if body.get("include_active_case_context") is not True:
+        return jsonify({
+            "case_id": case_id, "retrieval_method": "not_run_privacy_consent_required",
+            "embedding_model": _embedding_settings()[1], "retrieved_cases": [],
+            "graph": {"nodes": [], "edges": []}, "synthesis": None,
+            "limitations": ["Active-case text and indicators were not sent to the embedding service.",
+                            "Explicit investigator opt-in is required before semantic comparison."],
+        })
     try:
         query_vector = _embed(query)
         ranked = []
