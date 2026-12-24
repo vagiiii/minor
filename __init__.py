@@ -1,4 +1,6 @@
 import os
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 import click
@@ -22,6 +24,8 @@ def create_app(config=None):
         MAX_TEXT_BYTES=50 * 1024 * 1024,
         CORS_ORIGIN=os.environ.get("TRACEDF_CORS_ORIGIN"),
         REQUIRE_EVIDENCE_ENCRYPTION=os.environ.get("TRACEDF_REQUIRE_EVIDENCE_ENCRYPTION", "false").lower() == "true",
+        EMBEDDED_WORKER=config.get("EMBEDDED_WORKER", os.environ.get("TRACEDF_EMBEDDED_WORKER", "true").lower() == "true"),
+        WORKER_POLL_SECONDS=int(config.get("WORKER_POLL_SECONDS", os.environ.get("TRACEDF_WORKER_POLL_SECONDS", "2"))),
     )
     app.config.update({k: v for k, v in config.items() if k not in ("DATA_DIR", "DB_PATH", "QUARANTINE_DIR")})
     if app.config["REQUIRE_EVIDENCE_ENCRYPTION"] and load_key() is None:
@@ -320,5 +324,26 @@ def create_app(config=None):
         )
         db.commit()
         click.echo(f"Revoked {cursor.rowcount} token(s) for {username}.")
+
+
+    # Start the durable queue consumer with the application for local/single-process
+    # deployments. Tests can disable it; Flask's reloader parent must not spawn it.
+    reloader_parent = app.debug and os.environ.get("WERKZEUG_RUN_MAIN") != "true"
+    if app.config["EMBEDDED_WORKER"] and not app.testing and not reloader_parent:
+        worker_thread = app.extensions.get("tracedf_embedded_worker")
+        if worker_thread is None or not worker_thread.is_alive():
+            def _worker_main():
+                from .processing_worker import run_worker
+                while True:
+                    try:
+                        run_worker(app, poll_seconds=app.config["WORKER_POLL_SECONDS"], apply_limits=False)
+                    except Exception:
+                        app.logger.exception("Embedded TRACE-DF processing worker stopped; restarting.")
+                        time.sleep(max(1, app.config["WORKER_POLL_SECONDS"]))
+            worker_thread = threading.Thread(
+                target=_worker_main, name="tracedf-processing-worker", daemon=True
+            )
+            app.extensions["tracedf_embedded_worker"] = worker_thread
+            worker_thread.start()
 
     return app
