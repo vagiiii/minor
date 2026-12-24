@@ -9,7 +9,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from flask import Blueprint, jsonify, request
 
-from .auth import require_role
+from .auth import has_case_access, require_role
 from .cases import get_case
 from .db import get_db
 from .util import err, now_iso, norm_ts, sha256_hex
@@ -356,3 +356,66 @@ def graph():
                     "truncated": truncated, "limits": {"nodes_returned": 500, "edges_returned": 1000,
                     "indicator_rows_scanned": 10000, "gps_rows_scanned": 10000},
                     "note": "Only exact indicators and GPS coordinates shared by 2+ evidence items are drawn. Matches require investigator review. Results are bounded; truncated results require narrower case scope or filters."})
+
+@bp.post("/correlation/cross-case")
+@require_role()
+def cross_case_correlation():
+    """Compare selected cases without ever reading cases the caller cannot access."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return err("JSON request body is required")
+    case_ids = body.get("case_ids")
+    if (not isinstance(case_ids, list) or not 2 <= len(case_ids) <= 10
+            or any(not isinstance(item, str) or not item.strip() for item in case_ids)
+            or len(set(case_ids)) != len(case_ids)):
+        return err("case_ids must contain 2 to 10 distinct case identifiers")
+    db = get_db()
+    # Fail closed before retrieving any artifact data. Do not reveal which case
+    # failed authorization or whether an inaccessible case exists.
+    for case_id in case_ids:
+        if not get_case(db, case_id) or not has_case_access(db, __import__("flask").g.user,
+                                                             __import__("flask").g.role, case_id):
+            return err("one or more selected cases are unavailable", 404)
+
+    grouped = defaultdict(list)
+    for case_id in case_ids:
+        for (kind, value), occurrences in shared_indicators(db, case_id).items():
+            for occurrence in occurrences:
+                grouped[(kind, value)].append({
+                    "case_id": case_id,
+                    "evidence_id": occurrence["evidence_id"],
+                    "run_id": occurrence["run_id"],
+                    "line_no": occurrence["first_line"],
+                    "original_value": occurrence["original_value"],
+                })
+    candidates = []
+    for (kind, value), occurrences in sorted(grouped.items()):
+        related_cases = sorted({item["case_id"] for item in occurrences})
+        if len(related_cases) < 2:
+            continue
+        candidates.append({
+            "correlation_id": "XCASE-" + sha256_hex(
+                "|".join([kind, value] + related_cases).encode()
+            )[:12].upper(),
+            "indicator_type": kind,
+            "normalized_value": value,
+            "case_ids": related_cases,
+            "case_count": len(related_cases),
+            "occurrences": sorted(occurrences, key=lambda item: (
+                item["case_id"], item["evidence_id"], item["line_no"] or 0
+            )),
+            "status": "requires_review",
+            "method": "validated_normalized_indicator_match",
+            "limitations": [
+                "A shared indicator is a correlation lead, not proof of common ownership, attribution, causation or case linkage.",
+                "Every occurrence must be checked against its original evidence and acquisition provenance.",
+                "Only the explicitly selected, currently accessible cases and their latest completed runs were compared.",
+            ],
+        })
+    return jsonify({
+        "selected_case_ids": case_ids,
+        "count": len(candidates),
+        "candidates": candidates[:200],
+        "truncated": len(candidates) > 200,
+        "limits": {"selected_cases": 10, "returned_candidates": 200},
+    })
