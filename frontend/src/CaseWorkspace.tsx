@@ -113,6 +113,12 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [llmBusy, setLlmBusy] = useState(false);
   const [llmError, setLlmError] = useState("");
   const [llmNotice, setLlmNotice] = useState("");
+  const [storyBusy, setStoryBusy] = useState(false);
+  const [storyError, setStoryError] = useState("");
+  const [storyResult, setStoryResult] = useState<Awaited<ReturnType<NonNullable<typeof session>["api"]["createCaseStory"]>> | null>(null);
+  const [storyPlaying, setStoryPlaying] = useState(false);
+  const [storyChapterIndex, setStoryChapterIndex] = useState(0);
+  const [storyHistoricalIds, setStoryHistoricalIds] = useState<number[]>([]);
   const [reportSections, setReportSections] = useState<string[]>(["Case scope", "Evidence register", "Analysis and timeline", "Investigator-reviewed findings"]);
   const [reportNote, setReportNote] = useState("");
   const [reportPreviewReady, setReportPreviewReady] = useState(false);
@@ -338,6 +344,43 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     setFindingConfidence(suggestion.confidence);
     setFindingNotice("Agent observation copied into an editable finding draft. This is not a finding yet: inspect the original evidence and rewrite or discard unsupported wording before saving.");
     onNavigate("/cases/" + encodeURIComponent(caseId) + "/findings");
+  };
+
+  const generateCaseStory = async () => {
+    if (!session?.api || session.mode !== "api" || storyBusy) return;
+    setStoryBusy(true); setStoryError(""); setStoryResult(null); setStoryPlaying(false);
+    try {
+      const result = await session.api.createCaseStory([caseId], storyHistoricalIds);
+      setStoryResult(result); setStoryChapterIndex(0);
+    } catch (cause) {
+      setStoryError(cause instanceof Error ? cause.message : "Could not compile the source-grounded case story.");
+    } finally { setStoryBusy(false); }
+  };
+
+  const storyChapters = storyResult ? [
+    ...storyResult.cases.flatMap((entry) => entry.chapters),
+    ...storyResult.historical_chapters,
+  ] : [];
+  const speakStoryChapter = (index: number) => {
+    if (!storyChapters.length || !("speechSynthesis" in window)) {
+      setStoryError("This browser does not support local speech narration.");
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const chapter = storyChapters[index];
+    if (!chapter) return;
+    const utterance = new SpeechSynthesisUtterance(chapter.narration_text);
+    utterance.rate = 1;
+    utterance.onend = () => {
+      if (index + 1 < storyChapters.length) speakStoryChapter(index + 1);
+      else setStoryPlaying(false);
+    };
+    utterance.onerror = () => { setStoryPlaying(false); setStoryError("Browser narration could not finish this chapter."); };
+    setStoryChapterIndex(index); setStoryPlaying(true); window.speechSynthesis.speak(utterance);
+  };
+  const stopStoryNarration = () => {
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    setStoryPlaying(false);
   };
 
   const executeCaseAgent = async () => {
