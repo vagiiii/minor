@@ -116,15 +116,36 @@ def restore_to_staging(backup_path, key, staging_dir):
 
 
 def _validate_members(tar):
-    root = os.path.abspath("/safe-root")
+    seen = set()
+    required = {"database.sqlite3", "manifest.json"}
+    found = set()
     for member in tar.getmembers():
-        name = member.name.replace("\\\\", "/")
-        if name.startswith("/") or any(part == ".." for part in name.split("/")):
+        # Treat both POSIX and Windows separators as path separators before
+        # validation, regardless of the host running the restore.
+        name = member.name.replace("\\\\", "/").replace("\\", "/")
+        parts = name.split("/")
+        if (not name or name.startswith("/") or
+                (len(name) >= 2 and name[1] == ":") or
+                any(part in ("", ".", "..") for part in parts)):
             raise ValueError("unsafe path in backup archive")
-        if not (name == "database.sqlite3" or name == "manifest.json" or name == "evidence" or name.startswith("evidence/")):
+        if name in seen:
+            raise ValueError("duplicate path in backup archive")
+        seen.add(name)
+        if not (name in required or name == "evidence" or name.startswith("evidence/")):
             raise ValueError("unexpected backup archive member")
-        if member.issym() or member.islnk() or member.isdev():
+        if member.issym() or member.islnk() or member.isdev() or member.isfifo():
             raise ValueError("links and special files are not allowed in backup archives")
+        if name in required:
+            if not member.isfile():
+                raise ValueError("required backup member must be a regular file")
+            found.add(name)
+        elif name == "evidence":
+            if not member.isdir():
+                raise ValueError("evidence root must be a directory")
+        elif not (member.isfile() or member.isdir()):
+            raise ValueError("unsupported evidence backup member type")
+    if found != required:
+        raise ValueError("backup archive is missing required database or manifest")
 
 
 def _sha256(path):
