@@ -13,7 +13,7 @@ sudo install -d -o root -g tracedf -m 0750 /etc/trace-df
 sudo install -d -o tracedf -g tracedf -m 0700 /var/backups/trace-df
 ```
 
-Install Python 3.12, a C compiler/build dependencies required by pinned Python packages, Caddy, and espeak-ng from the OS package manager. Deploy the repository at `/opt/trace-df`, create its virtual environment, and install the pinned `requirements.txt`. Build the frontend using the checked-in lockfile and publish the resulting static assets to `/var/www/trace-df`.
+Install Python 3.12, a C compiler/build dependencies required by pinned Python packages, Caddy, and espeak-ng from the OS package manager. Create `/opt/trace-df` as the deployment parent and check out this repository into `/opt/trace-df/minor` (the Python package directory must therefore be `/opt/trace-df/minor`, matching `minor.wsgi:app` and `PYTHONPATH=/opt/trace-df` in the units). Create the virtual environment at `/opt/trace-df/.venv`, install `/opt/trace-df/minor/requirements.txt`, and build the frontend from `/opt/trace-df/minor/frontend` using its checked-in lockfile. Publish the resulting static assets to `/var/www/trace-df`.
 
 ## 2. Configuration and secret handling
 
@@ -89,7 +89,7 @@ Only enable HSTS after HTTPS and all required subdomains have been verified. Res
 Configure `TRACEDF_BACKUP_DIR=/var/backups/trace-df`, the encryption key, and an approved retention period in `backup.env`. Install and enable the supplied timer:
 
 ```sh
-sudo cp deploy/tracedf-backup.service deploy/tracedf-backup.timer /etc/systemd/system/
+sudo cp /opt/trace-df/minor/deploy/tracedf-backup.service /opt/trace-df/minor/deploy/tracedf-backup.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now tracedf-backup.timer
 sudo systemctl start tracedf-backup.service
@@ -105,8 +105,8 @@ Perform a recovery drill on a clean, isolated host: recover the escrowed key; ve
 From the application root, using a protected terminal and a passphrase supplied by a password manager:
 
 ```sh
-flask --app minor:create_app create-key-escrow --key-id evidence-key-2026 --output /secure/offline/trace-df-key-escrow.json
-flask --app minor:create_app recover-key-escrow /secure/offline/trace-df-key-escrow.json --output /secure/recovery/evidence-key.txt
+/opt/trace-df/.venv/bin/flask --app minor:create_app create-key-escrow --key-id evidence-key-2026 --output /secure/offline/trace-df-key-escrow.json
+/opt/trace-df/.venv/bin/flask --app minor:create_app recover-key-escrow /secure/offline/trace-df-key-escrow.json --output /secure/recovery/evidence-key.txt
 ```
 
 The passphrase must be at least 16 characters. Keep the bundle and passphrase in separate control domains. Validate recovery in a separate environment and never print or paste recovered key material into a ticket, chat or shell command.
@@ -121,7 +121,7 @@ Configure `TRACEDF_AUDIT_ANCHOR_URL` to a separately administered HTTPS receiver
 4. Return JSON containing the exact `chain_tip` it durably accepted and a receiver-generated receipt identifier/time.
 5. Provide a separate read/verification procedure so an auditor can compare the locally stored receipt and checkpoint against the receiver's independent record.
 
-Run `flask --app minor:create_app anchor-audit-chain` only after the receiver is independently deployed and tested. A successful HTTP response alone is not an independent trust anchor; verify receiver persistence and administrative separation.
+Run `/opt/trace-df/.venv/bin/flask --app minor:create_app anchor-audit-chain` only after the receiver is independently deployed and tested. A successful HTTP response alone is not an independent trust anchor; verify receiver persistence and administrative separation.
 
 ## 8. Accessibility and release acceptance
 
