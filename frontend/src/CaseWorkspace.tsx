@@ -132,6 +132,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [historicalLinkBusy, setHistoricalLinkBusy] = useState(false);
   const [historicalNotice, setHistoricalNotice] = useState("");
   const [semanticQuestion, setSemanticQuestion] = useState("");
+  const [semanticPrivacyConsent, setSemanticPrivacyConsent] = useState(false);
   const [semanticBusy, setSemanticBusy] = useState(false);
   const [semanticError, setSemanticError] = useState("");
   const [semanticResult, setSemanticResult] = useState<Record<string, unknown> | null>(null);
@@ -387,7 +388,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     if (!session?.api || !semanticQuestion.trim() || semanticBusy) return;
     setSemanticBusy(true); setSemanticError(""); setSemanticResult(null);
     try {
-      const result = await session.api.runHistoricalGraphRag(caseId, semanticQuestion.trim());
+      const result = await session.api.runHistoricalGraphRag(caseId, semanticQuestion.trim(), semanticPrivacyConsent);
       setSemanticResult(result as unknown as Record<string, unknown>);
     } catch (cause) {
       setSemanticError(cause instanceof Error ? cause.message : "Semantic retrieval is unavailable.");
@@ -1160,7 +1161,8 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
             <label>Investigation question
               <textarea rows={3} value={semanticQuestion} onChange={(event)=>setSemanticQuestion(event.target.value)} placeholder="Which historical cases discuss similar evidence types, legal issues or forensic methods?"/>
             </label>
-            <button type="button" className="secondary-button" disabled={semanticBusy||!semanticQuestion.trim()} onClick={()=>void runHistoricalSemanticSearch()}>{semanticBusy?"Retrieving semantic context…":"Run semantic GraphRAG"}</button>
+            <button type="button" className="secondary-button" disabled={semanticBusy||!semanticQuestion.trim()||!semanticPrivacyConsent} onClick={()=>void runHistoricalSemanticSearch()}>{semanticBusy?"Retrieving semantic context…":"Run semantic GraphRAG"}</button>
+            <label className="module-footnote"><input type="checkbox" checked={semanticPrivacyConsent} onChange={(event)=>setSemanticPrivacyConsent(event.target.checked)}/> I authorize sending this case's title, description and extracted indicators to the configured embedding service for this comparison. Use a trusted, institution-approved endpoint only.</label>
           </div></div>
           {semanticError&&<p className="login-error" role="alert">{semanticError}</p>}
           {semanticResult&&<article className="module-callout"><div>
