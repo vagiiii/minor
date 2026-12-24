@@ -142,19 +142,50 @@ def render_case_story_audio():
     if not isinstance(body, dict):
         return err("JSON request body is required")
     case_ids, text_value, sources = body.get("case_ids"), body.get("text"), body.get("sources", [])
+    history_ids = body.get("historical_case_ids", [])
     if (not isinstance(case_ids, list) or not 1 <= len(case_ids) <= 5
             or any(not isinstance(value, str) or not value.strip() for value in case_ids)
             or len(set(case_ids)) != len(case_ids)):
         return err("case_ids must contain 1 to 5 distinct case identifiers")
     if not isinstance(text_value, str) or not text_value.strip() or len(text_value) > 30000:
         return err("text must contain 1 to 30,000 characters")
-    if (not isinstance(sources, list) or len(sources) > 1000
+    if (not isinstance(sources, list) or not 1 <= len(sources) <= 1000
             or any(not isinstance(source, dict) for source in sources)):
-        return err("sources must be a list of at most 1,000 source references")
+        return err("sources must contain 1 to 1,000 source references")
+    if (not isinstance(history_ids, list) or len(history_ids) > 10
+            or any(type(value) is not int or value < 1 for value in history_ids)):
+        return err("historical_case_ids must contain up to 10 positive identifiers")
     db = get_db()
     for case_id in case_ids:
         if not get_case(db, case_id) or not has_case_access(db, g.user, g.role, case_id):
             return err("one or more selected cases are unavailable", 404)
+    # Do not accept arbitrary caller-supplied source identifiers: each reference
+    # must resolve to a record in the authorized case or a selected public profile.
+    allowed_evidence, allowed_artifacts, allowed_case_refs, allowed_urls = set(), set(), set(), set()
+    for case_id in case_ids:
+        allowed_case_refs.add(case_id)
+        allowed_evidence.update(row["evidence_id"] for row in db.execute(
+            "SELECT evidence_id FROM evidence WHERE case_id=? AND deleted_at IS NULL", (case_id,)))
+        allowed_artifacts.update(str(row["id"]) for row in db.execute(
+            "SELECT a.id FROM artifacts a JOIN evidence e ON e.evidence_id=a.evidence_id WHERE e.case_id=? AND e.deleted_at IS NULL",
+            (case_id,)))
+    for history_id in history_ids:
+        row = db.execute("SELECT source_refs_json FROM historical_cases WHERE id=?", (history_id,)).fetchone()
+        if row is None:
+            return err("one or more selected historical references are unavailable", 404)
+        allowed_urls.update(source.get("url") for source in json.loads(row["source_refs_json"]) if isinstance(source, dict))
+    for source in sources:
+        if source.get("type") == "case_record":
+            if source.get("case_id") not in allowed_case_refs:
+                return err("audio source reference is outside the selected case scope", 403)
+        elif source.get("type") == "evidence_acquisition":
+            if source.get("evidence_id") not in allowed_evidence:
+                return err("audio source reference is outside the selected case scope", 403)
+        elif source.get("type") == "processing_artifact":
+            if str(source.get("artifact_id")) not in allowed_artifacts or source.get("evidence_id") not in allowed_evidence:
+                return err("audio source reference is outside the selected case scope", 403)
+        elif source.get("url") not in allowed_urls:
+            return err("audio historical source was not selected for this story", 403)
     executable = shutil.which("espeak-ng") or shutil.which("espeak")
     if not executable:
         return err("Local TTS is unavailable. Install espeak-ng on the server to enable WAV export.", 503)
