@@ -241,6 +241,70 @@ def verify(evidence_id):
     return jsonify(check_integrity(db, ev, g.user)) if can_access_evidence(db, ev) else err("resource not found", 404)
 
 
+@bp.post("/<evidence_id>/verify-copy")
+@require_role(*WRITE, "reviewer")
+def verify_comparison_copy(evidence_id):
+    """Compare a newly supplied copy with acquisition fingerprints without storing it.
+
+    This is intentionally separate from /verify, which re-hashes the quarantined
+    original. The comparison upload is streamed, size-limited and discarded.
+    """
+    db = get_db()
+    ev = get_evidence(db, evidence_id)
+    if not can_access_evidence(db, ev):
+        return err("resource not found", 404)
+    comparison = request.files.get("file")
+    if comparison is None:
+        return err("multipart field 'file' is required")
+    digests = {
+        "sha256": hashlib.sha256(),
+        "sha1": hashlib.sha1(),
+        "md5": hashlib.md5(),
+    }
+    size = 0
+    for chunk in iter(lambda: comparison.stream.read(1 << 20), b""):
+        size += len(chunk)
+        if size > current_app.config["MAX_UPLOAD_BYTES"]:
+            return err("comparison copy exceeds the configured upload limit", 413,
+                       max_upload_bytes=current_app.config["MAX_UPLOAD_BYTES"])
+        for digest in digests.values():
+            digest.update(chunk)
+    if size == 0:
+        return err("comparison copy is empty")
+    actual = {name: digest.hexdigest() for name, digest in digests.items()}
+    expected = {name: ev[name] if name in ev.keys() else None for name in digests}
+    compared = [name for name, value in expected.items() if value]
+    mismatches = [name for name in compared if expected[name].lower() != actual[name].lower()]
+    match = bool(compared) and not mismatches
+    checked_at = now_iso()
+    record(db, ev["case_id"], evidence_id,
+           "comparison_copy_match" if match else "comparison_copy_mismatch", g.user, {
+               "comparison_filename": clean_name(comparison.filename),
+               "comparison_size": size,
+               "expected": expected,
+               "actual": actual,
+               "compared_algorithms": compared,
+               "mismatched_algorithms": mismatches,
+               "result": "match" if match else "mismatch",
+               "comparison_copy_stored": False,
+               "checked_at": checked_at,
+           })
+    db.commit()
+    return jsonify({
+        "evidence_id": evidence_id,
+        "comparison_filename": clean_name(comparison.filename),
+        "comparison_size": size,
+        "expected": expected,
+        "actual": actual,
+        "compared_algorithms": compared,
+        "mismatched_algorithms": mismatches,
+        "match": match,
+        "status": "MATCH" if match else "MISMATCH",
+        "checked_at": checked_at,
+        "comparison_copy_stored": False,
+    })
+
+
 @bp.get("/<evidence_id>/custody")
 @require_role()
 def custody(evidence_id):
