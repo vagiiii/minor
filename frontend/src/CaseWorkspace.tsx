@@ -1081,6 +1081,11 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
           <div className="panel-header"><div><div className="panel-kicker">SOURCE-BACKED INVESTIGATION NARRATIVE <span>11.01</span></div><h2>Case Stories</h2></div><FileText size={18}/></div>
           <p className="module-panel-description">Compile a chronological narrative from this case's recorded background, evidence acquisition and completed parser artifacts. Every chapter carries source references and limitations. Historical context remains a separate chapter, never active-case evidence.</p>
           {session?.mode === "api" && session.api ? <>
+            <label className="module-search">Historical case reference IDs (comma-separated)
+              <input type="text" inputMode="numeric" value={storyHistoricalIds.join(", ")}
+                onChange={(event)=>setStoryHistoricalIds([...new Set(event.target.value.split(",").map((value)=>Number(value.trim())).filter((value)=>Number.isSafeInteger(value)&&value>0))])}
+                placeholder="Optional: e.g. 1, 2" aria-label="Historical case reference IDs"/>
+            </label>
             <div className="module-modal-actions">
               <button type="button" className="button-primary" disabled={storyBusy} onClick={()=>void generateCaseStory()}>{storyBusy?"Compiling source-backed story…":"Generate Case Story"}</button>
               {storyPlaying ? <button type="button" className="secondary-button" onClick={stopStoryNarration}>Stop narration</button>
