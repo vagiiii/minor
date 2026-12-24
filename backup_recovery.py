@@ -7,6 +7,8 @@ import hashlib
 import json
 import os
 import sqlite3
+import stat
+import shutil
 import tarfile
 import tempfile
 from datetime import datetime, timezone
@@ -37,11 +39,19 @@ def create_backup(db_path, evidence_dir, destination, key, include_evidence=True
             "evidence_files": [],
         }
         if include_evidence and os.path.isdir(evidence_dir):
-            for root, _dirs, files in os.walk(evidence_dir):
+            for root, dirs, files in os.walk(evidence_dir, followlinks=False):
+                for name in list(dirs):
+                    if os.path.islink(os.path.join(root, name)):
+                        raise ValueError("evidence backup refuses symbolic-link directories")
                 for name in sorted(files):
                     full = os.path.join(root, name)
+                    info = os.lstat(full)
+                    if not stat.S_ISREG(info.st_mode):
+                        raise ValueError("evidence backup accepts regular files only")
+                    if info.st_size > 5 * 1024 * 1024 * 1024:
+                        raise ValueError("evidence file exceeds the 5 GiB backup limit")
                     rel = os.path.relpath(full, evidence_dir).replace(os.sep, "/")
-                    manifest["evidence_files"].append({"path": rel, "sha256": _sha256(full), "size": os.path.getsize(full)})
+                    manifest["evidence_files"].append({"path": rel, "sha256": _sha256(full), "size": info.st_size})
         manifest_path = os.path.join(work, "manifest.json")
         with open(manifest_path, "w", encoding="utf-8") as stream:
             json.dump(manifest, stream, sort_keys=True, separators=(",", ":"))
@@ -64,6 +74,7 @@ def verify_backup(backup_path, key):
                 _validate_members(tar)
                 manifest = json.load(tar.extractfile("manifest.json"))
                 _validate_manifest(manifest)
+                _validate_evidence_members(tar, manifest)
                 db_member = tar.extractfile("database.sqlite3")
                 db_path = os.path.join(work, "database.sqlite3")
                 with open(db_path, "wb") as target:
@@ -74,6 +85,7 @@ def verify_backup(backup_path, key):
                         target.write(chunk)
                 if _sha256(db_path) != manifest["database_sha256"]:
                     raise ValueError("database snapshot checksum mismatch")
+                _validate_sqlite_database(db_path)
                 for item in manifest.get("evidence_files", []):
                     member = tar.extractfile("evidence/" + item["path"])
                     if member is None:
@@ -98,7 +110,10 @@ def restore_to_staging(backup_path, key, staging_dir):
         with plaintext_path(backup_path, key) as plain:
             with tarfile.open(plain, "r:") as tar:
                 _validate_members(tar)
-                tar.extractall(work)
+                manifest = json.load(tar.extractfile("manifest.json"))
+                _validate_manifest(manifest)
+                _validate_evidence_members(tar, manifest)
+                _extract_validated_archive(tar, work)
         manifest_path = os.path.join(work, "manifest.json")
         with open(manifest_path, encoding="utf-8") as stream:
             manifest = json.load(stream)
@@ -106,6 +121,7 @@ def restore_to_staging(backup_path, key, staging_dir):
         db_path = os.path.join(work, "database.sqlite3")
         if _sha256(db_path) != manifest["database_sha256"]:
             raise ValueError("database snapshot checksum mismatch")
+        _validate_sqlite_database(db_path)
         for item in manifest.get("evidence_files", []):
             candidate = os.path.join(work, "evidence", item["path"])
             if not os.path.isfile(candidate) or _sha256(candidate) != item["sha256"]:
@@ -115,6 +131,46 @@ def restore_to_staging(backup_path, key, staging_dir):
         if os.path.isdir(os.path.join(work, "evidence")):
             shutil.copytree(os.path.join(work, "evidence"), os.path.join(staging_dir, "evidence"), dirs_exist_ok=True)
         return manifest
+
+
+def _validate_sqlite_database(path):
+    connection = sqlite3.connect("file:" + os.path.abspath(path) + "?mode=ro", uri=True)
+    try:
+        result = connection.execute("PRAGMA integrity_check").fetchone()
+        if not result or result[0] != "ok":
+            raise ValueError("SQLite integrity_check failed")
+    finally:
+        connection.close()
+
+
+def _validate_evidence_members(tar, manifest):
+    expected = {"evidence/" + item["path"] for item in manifest["evidence_files"]}
+    actual = set()
+    for member in tar.getmembers():
+        name = member.name.replace("\\\\", "/").replace("\\", "/")
+        if name.startswith("evidence/") and member.isfile():
+            actual.add(name)
+    if actual != expected:
+        raise ValueError("evidence archive entries do not exactly match the checksummed manifest")
+
+
+def _extract_validated_archive(tar, destination):
+    root = os.path.abspath(destination)
+    for member in tar.getmembers():
+        name = member.name.replace("\\\\", "/").replace("\\", "/")
+        target = os.path.abspath(os.path.join(root, *name.split("/")))
+        if os.path.commonpath((root, target)) != root:
+            raise ValueError("archive member escaped the restore staging directory")
+        if member.isdir():
+            os.makedirs(target, mode=0o700, exist_ok=True)
+            continue
+        source = tar.extractfile(member)
+        if source is None:
+            raise ValueError("archive member could not be read")
+        os.makedirs(os.path.dirname(target), mode=0o700, exist_ok=True)
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as output, source:
+            shutil.copyfileobj(source, output, length=1024 * 1024)
 
 
 def _validate_manifest(manifest):
