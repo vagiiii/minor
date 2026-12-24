@@ -507,6 +507,40 @@ def test_binary_capture_is_identified_but_not_parsed(client, admin_token):
 
 
 
+
+def test_key_escrow_round_trip_and_wrong_passphrase_rejection():
+    from minor.key_escrow import create_bundle, recover_bundle
+    import pytest
+    key = bytes(range(32))
+    bundle = create_bundle(key, "evidence-key-2026-01", "correct horse battery staple")
+    recovered, key_id = recover_bundle(bundle, "correct horse battery staple")
+    assert recovered == key
+    assert key_id == "evidence-key-2026-01"
+    with pytest.raises(Exception):
+        recover_bundle(bundle, "incorrect passphrase")
+
+
+def test_semantic_historical_graph_requires_case_access_and_embedding_service(client, admin_token, reviewer_token, monkeypatch):
+    from minor import historical_rag
+    case_id = create_case(client, admin_token, "Synthetic semantic test case")
+    denied = client.post(
+        f"/api/cases/{case_id}/historical-graphrag",
+        json={"question": "Compare forensic evidence categories"},
+        headers=headers(reviewer_token),
+    )
+    assert denied.status_code == 404
+    monkeypatch.setattr(historical_rag, "_embed", lambda value: [1.0, 0.0, 0.0])
+    allowed = client.post(
+        f"/api/cases/{case_id}/historical-graphrag",
+        json={"question": "Compare forensic evidence categories"},
+        headers=headers(admin_token),
+    )
+    assert allowed.status_code == 200
+    result = allowed.get_json()
+    assert result["retrieval_method"] == "local_embedding_plus_structured_graph"
+    assert "graph" in result and "retrieved_cases" in result
+
+
 def test_curated_historical_seed_is_idempotent_and_source_backed(app):
     from minor.db import get_db
     from minor.historical_seed import seed_historical_cases
