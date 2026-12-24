@@ -32,6 +32,22 @@ def _sources(row):
     return item
 
 
+def _profile_terms(item):
+    """Collect searchable text from the structured, curator-reviewed case profile."""
+    profile = item.get("profile") or {}
+    values = [
+        item.get("title", ""), item.get("jurisdiction", ""), item.get("category", ""),
+        item.get("procedural_status", ""), item.get("summary", ""), item.get("narrative", ""),
+    ]
+    for key in ("background", "people_roles", "agencies", "evidence_categories",
+                "chronology", "court_proceedings", "outcome", "forensic_lessons",
+                "unresolved_questions"):
+        value = profile.get(key)
+        if value:
+            values.append(json.dumps(value, ensure_ascii=False))
+    return " ".join(values)
+
+
 def _active_case_terms(db, case_id):
     case = get_case(db, case_id)
     if case is None:
@@ -75,10 +91,7 @@ def historical_candidates(case_id):
     ranked = []
     for row in db.execute("SELECT * FROM historical_cases"):
         item = _sources(row)
-        searchable = " ".join((
-            item["title"], item["jurisdiction"], item["category"],
-            item["procedural_status"], item["summary"], item["narrative"],
-        ))
+        searchable = _profile_terms(item)
         matches = sorted(terms & _tokens(searchable))
         if not matches:
             continue
