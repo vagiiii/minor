@@ -9,7 +9,7 @@ User=tracedf
 Group=tracedf
 WorkingDirectory=/opt/trace-df
 EnvironmentFile=/etc/trace-df/worker.env
-Environment=PYTHONPATH=/opt
+Environment=PYTHONPATH=/opt/trace-df
 Environment=TRACEDF_EMBEDDED_WORKER=false
 ExecStart=/opt/trace-df/.venv/bin/flask --app minor:create_app worker --poll-seconds 2
 Restart=on-failure
@@ -46,7 +46,7 @@ LimitAS=805306368
 LimitFSIZE=67108864
 LimitNOFILE=64
 LimitCORE=0
-ReadOnlyPaths=/opt/trace-df
+ReadOnlyPaths=/opt/trace-df/minor /opt/trace-df/.venv
 ReadWritePaths=/var/lib/trace-df/db /var/lib/trace-df/evidence /var/lib/trace-df/tmp
 InaccessiblePaths=/home /root /etc/ssh /run/secrets
 
