@@ -899,11 +899,14 @@ test("supports reduced-motion, forced-colors and 200 percent zoom without layout
   });
   await enterConnectedMode(page);
   await expect(page.getByRole("main")).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.evaluate(() => { document.documentElement.style.zoom = "2"; });
   await expect.poll(() => page.evaluate(() => ({
-    viewport: document.documentElement.clientWidth,
-    main: document.querySelector("main")?.getBoundingClientRect().width ?? 0,
+    viewport: window.innerWidth,
+    document: document.documentElement.scrollWidth,
   }))).toMatchObject({ viewport: 1280 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(1280);
   const focusable = page.locator("button:visible, a:visible, input:visible").first();
   await focusable.focus();
   await expect(focusable).toBeFocused();
