@@ -575,6 +575,30 @@ def test_historical_candidates_are_case_scoped_and_never_auto_linked(client, adm
     assert links.get_json()["items"] == []
 
 
+
+def test_case_stories_are_source_grounded_and_enforce_case_membership(client, admin_token, app):
+    case_id = create_case(client, admin_token, "Synthetic story case")
+    upload = upload_text(client, admin_token, case_id, b"synthetic story evidence\\n")
+    evidence_id = upload.get_json()["evidence_id"]
+    job_id = upload.get_json()["processing_job"]["job_id"]
+    from minor.processing_worker import process_next_job
+    assert process_next_job(app, job_id) is True
+
+    story = client.post("/api/case-stories", json={"case_ids": [case_id]},
+                        headers=headers(admin_token))
+    assert story.status_code == 200, story.get_json()
+    payload = story.get_json()
+    assert payload["generation_method"] == "deterministic_record_compilation"
+    assert payload["cases"][0]["evidence_count"] == 1
+    assert any(chapter["sources"] for chapter in payload["cases"][0]["chapters"])
+    assert payload["narration_supported_by_client"] is True
+    assert "no audio file is generated" in payload["narration_note"]
+
+    outsider = create_user_token(app, "story-outsider", "investigator")
+    denied = client.post("/api/case-stories", json={"case_ids": [case_id]},
+                         headers=headers(outsider))
+    assert denied.status_code == 404
+
 def test_historical_graph_requires_explicit_investigator_link(client, admin_token, reviewer_token):
     case_id = create_case(client, admin_token, "Synthetic incident involving credential phishing")
     reference = client.post(
