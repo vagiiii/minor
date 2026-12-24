@@ -336,7 +336,7 @@ def create_app(config=None):
                 from .processing_worker import run_worker
                 while True:
                     try:
-                        run_worker(app, poll_seconds=app.config["WORKER_POLL_SECONDS"], apply_limits=False)
+                        run_worker(app, poll_seconds=app.config["WORKER_POLL_SECONDS"], apply_limits=False, recover_on_start=False)
                     except Exception:
                         app.logger.exception("Embedded TRACE-DF processing worker stopped; restarting.")
                         time.sleep(max(1, app.config["WORKER_POLL_SECONDS"]))
