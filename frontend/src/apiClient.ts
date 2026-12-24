@@ -414,6 +414,10 @@ export class TraceDfApi {
     });
   }
 
+  async getHistoricalCase(referenceId: number): Promise<unknown> {
+    return this.request("/api/historical-cases/" + referenceId);
+  }
+
   async listHistoricalCases(query = ""): Promise<{ count: number; items: unknown[] }> {
     const suffix = query ? "?q=" + encodeURIComponent(query) : "";
     return this.request("/api/historical-cases" + suffix);
