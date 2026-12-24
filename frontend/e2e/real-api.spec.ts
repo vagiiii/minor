@@ -37,7 +37,7 @@ test("real Flask vertical slice: password login, case, evidence, integrity, proc
   await caseNavigation.getByRole("button", { name: "Forensic analysis" }).click();
   await expect(page.getByLabel("Evidence to process")).toBeVisible();
   await expect(page.getByText(/Automatic forensic processing completed/)).toBeVisible({ timeout: 180_000 });
-  await expect(page.getByText("198.51.100.42")).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByText("198.51.100.42", { exact: true })).toBeVisible({ timeout: 25_000 });
 
 });
 
