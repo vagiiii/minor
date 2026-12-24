@@ -304,6 +304,37 @@ def test_reuploaded_comparison_copy_verification_rejects_missing_or_empty_file(c
     assert empty.status_code == 400
 
 
+
+def test_cross_case_correlation_requires_membership_and_reports_source_occurrences(client, admin_token):
+    from minor.processing_worker import process_next_job
+
+    first_case = create_case(client, admin_token, "Synthetic case one")
+    second_case = create_case(client, admin_token, "Synthetic case two")
+    first = upload_text(client, admin_token, first_case, b"198.51.100.77 shared@example.test\\n").get_json()
+    second = upload_text(client, admin_token, second_case, b"203.0.113.10 shared@example.test\\n").get_json()
+
+    # Drain automatically created jobs for this deterministic test.
+    while process_next_job(app):
+        pass
+
+    response = client.post("/api/correlation/cross-case",
+        json={"case_ids": [first_case, second_case]}, headers=headers(admin_token))
+    assert response.status_code == 200, response.get_json()
+    payload = response.get_json()
+    assert payload["selected_case_ids"] == [first_case, second_case]
+    assert any(candidate["indicator_type"] == "email" and
+               candidate["case_count"] == 2 and
+               {item["evidence_id"] for item in candidate["occurrences"]} == {first["evidence_id"], second["evidence_id"]}
+               for candidate in payload["candidates"])
+
+    # Non-members cannot compare another investigator's case.
+    user_result = client.application.test_cli_runner().invoke(args=["create-user", "case-outsider", "investigator"])
+    outsider_token = user_result.output.strip()
+    outsider_case = create_case(client, outsider_token, "Outsider case")
+    forbidden = client.post("/api/correlation/cross-case",
+        json={"case_ids": [first_case, outsider_case]}, headers=headers(outsider_token))
+    assert forbidden.status_code == 404
+
 def test_processing_outputs_artifacts_timeline_correlation_and_graph(client, admin_token):
     case_id = create_case(client, admin_token)
     sample = b"2025-01-02T03:04:05Z 198.51.100.25 analyst@example.test https://example.test/path\n"
