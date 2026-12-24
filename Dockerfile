@@ -1,6 +1,7 @@
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app
 WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends espeak-ng && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system tracedf && useradd --system --gid tracedf --home-dir /nonexistent --shell /usr/sbin/nologin tracedf
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir --requirement requirements.txt
