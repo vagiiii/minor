@@ -15,14 +15,20 @@ from .storage_encryption import plaintext_path
 from .util import canon, now_iso, sha256_hex
 
 
-def process_next_job(app):
+def process_next_job(app, job_id=None):
     """Claim and execute one queued job. Returns True if a job was claimed."""
     with app.app_context():
         db = get_db()
         db.execute("BEGIN IMMEDIATE")
-        job = db.execute(
-            "SELECT * FROM processing_jobs WHERE status='queued' ORDER BY created_at, job_id LIMIT 1"
-        ).fetchone()
+        if job_id is None:
+            job = db.execute(
+                "SELECT * FROM processing_jobs WHERE status='queued' ORDER BY created_at, job_id LIMIT 1"
+            ).fetchone()
+        else:
+            job = db.execute(
+                "SELECT * FROM processing_jobs WHERE status='queued' AND job_id=?",
+                (job_id,),
+            ).fetchone()
         if job is None:
             db.commit()
             return False
