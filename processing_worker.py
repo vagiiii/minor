@@ -148,7 +148,7 @@ def recover_interrupted_jobs(app):
         return len(interrupted)
 
 
-def run_worker(app, poll_seconds=2, apply_limits=True):
+def run_worker(app, poll_seconds=2, apply_limits=True, recover_on_start=True):
     """Recover interrupted work, then continuously drain the durable queue.
 
     Embedded development mode skips process-wide rlimits because this worker shares
@@ -163,7 +163,7 @@ def run_worker(app, poll_seconds=2, apply_limits=True):
             "TRACE-DF embedded worker: parser isolation uses disposable child processes; "
             "process-wide OS limits are not applied to the web server."
         )
-    recovered = recover_interrupted_jobs(app)
+    recovered = recover_interrupted_jobs(app) if recover_on_start else 0
     if recovered:
         app.logger.warning("Requeued %s interrupted TRACE-DF processing job(s).", recovered)
     while True:
