@@ -347,13 +347,18 @@ def test_processing_outputs_artifacts_timeline_correlation_and_graph(client, adm
     run_ids = []
     for evidence in (first.get_json(), second.get_json()):
         run = client.post(
-            "/api/processing",
+            "/api/processing/enqueue",
             json={"evidence_id": evidence["evidence_id"], "profile": "full",
                   "options": {"assume_timezone": "UTC", "syslog_year": 2025}},
             headers=headers(admin_token),
         )
-        assert run.status_code == 201, run.get_json()
-        run_ids.append(run.get_json()["run_id"])
+        assert run.status_code == 202, run.get_json()
+        job_id = run.get_json()["job_id"]
+        from minor.processing_worker import process_next_job
+        assert process_next_job(client.application, job_id) is True
+        job_status = client.get(f"/api/processing/jobs/{job_id}", headers=headers(admin_token)).get_json()
+        assert job_status["status"] == "completed"
+        run_ids.append(job_status["run_id"])
 
     artifacts = client.get(
         f"/api/artifacts?run_id={run_ids[0]}",
@@ -419,7 +424,7 @@ def test_processing_jobs_are_persisted_claimed_and_completed(client, admin_token
     status = client.get(f"/api/processing/jobs/{job_id}", headers=headers(admin_token))
     assert status.status_code == 200
     assert status.get_json()["status"] == "queued"
-    assert process_next_job(app) is True
+    assert process_next_job(app, job_id) is True
 
     completed = client.get(f"/api/processing/jobs/{job_id}", headers=headers(admin_token))
     assert completed.status_code == 200
