@@ -50,7 +50,22 @@ The current `main` branch contains an initial Flask backend at the repository ro
 | Findings and reports | Source-linked finding drafts, submit/review decisions, reviewer attribution, persisted report snapshots and Markdown/JSON/PDF/DOCX exports | Unsigned draft only; no external digital signature or certification |
 | Frontend | React/TypeScript connected workspace with password sign-in, cases, evidence upload/verification, processing, timeline, graph, findings and report workflows | Demo mode remains explicitly separate; not yet merged into `main` |
 
-## 3. Technology stack
+## 3. Current development-branch additions
+
+The development branch contains additional functionality beyond the initial `main` snapshot:
+
+- **Automatic acquisition queue:** uploads create a durable SQLite processing job in the same database transaction as the acquisition and custody records. Local single-process Flask development starts an embedded queue consumer; hardened Compose deployment disables that embedded consumer and uses a separate restricted worker.
+- **Processing boundaries:** parser work runs in a disposable child process with a parent-enforced timeout. The dedicated Linux worker applies CPU, address-space, file-size and open-file limits. The local Windows development path cannot apply POSIX resource limits and must not be represented as equivalent to the hardened Linux deployment.
+- **Explainable triage:** a deterministic, rule-based priority assessment is stored with source-artifact references and human-review limitations. It is not an LLM output, probability, attribution or finding.
+- **Cross-case correlation:** investigators can select cases they are authorized to access. Results identify the source evidence and occurrences; exact matches remain investigative leads, not proof of a relationship.
+- **Historical reference catalogue:** the database seeds a small idempotent, source-cited starter set (an Indian Supreme Court digital/electronic-evidence reference and the U.S. *Riley v. California* mobile-search decision). Structured profiles record jurisdiction, procedural status, people/roles, agencies, evidence categories, chronology, proceedings, outcomes, lessons and unresolved questions. Historical context remains separate from live evidence.
+- **Historical links and comparisons:** candidate retrieval is lexical overlap, not semantic embeddings or GraphRAG. Links require an investigator rationale and reviewer decision, and access is checked against case membership.
+- **Case Stories:** the API compiles case background, acquisition and completed parser artifacts with source references and limitations. The browser can narrate returned chapter text using its local speech synthesis. This does not create downloadable audio and does not claim LLM-generated facts.
+- **Comparison-copy integrity:** a re-uploaded comparison file is hashed and compared with acquisition fingerprints; the copy itself is not retained.
+
+These additions are in active development and must pass the latest CI run before acceptance. They do not establish production readiness.
+
+## 4. Technology stack
 
 | Layer | Technology currently present |
 |---|---|
