@@ -521,7 +521,7 @@ def test_audio_narration_endpoint_requires_membership_and_local_engine(client, a
     monkeypatch.setattr(case_stories.shutil, "which", lambda _name: None)
     unavailable = client.post(
         "/api/case-stories/audio",
-        json={"case_ids": [case_id], "text": "Synthetic story text.", "sources": []},
+        json={"case_ids": [case_id], "text": "Synthetic story text.", "sources": [{"type": "case_record", "case_id": case_id}]},
         headers=headers(admin_token),
     )
     assert unavailable.status_code == 503
