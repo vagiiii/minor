@@ -146,8 +146,8 @@ def render_case_story_audio():
             or any(not isinstance(value, str) or not value.strip() for value in case_ids)
             or len(set(case_ids)) != len(case_ids)):
         return err("case_ids must contain 1 to 5 distinct case identifiers")
-    if not isinstance(text_value, str) or not text_value.strip() or len(text_value) > 150000:
-        return err("text must contain 1 to 150,000 characters")
+    if not isinstance(text_value, str) or not text_value.strip() or len(text_value) > 30000:
+        return err("text must contain 1 to 30,000 characters")
     if (not isinstance(sources, list) or len(sources) > 1000
             or any(not isinstance(source, dict) for source in sources)):
         return err("sources must be a list of at most 1,000 source references")
@@ -162,12 +162,14 @@ def render_case_story_audio():
         rendered = subprocess.run(
             [executable, "--stdout", "-s", "145"],
             input=text_value.encode("utf-8"), stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, timeout=120, check=False,
+            stderr=subprocess.DEVNULL, timeout=90, check=False,
         )
     except subprocess.TimeoutExpired:
         return err("Narration rendering exceeded the 120-second limit.", 504)
     if rendered.returncode != 0 or not rendered.stdout.startswith(b"RIFF"):
         return err("The local speech engine could not render this narration.", 503)
+    if len(rendered.stdout) > 64 * 1024 * 1024:
+        return err("Rendered narration exceeded the 64 MiB download limit.", 413)
     digest = hashlib.sha256(text_value.encode("utf-8")).hexdigest()
     for case_id in case_ids:
         record(db, case_id, None, "case_story_audio_rendered", g.user, {
