@@ -1169,7 +1169,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
             <span>Retrieved historical profiles: {JSON.stringify(semanticResult.retrieved_cases??[])}</span>
             <span>Knowledge graph: {JSON.stringify(semanticResult.graph??{})}</span>
             <span>Grounding limitations: {JSON.stringify(semanticResult.limitations??[])}</span>
-            {semanticResult.synthesis&&<span>Source-constrained synthesis: {JSON.stringify(semanticResult.synthesis)}</span>}
+            {Boolean(semanticResult.synthesis)&&<span>Source-constrained synthesis: {JSON.stringify(semanticResult.synthesis)}</span>}
           </div></article>}
           <div className="module-search"><input value={historicalQuery} onChange={(event)=>setHistoricalQuery(event.target.value)} placeholder="Search title, jurisdiction, category or forensic lesson" aria-label="Search historical case catalogue"/><button type="button" className="secondary-button" disabled={historicalLoading} onClick={()=>void loadHistoricalCatalogue()}>{historicalLoading?"Loading…":"Search catalogue"}</button></div>
           {historicalError&&<p className="login-error" role="alert">{historicalError}</p>}
