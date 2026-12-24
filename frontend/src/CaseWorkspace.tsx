@@ -131,6 +131,10 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [historicalRationale, setHistoricalRationale] = useState("");
   const [historicalLinkBusy, setHistoricalLinkBusy] = useState(false);
   const [historicalNotice, setHistoricalNotice] = useState("");
+  const [semanticQuestion, setSemanticQuestion] = useState("");
+  const [semanticBusy, setSemanticBusy] = useState(false);
+  const [semanticError, setSemanticError] = useState("");
+  const [semanticResult, setSemanticResult] = useState<Record<string, unknown> | null>(null);
   const [reportSections, setReportSections] = useState<string[]>(["Case scope", "Evidence register", "Analysis and timeline", "Investigator-reviewed findings"]);
   const [reportNote, setReportNote] = useState("");
   const [reportPreviewReady, setReportPreviewReady] = useState(false);
@@ -379,6 +383,17 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
       setHistoricalError(cause instanceof Error ? cause.message : "Could not load the selected historical profile.");
     }
   };
+  const runHistoricalSemanticSearch = async () => {
+    if (!session?.api || !semanticQuestion.trim() || semanticBusy) return;
+    setSemanticBusy(true); setSemanticError(""); setSemanticResult(null);
+    try {
+      const result = await session.api.runHistoricalGraphRag(caseId, semanticQuestion.trim());
+      setSemanticResult(result as unknown as Record<string, unknown>);
+    } catch (cause) {
+      setSemanticError(cause instanceof Error ? cause.message : "Semantic retrieval is unavailable.");
+    } finally { setSemanticBusy(false); }
+  };
+
   const linkHistoricalReference = async () => {
     if (!session?.api || !selectedHistoricalId || !historicalRationale.trim() || historicalLinkBusy) return;
     setHistoricalLinkBusy(true); setHistoricalError(""); setHistoricalNotice("");
@@ -1140,6 +1155,22 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
         </>}
         {section === "historical" && <section className="panel case-module-panel">
           <div className="panel-header"><div><div className="panel-kicker">HISTORICAL REFERENCE LIBRARY <span>11.00</span></div><h2>Historical case comparison</h2></div><Network size={18}/></div>
+          <div className="module-callout"><div><strong>Semantic historical GraphRAG (local embedding service)</strong>
+            <span>Configure TRACE_DF_EMBEDDING_MODEL and TRACE_DF_EMBEDDING_URL on the server. Uses semantic vector similarity plus a graph expanded from structured, source-cited profile entities. No semantic result is fabricated when the embedding service is unavailable.</span>
+            <label>Investigation question
+              <textarea rows={3} value={semanticQuestion} onChange={(event)=>setSemanticQuestion(event.target.value)} placeholder="Which historical cases discuss similar evidence types, legal issues or forensic methods?"/>
+            </label>
+            <button type="button" className="secondary-button" disabled={semanticBusy||!semanticQuestion.trim()} onClick={()=>void runHistoricalSemanticSearch()}>{semanticBusy?"Retrieving semantic context…":"Run semantic GraphRAG"}</button>
+          </div></div>
+          {semanticError&&<p className="login-error" role="alert">{semanticError}</p>}
+          {semanticResult&&<article className="module-callout"><div>
+            <strong>Retrieval method: {String(semanticResult.retrieval_method??"unknown")}</strong>
+            <span>Embedding model: {String(semanticResult.embedding_model??"not reported")}</span>
+            <span>Retrieved historical profiles: {JSON.stringify(semanticResult.retrieved_cases??[])}</span>
+            <span>Knowledge graph: {JSON.stringify(semanticResult.graph??{})}</span>
+            <span>Grounding limitations: {JSON.stringify(semanticResult.limitations??[])}</span>
+            {semanticResult.synthesis&&<span>Source-constrained synthesis: {JSON.stringify(semanticResult.synthesis)}</span>}
+          </div></article>}
           <div className="module-search"><input value={historicalQuery} onChange={(event)=>setHistoricalQuery(event.target.value)} placeholder="Search title, jurisdiction, category or forensic lesson" aria-label="Search historical case catalogue"/><button type="button" className="secondary-button" disabled={historicalLoading} onClick={()=>void loadHistoricalCatalogue()}>{historicalLoading?"Loading…":"Search catalogue"}</button></div>
           {historicalError&&<p className="login-error" role="alert">{historicalError}</p>}
           {historicalNotice&&<div className="module-callout"><ShieldCheck size={16}/><div><strong>Contextual link recorded</strong><span>{historicalNotice}</span></div></div>}
