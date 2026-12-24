@@ -148,10 +148,21 @@ def recover_interrupted_jobs(app):
         return len(interrupted)
 
 
-def run_worker(app, poll_seconds=2):
-    """Recover interrupted work, then continuously drain the durable queue."""
-    limits = apply_worker_limits()
-    app.logger.info("TRACE-DF parser worker OS limits applied: %s", limits)
+def run_worker(app, poll_seconds=2, apply_limits=True):
+    """Recover interrupted work, then continuously drain the durable queue.
+
+    Embedded development mode skips process-wide rlimits because this worker shares
+    the Flask server process. Each parser still runs in a disposable child process.
+    Dedicated production workers should keep apply_limits=True.
+    """
+    if apply_limits:
+        limits = apply_worker_limits()
+        app.logger.info("TRACE-DF parser worker OS limits applied: %s", limits)
+    else:
+        app.logger.warning(
+            "TRACE-DF embedded worker: parser isolation uses disposable child processes; "
+            "process-wide OS limits are not applied to the web server."
+        )
     recovered = recover_interrupted_jobs(app)
     if recovered:
         app.logger.warning("Requeued %s interrupted TRACE-DF processing job(s).", recovered)
