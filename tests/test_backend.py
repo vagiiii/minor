@@ -682,11 +682,12 @@ def test_historical_graph_requires_explicit_investigator_link(client, admin_toke
     assert client.get(f"/api/cases/{case_id}/historical-graph", headers=headers(outsider)).status_code == 404
     assert client.get(f"/api/cases/{case_id}/historical-candidates", headers=headers(outsider)).status_code == 404
     assert client.get(f"/api/cases/{case_id}/historical-links", headers=headers(outsider)).status_code == 404
+    # Review role is checked before case membership, so an investigator gets 403.
     assert client.post(
         f"/api/cases/{case_id}/historical-links/{reference_id}/review",
         json={"decision": "accepted", "note": "Unauthorized review attempt"},
         headers=headers(outsider),
-    ).status_code == 404
+    ).status_code == 403
 
     reviewed = client.post(
         f"/api/cases/{case_id}/historical-links/{reference_id}/review",
