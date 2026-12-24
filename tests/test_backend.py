@@ -508,6 +508,35 @@ def test_binary_capture_is_identified_but_not_parsed(client, admin_token):
 
 
 
+
+def test_audio_narration_endpoint_requires_membership_and_local_engine(client, admin_token, reviewer_token, monkeypatch):
+    from minor import case_stories
+    case_id = create_case(client, admin_token, "Synthetic narration test")
+    denied = client.post(
+        "/api/case-stories/audio",
+        json={"case_ids": [case_id], "text": "Synthetic story text.", "sources": []},
+        headers=headers(reviewer_token),
+    )
+    assert denied.status_code == 404
+    monkeypatch.setattr(case_stories.shutil, "which", lambda _name: None)
+    unavailable = client.post(
+        "/api/case-stories/audio",
+        json={"case_ids": [case_id], "text": "Synthetic story text.", "sources": []},
+        headers=headers(admin_token),
+    )
+    assert unavailable.status_code == 503
+
+
+def test_audio_narration_endpoint_rejects_oversized_text(client, admin_token):
+    case_id = create_case(client, admin_token, "Synthetic narration size test")
+    response = client.post(
+        "/api/case-stories/audio",
+        json={"case_ids": [case_id], "text": "x" * 30001, "sources": []},
+        headers=headers(admin_token),
+    )
+    assert response.status_code == 400
+
+
 def test_key_escrow_round_trip_and_wrong_passphrase_rejection():
     from minor.key_escrow import create_bundle, recover_bundle
     import pytest
