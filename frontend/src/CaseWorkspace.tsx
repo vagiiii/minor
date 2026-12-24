@@ -449,7 +449,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     try {
       const text = storyChapters.map((chapter) => chapter.title + ". " + chapter.narration_text).join("\\n\\n");
       const sources = storyChapters.flatMap((chapter) => chapter.sources);
-      const blob = await session.api.renderCaseStoryAudio([caseId], text, sources);
+      const blob = await session.api.renderCaseStoryAudio([caseId], text, sources, storyHistoricalIds);
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url; anchor.download = "tracedf-case-story.wav";
