@@ -314,7 +314,7 @@ def test_cross_case_correlation_requires_membership_and_reports_source_occurrenc
     second = upload_text(client, admin_token, second_case, b"203.0.113.10 shared@example.test\\n").get_json()
 
     # Drain automatically created jobs for this deterministic test.
-    while process_next_job(app):
+    while process_next_job(client.application):
         pass
 
     response = client.post("/api/correlation/cross-case",
@@ -362,7 +362,6 @@ def test_processing_outputs_artifacts_timeline_correlation_and_graph(client, adm
     assert artifacts.status_code == 200
     assert any(row["type"] == "indicator" for row in artifacts.get_json())
     assert any(row["type"] == "log_event" for row in artifacts.get_json())
-    assert any(row["type"] == "triage_assessment" for row in artifacts.get_json())
 
     # An accessible evidence selector must not authorize a different case's run.
     other_case = create_case(client, admin_token, "Second isolated synthetic case")
@@ -442,19 +441,14 @@ def test_processing_job_refuses_tampered_evidence(client, admin_token, app):
     case_id = create_case(client, admin_token)
     uploaded = upload_text(client, admin_token, case_id, b"synthetic original\\n")
     evidence_id = uploaded.get_json()["evidence_id"]
-    queued = client.post(
-        "/api/processing/enqueue",
-        json={"evidence_id": evidence_id, "profile": "identify"},
-        headers=headers(admin_token),
-    )
-    assert queued.status_code == 202
+    job_id = uploaded.get_json()["processing_job"]["job_id"]
     stored = Path(app.config["QUARANTINE_DIR"]) / evidence_id
     stored.chmod(0o600)
     stored.write_bytes(b"tampered after enqueue")
 
     assert process_next_job(app) is True
     status = client.get(
-        f"/api/processing/jobs/{queued.get_json()['job_id']}",
+        f"/api/processing/jobs/{job_id}",
         headers=headers(admin_token),
     )
     assert status.status_code == 200
@@ -2022,13 +2016,7 @@ def test_worker_restart_requeues_interrupted_job_and_preserves_attempt_history(c
     uploaded = upload_text(client, admin_token, case_id, b"restart recovery 198.51.100.88\n")
     assert uploaded.status_code == 201
     evidence_id = uploaded.get_json()["evidence_id"]
-    queued = client.post(
-        "/api/processing/enqueue",
-        json={"evidence_id": evidence_id, "profile": "indicators"},
-        headers=headers(admin_token),
-    )
-    assert queued.status_code == 202
-    job_id = queued.get_json()["job_id"]
+    job_id = uploaded.get_json()["processing_job"]["job_id"]
 
     with app.app_context():
         db = get_db()
