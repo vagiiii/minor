@@ -141,7 +141,7 @@ def list_case_historical_links(case_id):
 @require_role("reviewer", "admin")
 def review_historical_link(case_id, reference_id):
     db = get_db()
-    if not get_case(db, case_id):
+    if not get_case(db, case_id) or not has_case_access(db, g.user, g.role, case_id):
         return err("case not found", 404)
     body = request.get_json(silent=True) or {}
     decision = body.get("decision")
