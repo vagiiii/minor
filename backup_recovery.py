@@ -63,6 +63,7 @@ def verify_backup(backup_path, key):
             with tarfile.open(plain, "r:") as tar:
                 _validate_members(tar)
                 manifest = json.load(tar.extractfile("manifest.json"))
+                _validate_manifest(manifest)
                 db_member = tar.extractfile("database.sqlite3")
                 db_path = os.path.join(work, "database.sqlite3")
                 with open(db_path, "wb") as target:
@@ -101,6 +102,7 @@ def restore_to_staging(backup_path, key, staging_dir):
         manifest_path = os.path.join(work, "manifest.json")
         with open(manifest_path, encoding="utf-8") as stream:
             manifest = json.load(stream)
+        _validate_manifest(manifest)
         db_path = os.path.join(work, "database.sqlite3")
         if _sha256(db_path) != manifest["database_sha256"]:
             raise ValueError("database snapshot checksum mismatch")
@@ -115,11 +117,44 @@ def restore_to_staging(backup_path, key, staging_dir):
         return manifest
 
 
+def _validate_manifest(manifest):
+    if (not isinstance(manifest, dict)
+            or manifest.get("format") != "TRACE-DF encrypted backup v1"
+            or not isinstance(manifest.get("database_sha256"), str)
+            or len(manifest["database_sha256"]) != 64
+            or not isinstance(manifest.get("evidence_files"), list)
+            or len(manifest["evidence_files"]) > 100000):
+        raise ValueError("backup manifest has an unsupported or invalid structure")
+    seen = set()
+    for item in manifest["evidence_files"]:
+        if not isinstance(item, dict) or not isinstance(item.get("path"), str):
+            raise ValueError("backup manifest contains an invalid evidence entry")
+        name = item["path"].replace("\\", "/")
+        parts = name.split("/")
+        if (not name or name.startswith("/") or (len(name) >= 2 and name[1] == ":")
+                or any(part in ("", ".", "..") for part in parts)
+                or name in seen or type(item.get("size")) is not int
+                or item["size"] < 0 or item["size"] > 5 * 1024 * 1024 * 1024
+                or not isinstance(item.get("sha256"), str) or len(item["sha256"]) != 64
+                or any(ch not in "0123456789abcdef" for ch in item["sha256"])):
+            raise ValueError("backup manifest contains an unsafe or malformed evidence entry")
+        seen.add(name)
+
+
 def _validate_members(tar):
     seen = set()
     required = {"database.sqlite3", "manifest.json"}
     found = set()
-    for member in tar.getmembers():
+    members = tar.getmembers()
+    if len(members) > 100000:
+        raise ValueError("backup archive contains too many entries")
+    total_size = 0
+    for member in members:
+        if member.size < 0 or member.size > 5 * 1024 * 1024 * 1024:
+            raise ValueError("backup member exceeds the 5 GiB per-file limit")
+        total_size += member.size
+        if total_size > 20 * 1024 * 1024 * 1024:
+            raise ValueError("backup archive exceeds the 20 GiB expanded-size limit")
         # Treat both POSIX and Windows separators as path separators before
         # validation, regardless of the host running the restore.
         name = member.name.replace("\\\\", "/").replace("\\", "/")
@@ -133,8 +168,8 @@ def _validate_members(tar):
         seen.add(name)
         if not (name in required or name == "evidence" or name.startswith("evidence/")):
             raise ValueError("unexpected backup archive member")
-        if member.issym() or member.islnk() or member.isdev() or member.isfifo():
-            raise ValueError("links and special files are not allowed in backup archives")
+        if member.issym() or member.islnk() or member.isdev() or member.isfifo() or getattr(member, "issparse", lambda: False)():
+            raise ValueError("links, sparse files and special files are not allowed in backup archives")
         if name in required:
             if not member.isfile():
                 raise ValueError("required backup member must be a regular file")
