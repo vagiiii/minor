@@ -371,166 +371,172 @@ def parse_pcapng(path, max_bytes):
     os.close(fd)
     try:
         with open(converted_path, "wb") as converted:
-        with open(path, "rb") as source:
-            first = source.read(12)
-            total_read += len(first)
-            if len(first) != 12 or first[:4] != b"\x0a\x0d\x0d\x0a":
-                return {"artifacts": [], "limitations": ["Invalid PCAPNG section header."], "supported": False}
-            bom = first[8:12]
-            endian = "<" if bom == b"\x4d\x3c\x2b\x1a" else ">" if bom == b"\x1a\x2b\x3c\x4d" else None
-            if endian is None:
-                return {"artifacts": [], "limitations": ["Invalid PCAPNG byte-order magic."], "supported": False}
-            converted.write(struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, MAX_PCAP_PACKET_BYTES, 1))
-            block_type = struct.unpack(endian + "I", first[:4])[0]
-            block_length = struct.unpack(endian + "I", first[4:8])[0]
-            if block_type != 0x0A0D0D0A or block_length < 28 or block_length > max_bytes - 12:
-                return {"artifacts": [], "limitations": ["Invalid or oversized PCAPNG section header block."], "supported": False}
-            remainder = source.read(block_length - 12)
-            total_read += len(remainder)
-            if len(remainder) != block_length - 12 or struct.unpack(endian + "I", remainder[-4:])[0] != block_length:
-                return {"artifacts": [], "limitations": ["Truncated or inconsistent PCAPNG section header block."], "supported": False}
-            major, minor = struct.unpack(endian + "HH", remainder[:4])
-            if major != 1:
-                return {"artifacts": [], "limitations": [f"Unsupported PCAPNG major version {major}."], "supported": False}
-            pending = b""
-            while total_read < max_bytes and packet_count < MAX_PCAP_PACKETS:
-                prefix = source.read(8)
-                if not prefix:
-                    break
-                total_read += len(prefix)
-                if len(prefix) != 8:
-                    limitations.append("Truncated PCAPNG block header.")
-                    break
-                raw_type, raw_length = struct.unpack(endian + "II", prefix)
-                if raw_type == 0x0A0D0D0A:
-                    bom = source.read(4)
-                    total_read += len(bom)
-                    section_endian = "<" if bom == b"\x4d\x3c\x2b\x1a" else ">" if bom == b"\x1a\x2b\x3c\x4d" else None
-                    if section_endian is None:
-                        limitations.append("Invalid PCAPNG section byte-order magic.")
+            with open(path, "rb") as source:
+                first = source.read(12)
+                total_read += len(first)
+                if len(first) != 12 or first[:4] != b"\x0a\x0d\x0d\x0a":
+                    return {"artifacts": [], "limitations": ["Invalid PCAPNG section header."], "supported": False}
+                bom = first[8:12]
+                endian = "<" if bom == b"\x4d\x3c\x2b\x1a" else ">" if bom == b"\x1a\x2b\x3c\x4d" else None
+                if endian is None:
+                    return {"artifacts": [], "limitations": ["Invalid PCAPNG byte-order magic."], "supported": False}
+                converted.write(struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, MAX_PCAP_PACKET_BYTES, 1))
+                block_type = struct.unpack(endian + "I", first[:4])[0]
+                block_length = struct.unpack(endian + "I", first[4:8])[0]
+                if block_type != 0x0A0D0D0A or block_length < 28 or block_length > max_bytes - 12:
+                    return {"artifacts": [], "limitations": ["Invalid or oversized PCAPNG section header block."], "supported": False}
+                remainder = source.read(block_length - 12)
+                total_read += len(remainder)
+                if len(remainder) != block_length - 12 or struct.unpack(endian + "I", remainder[-4:])[0] != block_length:
+                    return {"artifacts": [], "limitations": ["Truncated or inconsistent PCAPNG section header block."], "supported": False}
+                major, minor = struct.unpack(endian + "HH", remainder[:4])
+                if major != 1:
+                    return {"artifacts": [], "limitations": [f"Unsupported PCAPNG major version {major}."], "supported": False}
+                pending = b""
+                while total_read < max_bytes and packet_count < MAX_PCAP_PACKETS:
+                    prefix = source.read(8)
+                    if not prefix:
                         break
-                    raw_length = struct.unpack(section_endian + "I", prefix[4:8])[0]
-                    if raw_length < 28 or raw_length > min(max_bytes - total_read + 8, 16 * 1024 * 1024):
-                        limitations.append("Invalid or oversized PCAPNG section block.")
+                    total_read += len(prefix)
+                    if len(prefix) != 8:
+                        limitations.append("Truncated PCAPNG block header.")
                         break
-                    body = bom + source.read(raw_length - 12)
-                    total_read += len(body) - 4
-                    if len(body) != raw_length - 8 or struct.unpack(section_endian + "I", body[-4:])[0] != raw_length:
-                        limitations.append("Truncated PCAPNG section block.")
+                    raw_type, raw_length = struct.unpack(endian + "II", prefix)
+                    if raw_type == 0x0A0D0D0A:
+                        bom = source.read(4)
+                        total_read += len(bom)
+                        section_endian = "<" if bom == b"\x4d\x3c\x2b\x1a" else ">" if bom == b"\x1a\x2b\x3c\x4d" else None
+                        if section_endian is None:
+                            limitations.append("Invalid PCAPNG section byte-order magic.")
+                            break
+                        raw_length = struct.unpack(section_endian + "I", prefix[4:8])[0]
+                        if raw_length < 28 or raw_length > min(max_bytes - total_read + 8, 16 * 1024 * 1024):
+                            limitations.append("Invalid or oversized PCAPNG section block.")
+                            break
+                        body = bom + source.read(raw_length - 12)
+                        total_read += len(body) - 4
+                        if len(body) != raw_length - 8 or struct.unpack(section_endian + "I", body[-4:])[0] != raw_length:
+                            limitations.append("Truncated PCAPNG section block.")
+                            break
+                        endian = section_endian
+                        major, minor = struct.unpack(endian + "HH", body[4:8])
+                        if major != 1:
+                            limitations.append(f"Unsupported PCAPNG major version {major}.")
+                            break
+                        interfaces = []
+                        continue
+                    if raw_length < 12 or raw_length > min(max_bytes - total_read + 8, 16 * 1024 * 1024) or raw_length % 4:
+                        limitations.append("Invalid or oversized PCAPNG block length.")
                         break
-                    endian = section_endian
-                    major, minor = struct.unpack(endian + "HH", body[4:8])
-                    if major != 1:
-                        limitations.append(f"Unsupported PCAPNG major version {major}.")
+                    body = source.read(raw_length - 8)
+                    total_read += len(body)
+                    if len(body) != raw_length - 8 or struct.unpack(endian + "I", body[-4:])[0] != raw_length:
+                        limitations.append("Truncated or inconsistent PCAPNG block.")
                         break
-                    interfaces = []
-                    continue
-                if raw_length < 12 or raw_length > min(max_bytes - total_read + 8, 16 * 1024 * 1024) or raw_length % 4:
-                    limitations.append("Invalid or oversized PCAPNG block length.")
-                    break
-                body = source.read(raw_length - 8)
-                total_read += len(body)
-                if len(body) != raw_length - 8 or struct.unpack(endian + "I", body[-4:])[0] != raw_length:
-                    limitations.append("Truncated or inconsistent PCAPNG block.")
-                    break
-                payload = body[:-4]
-                if raw_type == 1:  # Interface Description Block
-                    if len(payload) < 8:
-                        limitations.append("Truncated PCAPNG interface description.")
-                        continue
-                    linktype, _reserved, snaplen = struct.unpack(endian + "HHI", payload[:8])
-                    try:
-                        options = _pcapng_options(payload[8:], endian)
-                    except ValueError as exc:
-                        limitations.append(f"Malformed PCAPNG interface options; interface skipped: {exc}.")
-                        continue
-                    resolution = options.get(9, [b"\x06"])[0]
-                    if len(resolution) != 1:
-                        limitations.append("Invalid PCAPNG timestamp resolution; defaulted to microseconds.")
-                        resolution = b"\x06"
-                    value = resolution[0]
-                    base = 2 if value & 0x80 else 10
-                    exponent = value & 0x7F
-                    # PCAPNG stores a 7-bit exponent; Python integers keep the scale bounded.
-                    offset_raw = options.get(14, [b"\x00" * 8])[0]
-                    if len(offset_raw) != 8:
-                        limitations.append("Invalid PCAPNG timestamp offset; interface skipped.")
-                        continue
-                    timestamp_offset = struct.unpack(endian + "q", offset_raw)[0]
-                    interfaces.append({"linktype": linktype, "snaplen": snaplen,
-                                       "ticks_per_second": base ** exponent,
-                                       "timestamp_offset": timestamp_offset})
-                elif raw_type == 3:  # Simple Packet Block (interface 0; timestamp unavailable)
-                    if not interfaces:
-                        limitations.append("PCAPNG Simple Packet Block appears before an interface description; skipped.")
-                        continue
-                    interface = interfaces[0]
-                    if interface["linktype"] != 1:
-                        limitations.append(f"PCAPNG Simple Packet Block link type {interface['linktype']} skipped; Ethernet is required.")
-                        continue
-                    if len(payload) < 4:
-                        limitations.append("Truncated PCAPNG Simple Packet Block.")
-                        continue
-                    original = struct.unpack(endian + "I", payload[:4])[0]
-                    captured = min(original, interface["snaplen"]) if interface["snaplen"] else original
-                    if interface["snaplen"] and original > interface["snaplen"]:
-                        limitations.append("PCAPNG Simple Packet Block packet is truncated to the interface snap length.")
-                    if captured > MAX_PCAP_PACKET_BYTES or len(payload) < 4 + ((captured + 3) & ~3):
-                        limitations.append("Oversized or truncated PCAPNG Simple Packet Block skipped.")
-                        continue
-                    packet = payload[4:4 + captured]
-                    # SPBs have no timestamp; zero is a conversion placeholder, not acquisition time.
-                    limitations.append("PCAPNG Simple Packet Block has no timestamp; timestamp metadata is unavailable.")
-                    untimed_packet_numbers.add(packet_count + 1)
-                    converted.write(struct.pack("<IIII", 0, 0, captured, original))
-                    converted.write(packet)
-                    packet_count += 1
-                elif raw_type == 6:  # Enhanced Packet Block
-                    if len(payload) < 20:
-                        limitations.append("Truncated PCAPNG enhanced packet block.")
-                        continue
-                    interface_id, high, low, captured, original = struct.unpack(endian + "IIIII", payload[:20])
-                    if interface_id >= len(interfaces):
-                        limitations.append("PCAPNG packet references an unknown interface.")
-                        continue
-                    interface = interfaces[interface_id]
-                    if interface["linktype"] != 1:
-                        limitations.append(f"PCAPNG interface link type {interface['linktype']} skipped; Ethernet is required.")
-                        continue
-                    if (captured > original or captured > MAX_PCAP_PACKET_BYTES
-                            or (interface["snaplen"] and captured > interface["snaplen"])
-                            or len(payload) < 20 + ((captured + 3) & ~3)):
-                        limitations.append("Oversized or truncated PCAPNG packet skipped.")
-                        continue
-                    ticks = (high << 32) | low
-                    ticks_per_second = interface["ticks_per_second"]
-                    # Integer arithmetic avoids float overflow/precision loss for legal high-resolution clocks.
-                    seconds = ticks // ticks_per_second + interface["timestamp_offset"]
-                    micros = ((ticks % ticks_per_second) * 1_000_000) // ticks_per_second
-                    if seconds < 0 or seconds > 0xFFFFFFFF or micros < 0 or micros > 999999:
-                        limitations.append("PCAPNG timestamp is outside classic-PCAP representable bounds; packet skipped.")
-                        continue
-                    packet = payload[20:20 + captured]
-                    converted.write(struct.pack("<IIII", seconds, micros, captured, original))
-                    converted.write(packet)
-                    packet_count += 1
-        if total_read >= max_bytes:
-            limitations.append(f"PCAPNG input read budget reached ({max_bytes} bytes).")
-        if packet_count >= MAX_PCAP_PACKETS:
-            limitations.append(f"PCAPNG packet count capped at {MAX_PCAP_PACKETS}.")
-        if not packet_count:
-            return {"artifacts": [], "limitations": limitations + ["No supported Ethernet Simple or Enhanced Packet Blocks were found."], "supported": False}
-        converted.flush()
-        parsed = parse_classic_pcap(converted_path, max_bytes)
-        if untimed_packet_numbers:
-            parsed["artifacts"] = [
-                (*item[:3], None, *item[4:]) if len(item) >= 4 and item[2] in untimed_packet_numbers else item
-                for item in parsed["artifacts"]
-            ]
-        parsed["limitations"] = limitations + parsed["limitations"]
-        parsed["limitations"].append("PCAPNG section/interface metadata and Ethernet Simple/Enhanced Packet Blocks are decoded through the bounded classic-PCAP adapter. Simple Packet Block timestamps are unavailable and never treated as Unix epoch; obsolete Packet Blocks, non-Ethernet links, reassembly and payload decoding are unsupported.")
-        return parsed
+                    payload = body[:-4]
+                    if raw_type == 1:  # Interface Description Block
+                        if len(payload) < 8:
+                            limitations.append("Truncated PCAPNG interface description.")
+                            continue
+                        linktype, _reserved, snaplen = struct.unpack(endian + "HHI", payload[:8])
+                        try:
+                            options = _pcapng_options(payload[8:], endian)
+                        except ValueError as exc:
+                            limitations.append(f"Malformed PCAPNG interface options; interface skipped: {exc}.")
+                            continue
+                        resolution = options.get(9, [b"\x06"])[0]
+                        if len(resolution) != 1:
+                            limitations.append("Invalid PCAPNG timestamp resolution; defaulted to microseconds.")
+                            resolution = b"\x06"
+                        value = resolution[0]
+                        base = 2 if value & 0x80 else 10
+                        exponent = value & 0x7F
+                        # PCAPNG stores a 7-bit exponent; Python integers keep the scale bounded.
+                        offset_raw = options.get(14, [b"\x00" * 8])[0]
+                        if len(offset_raw) != 8:
+                            limitations.append("Invalid PCAPNG timestamp offset; interface skipped.")
+                            continue
+                        timestamp_offset = struct.unpack(endian + "q", offset_raw)[0]
+                        interfaces.append({"linktype": linktype, "snaplen": snaplen,
+                                           "ticks_per_second": base ** exponent,
+                                           "timestamp_offset": timestamp_offset})
+                    elif raw_type == 3:  # Simple Packet Block (interface 0; timestamp unavailable)
+                        if not interfaces:
+                            limitations.append("PCAPNG Simple Packet Block appears before an interface description; skipped.")
+                            continue
+                        interface = interfaces[0]
+                        if interface["linktype"] != 1:
+                            limitations.append(f"PCAPNG Simple Packet Block link type {interface['linktype']} skipped; Ethernet is required.")
+                            continue
+                        if len(payload) < 4:
+                            limitations.append("Truncated PCAPNG Simple Packet Block.")
+                            continue
+                        original = struct.unpack(endian + "I", payload[:4])[0]
+                        captured = min(original, interface["snaplen"]) if interface["snaplen"] else original
+                        if interface["snaplen"] and original > interface["snaplen"]:
+                            limitations.append("PCAPNG Simple Packet Block packet is truncated to the interface snap length.")
+                        if captured > MAX_PCAP_PACKET_BYTES or len(payload) < 4 + ((captured + 3) & ~3):
+                            limitations.append("Oversized or truncated PCAPNG Simple Packet Block skipped.")
+                            continue
+                        packet = payload[4:4 + captured]
+                        # SPBs have no timestamp; zero is a conversion placeholder, not acquisition time.
+                        limitations.append("PCAPNG Simple Packet Block has no timestamp; timestamp metadata is unavailable.")
+                        untimed_packet_numbers.add(packet_count + 1)
+                        converted.write(struct.pack("<IIII", 0, 0, captured, original))
+                        converted.write(packet)
+                        packet_count += 1
+                    elif raw_type == 6:  # Enhanced Packet Block
+                        if len(payload) < 20:
+                            limitations.append("Truncated PCAPNG enhanced packet block.")
+                            continue
+                        interface_id, high, low, captured, original = struct.unpack(endian + "IIIII", payload[:20])
+                        if interface_id >= len(interfaces):
+                            limitations.append("PCAPNG packet references an unknown interface.")
+                            continue
+                        interface = interfaces[interface_id]
+                        if interface["linktype"] != 1:
+                            limitations.append(f"PCAPNG interface link type {interface['linktype']} skipped; Ethernet is required.")
+                            continue
+                        if (captured > original or captured > MAX_PCAP_PACKET_BYTES
+                                or (interface["snaplen"] and captured > interface["snaplen"])
+                                or len(payload) < 20 + ((captured + 3) & ~3)):
+                            limitations.append("Oversized or truncated PCAPNG packet skipped.")
+                            continue
+                        ticks = (high << 32) | low
+                        ticks_per_second = interface["ticks_per_second"]
+                        # Integer arithmetic avoids float overflow/precision loss for legal high-resolution clocks.
+                        seconds = ticks // ticks_per_second + interface["timestamp_offset"]
+                        micros = ((ticks % ticks_per_second) * 1_000_000) // ticks_per_second
+                        if seconds < 0 or seconds > 0xFFFFFFFF or micros < 0 or micros > 999999:
+                            limitations.append("PCAPNG timestamp is outside classic-PCAP representable bounds; packet skipped.")
+                            continue
+                        packet = payload[20:20 + captured]
+                        converted.write(struct.pack("<IIII", seconds, micros, captured, original))
+                        converted.write(packet)
+                        packet_count += 1
+            if total_read >= max_bytes:
+                limitations.append(f"PCAPNG input read budget reached ({max_bytes} bytes).")
+            if packet_count >= MAX_PCAP_PACKETS:
+                limitations.append(f"PCAPNG packet count capped at {MAX_PCAP_PACKETS}.")
+            if not packet_count:
+                return {"artifacts": [], "limitations": limitations + ["No supported Ethernet Simple or Enhanced Packet Blocks were found."], "supported": False}
+            converted.flush()
+            parsed = parse_classic_pcap(converted_path, max_bytes)
+            if untimed_packet_numbers:
+                parsed["artifacts"] = [
+                    (*item[:3], None, *item[4:]) if len(item) >= 4 and item[2] in untimed_packet_numbers else item
+                    for item in parsed["artifacts"]
+                ]
+            parsed["limitations"] = limitations + parsed["limitations"]
+            parsed["limitations"].append("PCAPNG section/interface metadata and Ethernet Simple/Enhanced Packet Blocks are decoded through the bounded classic-PCAP adapter. Simple Packet Block timestamps are unavailable and never treated as Unix epoch; obsolete Packet Blocks, non-Ethernet links, reassembly and payload decoding are unsupported.")
+            return parsed
+    
 
+    finally:
+        try:
+            os.unlink(converted_path)
+        except FileNotFoundError:
+            pass
 
 def parse_disk_partition_metadata(path, max_bytes=4 * 1024 * 1024, max_entries=4096, max_table_bytes=4 * 1024 * 1024):
     """Inspect MBR/GPT partition metadata read-only; never mount or extract filesystem data."""
