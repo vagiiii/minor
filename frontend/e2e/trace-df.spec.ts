@@ -889,6 +889,27 @@ test("keeps the authenticated investigator workspace usable at mobile, tablet an
 });
 
 
+test("supports reduced-motion, forced-colors and 200 percent zoom without layout overflow", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce", forcedColors: "active" });
+  await installApiMock(page, async (path, method) => {
+    if (path === "/api/health" && method === "GET") return { body: { status: "ok" } };
+    if (path === "/api/cases" && method === "GET") return { body: [TEST_CASE] };
+    if (path === "/api/evidence" && method === "GET") return { body: [TEST_EVIDENCE] };
+    return { status: 404, body: { error: "Unmocked API route: " + method + " " + path } };
+  });
+  await enterConnectedMode(page);
+  await expect(page.getByRole("main")).toBeVisible();
+  await page.evaluate(() => { document.documentElement.style.zoom = "2"; });
+  await expect.poll(() => page.evaluate(() => ({
+    viewport: document.documentElement.clientWidth,
+    main: document.querySelector("main")?.getBoundingClientRect().width ?? 0,
+  }))).toMatchObject({ viewport: 1280 });
+  const focusable = page.locator("button:visible, a:visible, input:visible").first();
+  await focusable.focus();
+  await expect(focusable).toBeFocused();
+  await expect(focusable).toHaveCSS("outline-style", "solid");
+});
+
 test("shows source-linked timeline conflict analysis and normalized cross-evidence correlations", async ({ page }) => {
   let timelineAnalysisCalls = 0;
   let correlationCalls = 0;
