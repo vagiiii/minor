@@ -403,11 +403,11 @@ export class TraceDfApi {
     return this.request("/api/custody/verify");
   }
 
-  async renderCaseStoryAudio(caseIds: string[], text: string, sources: Array<Record<string, unknown>> = []): Promise<Blob> {
+  async renderCaseStoryAudio(caseIds: string[], text: string, sources: Array<Record<string, unknown>> = [], historicalCaseIds: number[] = []): Promise<Blob> {
     const response = await fetch(this.baseUrl + "/api/case-stories/audio", {
       method: "POST",
       headers: { Authorization: "Bearer " + this.token, "Content-Type": "application/json" },
-      body: JSON.stringify({ case_ids: caseIds, text, sources }),
+      body: JSON.stringify({ case_ids: caseIds, text, sources, historical_case_ids: historicalCaseIds }),
       signal: AbortSignal.timeout(this.timeoutMs),
     });
     if (!response.ok) {
