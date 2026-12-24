@@ -642,6 +642,16 @@ def test_historical_graph_requires_explicit_investigator_link(client, admin_toke
     assert any(node["type"] == "historical_case" for node in graph.get_json()["nodes"])
     assert graph.get_json()["edges"][0]["relation"] == "historical_context_reference"
 
+    outsider = create_user_token(client.application, "historical-outsider", "investigator")
+    assert client.get(f"/api/cases/{case_id}/historical-graph", headers=headers(outsider)).status_code == 404
+    assert client.get(f"/api/cases/{case_id}/historical-candidates", headers=headers(outsider)).status_code == 404
+    assert client.get(f"/api/cases/{case_id}/historical-links", headers=headers(outsider)).status_code == 404
+    assert client.post(
+        f"/api/cases/{case_id}/historical-links/{reference_id}/review",
+        json={"decision": "accepted", "note": "Unauthorized review attempt"},
+        headers=headers(outsider),
+    ).status_code == 404
+
     reviewed = client.post(
         f"/api/cases/{case_id}/historical-links/{reference_id}/review",
         json={"decision": "accepted", "note": "Synthetic test review; investigator confirmed relevance."},
