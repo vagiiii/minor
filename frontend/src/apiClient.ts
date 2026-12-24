@@ -313,13 +313,13 @@ export class TraceDfApi {
     return payload.map((item) => mapEvidence(item as ApiEvidenceDto));
   }
 
-  async uploadEvidence(caseId: string, file: File, classification = "unclassified"): Promise<EvidenceRecord> {
+  async uploadEvidence(caseId: string, file: File, classification = "unclassified"): Promise<EvidenceRecord & { processing_job?: ApiEvidenceDto["processing_job"] }> {
     const body = new FormData();
     body.set("case_id", caseId);
     body.set("classification", classification);
     body.set("file", file, file.name);
     const payload = await this.request<ApiEvidenceDto>("/api/evidence/upload", { method: "POST", body });
-    return mapEvidence(payload);
+    return { ...mapEvidence(payload), processing_job: payload.processing_job };
   }
 
   async deleteEvidence(evidenceId: string): Promise<{ evidence_id: string; deleted: boolean; withdrawn: boolean; original_retained: boolean; custody_retained: boolean }> {
