@@ -1148,7 +1148,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
             </div>
           </article>}
           <div className="module-callout"><ShieldCheck size={16}/><div><strong>Historical context is not evidence.</strong><span>Candidate matching uses lexical overlap, not semantic GraphRAG. Each link requires a written investigator rationale and reviewer decision. Read original cited sources before relying on case facts.</span></div></div>
-          <divider />
+          <hr />
           <p className="module-panel-description">Compile a chronological narrative from this case's recorded background, evidence acquisition and completed parser artifacts. Every chapter carries source references and limitations. Historical context remains a separate chapter, never active-case evidence.</p>
           {session?.mode === "api" && session.api ? <>
             <label className="module-search">Historical case reference IDs (comma-separated)
