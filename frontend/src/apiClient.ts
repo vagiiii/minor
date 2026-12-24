@@ -403,6 +403,17 @@ export class TraceDfApi {
     return this.request("/api/custody/verify");
   }
 
+  async createCaseStory(caseIds: string[], historicalCaseIds: number[] = []): Promise<{
+    story_type: string; generation_method: string;
+    cases: Array<{case_id:string;title:string;chapters:Array<{chapter_id:string;title:string;narration_text:string;sources:Array<Record<string,unknown>>;limitations:string[]}>;evidence_count:number;completed_run_count:number}>;
+    historical_chapters: Array<{chapter_id:string;title:string;narration_text:string;sources:Array<Record<string,unknown>>;limitations:string[]}>;
+    narration_supported_by_client: boolean; narration_note: string; limitations: string[];
+  }> {
+    return this.request("/api/case-stories", {
+      method: "POST", body: JSON.stringify({case_ids: caseIds, historical_case_ids: historicalCaseIds}),
+    });
+  }
+
   async listHistoricalCases(query = ""): Promise<{ count: number; items: unknown[] }> {
     const suffix = query ? "?q=" + encodeURIComponent(query) : "";
     return this.request("/api/historical-cases" + suffix);
