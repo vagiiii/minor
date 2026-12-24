@@ -75,6 +75,15 @@ CREATE TABLE IF NOT EXISTS case_historical_links(
   UNIQUE(case_id, historical_case_id)
 );
 CREATE INDEX IF NOT EXISTS ix_case_historical_links_case ON case_historical_links(case_id);
+CREATE TABLE IF NOT EXISTS audit_anchor_receipts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chain_tip TEXT NOT NULL UNIQUE,
+  checkpoint_json TEXT NOT NULL,
+  receipt_json TEXT NOT NULL,
+  anchored_at TEXT NOT NULL,
+  anchored_by TEXT NOT NULL
+);
+
 
 CREATE TABLE IF NOT EXISTS findings(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
