@@ -119,6 +119,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [storyError, setStoryError] = useState("");
   const [storyResult, setStoryResult] = useState<Awaited<ReturnType<NonNullable<NonNullable<typeof session>["api"]>["createCaseStory"]>> | null>(null);
   const [storyPlaying, setStoryPlaying] = useState(false);
+  const [storyAudioBusy, setStoryAudioBusy] = useState(false);
   const [storyChapterIndex, setStoryChapterIndex] = useState(0);
   const [storyHistoricalIds, setStoryHistoricalIds] = useState<number[]>([]);
   const [historicalQuery, setHistoricalQuery] = useState("");
@@ -425,6 +426,23 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const stopStoryNarration = () => {
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     setStoryPlaying(false);
+  };
+
+  const exportStoryAudio = async () => {
+    if (!session?.api || !storyChapters.length || storyAudioBusy) return;
+    setStoryAudioBusy(true); setStoryError("");
+    try {
+      const text = storyChapters.map((chapter) => chapter.title + ". " + chapter.narration_text).join("\\n\\n");
+      const sources = storyChapters.flatMap((chapter) => chapter.sources);
+      const blob = await session.api.renderCaseStoryAudio([caseId], text, sources);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url; anchor.download = "tracedf-case-story.wav";
+      document.body.appendChild(anchor); anchor.click(); anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (cause) {
+      setStoryError(cause instanceof Error ? cause.message : "Could not export narrated Case Story audio.");
+    } finally { setStoryAudioBusy(false); }
   };
 
   const executeCaseAgent = async () => {
@@ -1164,7 +1182,8 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
               {storyPlaying ? <button type="button" className="secondary-button" onClick={stopStoryNarration}>Stop narration</button>
                 : <button type="button" className="secondary-button" disabled={!storyChapters.length} onClick={()=>speakStoryChapter(storyChapterIndex)}>Narrate chapters</button>}
             </div>
-            <p className="module-footnote">Narration uses your browser's local speech synthesis. It is not a downloadable audio recording, and voice availability depends on the device/browser.</p>
+            <button type="button" className="secondary-button" disabled={!storyChapters.length||storyAudioBusy} onClick={()=>void exportStoryAudio()}>{storyAudioBusy?"Rendering downloadable narration…":"Download narrated Case Story (WAV)"}</button>
+            <p className="module-footnote">Browser narration is local. WAV export uses the server's local espeak-ng engine when installed; no external audio provider is required.</p>
             {storyError&&<p className="login-error" role="alert">{storyError}</p>}
             {storyResult&&<>
               <div className="module-callout"><ShieldCheck size={16}/><div><strong>Deterministic source compilation.</strong><span>{storyResult.generation_method}. This is not an LLM-generated account. Missing facts are not inferred.</span></div></div>
