@@ -120,6 +120,15 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [storyPlaying, setStoryPlaying] = useState(false);
   const [storyChapterIndex, setStoryChapterIndex] = useState(0);
   const [storyHistoricalIds, setStoryHistoricalIds] = useState<number[]>([]);
+  const [historicalQuery, setHistoricalQuery] = useState("");
+  const [historicalLoading, setHistoricalLoading] = useState(false);
+  const [historicalError, setHistoricalError] = useState("");
+  const [historicalItems, setHistoricalItems] = useState<Array<Record<string, unknown>>>([]);
+  const [selectedHistoricalId, setSelectedHistoricalId] = useState<number | null>(null);
+  const [selectedHistoricalProfile, setSelectedHistoricalProfile] = useState<Record<string, unknown> | null>(null);
+  const [historicalRationale, setHistoricalRationale] = useState("");
+  const [historicalLinkBusy, setHistoricalLinkBusy] = useState(false);
+  const [historicalNotice, setHistoricalNotice] = useState("");
   const [reportSections, setReportSections] = useState<string[]>(["Case scope", "Evidence register", "Analysis and timeline", "Investigator-reviewed findings"]);
   const [reportNote, setReportNote] = useState("");
   const [reportPreviewReady, setReportPreviewReady] = useState(false);
@@ -345,6 +354,39 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
     setFindingConfidence(suggestion.confidence);
     setFindingNotice("Agent observation copied into an editable finding draft. This is not a finding yet: inspect the original evidence and rewrite or discard unsupported wording before saving.");
     onNavigate("/cases/" + encodeURIComponent(caseId) + "/findings");
+  };
+
+  const loadHistoricalCatalogue = async () => {
+    if (!session?.api || session.mode !== "api" || historicalLoading) return;
+    setHistoricalLoading(true); setHistoricalError("");
+    try {
+      const result = await session.api.listHistoricalCases(historicalQuery);
+      setHistoricalItems(result.items.filter((item): item is Record<string, unknown> =>
+        Boolean(item) && typeof item === "object"));
+    } catch (cause) {
+      setHistoricalError(cause instanceof Error ? cause.message : "Could not load historical references.");
+    } finally { setHistoricalLoading(false); }
+  };
+  const openHistoricalProfile = async (id: number) => {
+    if (!session?.api) return;
+    setSelectedHistoricalId(id); setSelectedHistoricalProfile(null); setHistoricalError("");
+    try {
+      const result = await session.api.getHistoricalCase(id);
+      if (result && typeof result === "object") setSelectedHistoricalProfile(result as Record<string, unknown>);
+    } catch (cause) {
+      setHistoricalError(cause instanceof Error ? cause.message : "Could not load the selected historical profile.");
+    }
+  };
+  const linkHistoricalReference = async () => {
+    if (!session?.api || !selectedHistoricalId || !historicalRationale.trim() || historicalLinkBusy) return;
+    setHistoricalLinkBusy(true); setHistoricalError(""); setHistoricalNotice("");
+    try {
+      await session.api.linkHistoricalCase(caseId, selectedHistoricalId, historicalRationale.trim(), "contextual");
+      setHistoricalNotice("Historical reference linked as contextual material and marked pending investigator review.");
+      setHistoricalRationale("");
+    } catch (cause) {
+      setHistoricalError(cause instanceof Error ? cause.message : "Could not link the historical reference.");
+    } finally { setHistoricalLinkBusy(false); }
   };
 
   const generateCaseStory = async () => {
@@ -1079,6 +1121,34 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
         </>}
         {section === "stories" && <section className="panel case-module-panel">
           <div className="panel-header"><div><div className="panel-kicker">SOURCE-BACKED INVESTIGATION NARRATIVE <span>11.01</span></div><h2>Case Stories</h2></div><FileText size={18}/></div>
+          <div className="panel-header"><div><div className="panel-kicker">HISTORICAL REFERENCE LIBRARY <span>11.00</span></div><h2>Historical case comparison</h2></div><Network size={18}/></div>
+          <div className="module-search"><input value={historicalQuery} onChange={(event)=>setHistoricalQuery(event.target.value)} placeholder="Search title, jurisdiction, category or forensic lesson" aria-label="Search historical case catalogue"/><button type="button" className="secondary-button" disabled={historicalLoading} onClick={()=>void loadHistoricalCatalogue()}>{historicalLoading?"Loading…":"Search catalogue"}</button></div>
+          {historicalError&&<p className="login-error" role="alert">{historicalError}</p>}
+          {historicalNotice&&<div className="module-callout"><ShieldCheck size={16}/><div><strong>Contextual link recorded</strong><span>{historicalNotice}</span></div></div>}
+          {!historicalItems.length&&<button type="button" className="secondary-button" onClick={()=>void loadHistoricalCatalogue()} disabled={historicalLoading}>Load curated historical references</button>}
+          {historicalItems.length>0&&<div className="case-evidence-list">{historicalItems.map((entry)=>{
+            const id=Number(entry.id); return <article className="case-evidence-row" key={id}>
+              <div className="evidence-file-icon"><FileText size={17}/></div>
+              <div className="case-evidence-copy"><strong>{String(entry.title??"Untitled historical reference")}</strong>
+                <small>{String(entry.jurisdiction??"Jurisdiction not recorded")} · {String(entry.case_year??"Year not recorded")} · {String(entry.procedural_status??"Status not recorded")}</small>
+                <p>{String(entry.summary??"")}</p>
+                <button type="button" className="secondary-button" onClick={()=>void openHistoricalProfile(id)}>Inspect profile</button>
+                <label className="module-search"><input type="checkbox" checked={storyHistoricalIds.includes(id)} onChange={(event)=>setStoryHistoricalIds((previous)=>event.target.checked?[...new Set([...previous,id])]:previous.filter((value)=>value!==id))}/> Include in Case Story</label>
+              </div></article>;
+          })}</div>}
+          {selectedHistoricalProfile&&<article className="module-callout">
+            <div><strong>{String(selectedHistoricalProfile.title??"Historical case profile")}</strong>
+              <span>{String(selectedHistoricalProfile.narrative??"")}</span>
+              <span>Structured profile: {JSON.stringify(selectedHistoricalProfile.profile??{})}</span>
+              <span>Primary sources: {JSON.stringify(selectedHistoricalProfile.source_refs??[])}</span>
+              <label>Why is this contextual reference relevant to the active case?
+                <textarea rows={3} value={historicalRationale} onChange={(event)=>setHistoricalRationale(event.target.value)} placeholder="Explain the specific forensic or legal context; do not claim the cases are factually connected."/>
+              </label>
+              <button type="button" className="secondary-button" disabled={!historicalRationale.trim()||historicalLinkBusy} onClick={()=>void linkHistoricalReference()}>{historicalLinkBusy?"Recording…":"Link as contextual reference (pending review)"}</button>
+            </div>
+          </article>}
+          <div className="module-callout"><ShieldCheck size={16}/><div><strong>Historical context is not evidence.</strong><span>Candidate matching uses lexical overlap, not semantic GraphRAG. Each link requires a written investigator rationale and reviewer decision. Read original cited sources before relying on case facts.</span></div></div>
+          <divider />
           <p className="module-panel-description">Compile a chronological narrative from this case's recorded background, evidence acquisition and completed parser artifacts. Every chapter carries source references and limitations. Historical context remains a separate chapter, never active-case evidence.</p>
           {session?.mode === "api" && session.api ? <>
             <label className="module-search">Historical case reference IDs (comma-separated)
