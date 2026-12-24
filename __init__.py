@@ -334,11 +334,16 @@ def create_app(config=None):
         if worker_thread is None or not worker_thread.is_alive():
             def _worker_main():
                 from .processing_worker import run_worker
+                recover = True
                 while True:
                     try:
-                        run_worker(app, poll_seconds=app.config["WORKER_POLL_SECONDS"], apply_limits=False, recover_on_start=False)
+                        # Recover interrupted durable jobs after the first start and
+                        # after any unexpected worker failure/restart.
+                        run_worker(app, poll_seconds=app.config["WORKER_POLL_SECONDS"],
+                                   apply_limits=False, recover_on_start=recover)
                     except Exception:
                         app.logger.exception("Embedded TRACE-DF processing worker stopped; restarting.")
+                        recover = True
                         time.sleep(max(1, app.config["WORKER_POLL_SECONDS"]))
             worker_thread = threading.Thread(
                 target=_worker_main, name="tracedf-processing-worker", daemon=True
