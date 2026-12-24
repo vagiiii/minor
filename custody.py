@@ -58,6 +58,24 @@ def event_dict(r):
     return d
 
 
+
+def checkpoint_payload(db):
+    """Return the verified chain tip and a canonical signed-checkpoint payload."""
+    verification = verify_chain(db)
+    if not verification["valid"]:
+        raise ValueError("Cannot checkpoint an invalid custody chain.")
+    row = db.execute("SELECT event_hash, id, ts FROM custody_events ORDER BY id DESC LIMIT 1").fetchone()
+    tip = row["event_hash"] if row else GENESIS
+    return {
+        "format": "TRACE-DF-AUDIT-CHECKPOINT",
+        "version": 1,
+        "events_checked": verification["events_checked"],
+        "last_event_id": row["id"] if row else 0,
+        "last_event_ts": row["ts"] if row else None,
+        "chain_tip": tip,
+    }
+
+
 @bp.get("/verify")
 @require_role("admin")
 def verify():
