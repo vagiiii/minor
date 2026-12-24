@@ -210,8 +210,17 @@ def create_app(config=None):
         from .custody import checkpoint_payload
         from .audit_anchor import anchor_checkpoint
         try:
-            checkpoint = checkpoint_payload(dbm.get_db())
+            db = dbm.get_db()
+            checkpoint = checkpoint_payload(db)
             result = anchor_checkpoint(checkpoint)
+            db.execute(
+                "INSERT INTO audit_anchor_receipts(chain_tip, checkpoint_json, receipt_json, anchored_at, anchored_by) "
+                "VALUES(?,?,?,?,?) ON CONFLICT(chain_tip) DO UPDATE SET "
+                "receipt_json=excluded.receipt_json, anchored_at=excluded.anchored_at, anchored_by=excluded.anchored_by",
+                (checkpoint["chain_tip"], json.dumps(checkpoint, sort_keys=True),
+                 json.dumps(result["receipt"], sort_keys=True), datetime.now(timezone.utc).isoformat(), "system"),
+            )
+            db.commit()
         except Exception as exc:
             raise click.ClickException("Audit-chain anchoring failed: " + str(exc))
         click.echo("External anchor confirmed chain tip " + checkpoint["chain_tip"])
