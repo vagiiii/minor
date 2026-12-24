@@ -376,14 +376,13 @@ def test_processing_jobs_are_persisted_claimed_and_completed(client, admin_token
     assert uploaded.status_code == 201
     evidence_id = uploaded.get_json()["evidence_id"]
 
-    queued = client.post(
-        "/api/processing/enqueue",
-        json={"evidence_id": evidence_id, "profile": "full",
-              "options": {"assume_timezone": "UTC", "syslog_year": 2025}},
-        headers=headers(admin_token),
-    )
-    assert queued.status_code == 202, queued.get_json()
-    job_id = queued.get_json()["job_id"]
+    # Acquisition and durable queue insertion are one transaction.
+    receipt = uploaded.get_json()["processing_job"]
+    assert receipt["profile"] == "full"
+    assert receipt["status"] == "queued"
+    job_id = receipt["job_id"]
+    queued = client.get("/api/processing/jobs/" + job_id, headers=headers(admin_token))
+    assert queued.status_code == 200, queued.get_json()
     assert queued.get_json()["status"] == "queued"
 
     status = client.get(f"/api/processing/jobs/{job_id}", headers=headers(admin_token))
