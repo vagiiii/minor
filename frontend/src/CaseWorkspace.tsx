@@ -96,6 +96,8 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   const [uploadNotice, setUploadNotice] = useState("");
   const [verificationResults, setVerificationResults] = useState<Record<string, {status:string;match:boolean|null;checkedAt:string}>>({});
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
+  const [comparisonResults, setComparisonResults] = useState<Record<string, {status:"MATCH"|"MISMATCH";checkedAt:string;algorithms:string[]}>>({});
+  const [comparisonBusyId, setComparisonBusyId] = useState<string | null>(null);
   const [withdrawingEvidenceId, setWithdrawingEvidenceId] = useState<string | null>(null);
   const [timelineQuery, setTimelineQuery] = useState("");
   const [timelineFilter, setTimelineFilter] = useState("All");
@@ -962,6 +964,26 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
   };
 
 
+  const verifyComparisonCopy = async (evidenceId: string, file?: File) => {
+    if (!session?.api || !file) return;
+    setComparisonBusyId(evidenceId);
+    setUploadError("");
+    try {
+      const result = await session.api.verifyComparisonCopy(evidenceId, file);
+      setComparisonResults((current) => ({
+        ...current,
+        [evidenceId]: { status: result.status, checkedAt: result.checked_at, algorithms: result.compared_algorithms },
+      }));
+      setUploadNotice("Comparison copy " + result.status + " for " + evidenceId + ". The comparison file was not retained.");
+      setEventsRevision((value) => value + 1);
+    } catch (error) {
+      setUploadError(error instanceof Error ? error.message : "Comparison-copy verification failed.");
+    } finally {
+      setComparisonBusyId(null);
+    }
+  };
+
+
   return (
     <motion.div className="case-workspace" initial={reducedMotion ? false : { opacity: 0, y: 16, filter: "blur(7px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} transition={transition}>
       <div className="case-workspace-breadcrumb"><button onClick={() => onNavigate("/cases")}><ArrowLeft size={14} /> All cases</button><ChevronRight size={13} /><span>{item.id}</span><ChevronRight size={13} /><strong>{sectionTitle}</strong></div>
@@ -1020,7 +1042,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
             </div>
             <span>{record.size}</span>
             <span className={record.isDraft?"module-tag tag-amber":record.origin==="api"?"case-status-chip case-status-active":"module-tag"}>{record.status}</span>
-            {record.origin==="api"&&session?.api&&<><button type="button" className="secondary-button evidence-verify-button" disabled={verifyingId===record.id||withdrawingEvidenceId!==null} onClick={()=>void verifyEvidence(record.id)}>{verifyingId===record.id?"Verifying…":"Verify integrity"}</button>{(session.profile.role==="admin"||session.profile.role==="investigator")&&<button type="button" className="secondary-button evidence-verify-button" disabled={withdrawingEvidenceId!==null} onClick={()=>void withdrawEvidence(record)}>{withdrawingEvidenceId===record.id?"Withdrawing…":"Delete evidence"}</button>}</>}
+            {record.origin==="api"&&session?.api&&<><button type="button" className="secondary-button evidence-verify-button" disabled={verifyingId===record.id||withdrawingEvidenceId!==null} onClick={()=>void verifyEvidence(record.id)}>{verifyingId===record.id?"Verifying…":"Verify integrity"}</button><label className="secondary-button evidence-verify-button" aria-label={"Upload comparison copy for " + record.id}>{comparisonBusyId===record.id?"Comparing…":"Verify re-uploaded copy"}<input type="file" hidden disabled={comparisonBusyId!==null||withdrawingEvidenceId!==null} onChange={(event)=>{const file=event.currentTarget.files?.[0];event.currentTarget.value="";if(file)void verifyComparisonCopy(record.id,file);}} /></label>{comparisonResults[record.id]&&<small className={comparisonResults[record.id].status==="MATCH"?"evidence-verified":"evidence-not-verified"}>COMPARISON COPY: {comparisonResults[record.id].status} · {new Date(comparisonResults[record.id].checkedAt).toLocaleString("en-GB")}</small>}{(session.profile.role==="admin"||session.profile.role==="investigator")&&<button type="button" className="secondary-button evidence-verify-button" disabled={withdrawingEvidenceId!==null} onClick={()=>void withdrawEvidence(record)}>{withdrawingEvidenceId===record.id?"Withdrawing…":"Delete evidence"}</button>}</>}
           </article>)}</div> : <EmptyCaseState title="No evidence registered in this case" detail="Use the evidence intake form to upload to the connected Flask API or prepare a metadata-only demo draft."/>}
           <div className="module-callout"><ShieldCheck size={16}/><div><strong>{session?.mode==="api"?"Server-side integrity verification":"Demo evidence is not integrity verified"}</strong><span>{session?.mode==="api"?"SHA-256 is calculated by the backend at acquisition and rechecked against the stored original. A mismatch, missing original or failed request must be investigated.":"No file is uploaded, hashed or stored by this demo preview. Never enter real evidence in demo mode."}</span></div></div>
         </section>}
