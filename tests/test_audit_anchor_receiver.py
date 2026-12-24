@@ -1,0 +1,81 @@
+import hashlib
+import hmac
+import importlib.util
+import json
+from pathlib import Path
+
+
+MODULE_PATH = Path(__file__).resolve().parents[1] / "deploy" / "audit_anchor_receiver.py"
+SPEC = importlib.util.spec_from_file_location("trace_df_anchor_receiver", MODULE_PATH)
+anchor = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(anchor)
+
+
+def _body():
+    return json.dumps({
+        "format": "TRACE-DF-AUDIT-CHECKPOINT",
+        "version": 1,
+        "events_checked": 2,
+        "last_event_id": 2,
+        "last_event_ts": "2026-12-24T00:00:00Z",
+        "chain_tip": hashlib.sha256(b"synthetic-chain-tip").hexdigest(),
+    }, sort_keys=True, separators=(",", ":")).encode()
+
+
+def _headers(body, timestamp="1893456000"):
+    signature = hmac.new(
+        anchor.WRITE_KEY.encode(), timestamp.encode() + b"." + body, hashlib.sha256
+    ).hexdigest()
+    checkpoint = json.loads(body)
+    return {
+        "Content-Type": "application/json",
+        "X-TRACE-DF-Timestamp": timestamp,
+        "X-TRACE-DF-Signature": "sha256=" + signature,
+        "Idempotency-Key": checkpoint["chain_tip"],
+    }
+
+
+def test_anchor_receiver_persists_idempotent_receipt_and_requires_read_auth(tmp_path, monkeypatch):
+    monkeypatch.setattr(anchor, "DB_PATH", str(tmp_path / "receiver.sqlite3"))
+    monkeypatch.setattr(anchor, "WRITE_KEY", "synthetic-independent-write-secret-32-bytes")
+    monkeypatch.setattr(anchor, "READ_TOKEN", "synthetic-independent-read-secret-32-bytes")
+    monkeypatch.setattr(anchor.time, "time", lambda: 1893456000)
+    client = anchor.app.test_client()
+    body = _body()
+    headers = _headers(body)
+    accepted = client.post("/v1/checkpoints", data=body, headers=headers)
+    assert accepted.status_code == 201
+    receipt = accepted.get_json()
+    replay = client.post("/v1/checkpoints", data=body, headers=headers)
+    assert replay.status_code == 200
+    assert replay.get_json()["receipt_id"] == receipt["receipt_id"]
+    assert replay.get_json()["idempotent_replay"] is True
+    tip = json.loads(body)["chain_tip"]
+    assert client.get("/v1/checkpoints/" + tip).status_code == 401
+    verified = client.get(
+        "/v1/checkpoints/" + tip,
+        headers={"Authorization": "Bearer " + anchor.READ_TOKEN},
+    )
+    assert verified.status_code == 200
+    assert verified.get_json()["checkpoint"]["chain_tip"] == tip
+
+
+def test_anchor_receiver_rejects_tampering_and_replay_conflict(tmp_path, monkeypatch):
+    monkeypatch.setattr(anchor, "DB_PATH", str(tmp_path / "receiver.sqlite3"))
+    monkeypatch.setattr(anchor, "WRITE_KEY", "synthetic-independent-write-secret-32-bytes")
+    monkeypatch.setattr(anchor, "READ_TOKEN", "synthetic-independent-read-secret-32-bytes")
+    monkeypatch.setattr(anchor.time, "time", lambda: 1893456000)
+    client = anchor.app.test_client()
+    body = _body()
+    bad_headers = _headers(body)
+    bad_headers["X-TRACE-DF-Signature"] = "sha256=" + ("0" * 64)
+    assert client.post("/v1/checkpoints", data=body, headers=bad_headers).status_code == 401
+    assert client.post("/v1/checkpoints", data=body + b" ", headers=_headers(body)).status_code == 401
+    accepted = client.post("/v1/checkpoints", data=body, headers=_headers(body))
+    assert accepted.status_code == 201
+    altered = json.loads(body)
+    altered["events_checked"] = 3
+    altered_body = json.dumps(altered, sort_keys=True, separators=(",", ":")).encode()
+    assert client.post(
+        "/v1/checkpoints", data=altered_body, headers=_headers(altered_body)
+    ).status_code == 409
