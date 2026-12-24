@@ -8,7 +8,7 @@ Group=tracedf
 WorkingDirectory=/opt/trace-df
 EnvironmentFile=/etc/trace-df/backup.env
 Environment=PYTHONPATH=/opt/trace-df
-ExecStart=/opt/trace-df/deploy/backup.sh
+ExecStart=/bin/bash /opt/trace-df/deploy/backup.sh
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
