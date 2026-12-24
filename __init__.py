@@ -204,6 +204,19 @@ def create_app(config=None):
             rotated += 1
         click.echo("Rotated " + str(rotated) + " encrypted evidence file(s); checked " + str(len(rows)) + ".")
 
+    @app.cli.command("anchor-audit-chain")
+    def anchor_audit_chain_cmd():
+        """Verify the full custody chain and submit its tip to the configured external HTTPS anchor."""
+        from .custody import checkpoint_payload
+        from .audit_anchor import anchor_checkpoint
+        try:
+            checkpoint = checkpoint_payload(dbm.get_db())
+            result = anchor_checkpoint(checkpoint)
+        except Exception as exc:
+            raise click.ClickException("Audit-chain anchoring failed: " + str(exc))
+        click.echo("External anchor confirmed chain tip " + checkpoint["chain_tip"])
+        click.echo("Receipt: " + json.dumps(result["receipt"], sort_keys=True))
+
     @app.cli.command("create-key-escrow")
     @click.option("--key-id", required=True, help="Non-secret identifier for the active evidence key.")
     @click.option("--output", required=True, type=click.Path())
