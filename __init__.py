@@ -204,6 +204,49 @@ def create_app(config=None):
             rotated += 1
         click.echo("Rotated " + str(rotated) + " encrypted evidence file(s); checked " + str(len(rows)) + ".")
 
+    @app.cli.command("create-key-escrow")
+    @click.option("--key-id", required=True, help="Non-secret identifier for the active evidence key.")
+    @click.option("--output", required=True, type=click.Path())
+    @click.option("--passphrase", envvar="TRACEDF_ESCROW_PASSPHRASE", hide_input=True, prompt=True, confirmation_prompt=True)
+    def create_key_escrow_cmd(key_id, output, passphrase):
+        """Create an offline encrypted recovery bundle for the active evidence key."""
+        from .key_escrow import create_bundle, write_bundle
+        key = load_key()
+        if key is None:
+            raise click.ClickException("TRACEDF_EVIDENCE_ENCRYPTION_KEY is required.")
+        try:
+            write_bundle(output, create_bundle(key, key_id, passphrase))
+        except Exception as exc:
+            raise click.ClickException("Key escrow creation failed: " + str(exc))
+        click.echo("Encrypted key escrow bundle written. Store it separately from the passphrase.")
+
+    @app.cli.command("recover-key-escrow")
+    @click.argument("bundle_path", type=click.Path(exists=True, dir_okay=False))
+    @click.option("--output", required=True, type=click.Path())
+    @click.option("--passphrase", envvar="TRACEDF_ESCROW_PASSPHRASE", hide_input=True, prompt=True)
+    def recover_key_escrow_cmd(bundle_path, output, passphrase):
+        """Recover the active evidence key into a protected file; never prints key material."""
+        from .key_escrow import read_bundle, recover_bundle
+        try:
+            key, key_id = recover_bundle(read_bundle(bundle_path), passphrase)
+            temporary = output + ".tmp-" + os.urandom(8).hex()
+            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            try:
+                with os.fdopen(fd, "w", encoding="ascii") as stream:
+                    import base64
+                    stream.write(base64.urlsafe_b64encode(key).decode("ascii") + "\\n")
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(temporary, output)
+            finally:
+                try:
+                    os.remove(temporary)
+                except FileNotFoundError:
+                    pass
+        except Exception as exc:
+            raise click.ClickException("Key escrow recovery failed: " + str(exc))
+        click.echo("Recovered key " + key_id + " to a protected file. Set it as TRACEDF_EVIDENCE_ENCRYPTION_KEY securely.")
+
     @app.cli.command("backup")
     @click.option("--output", required=True, type=click.Path())
     @click.option("--without-evidence", is_flag=True, help="Back up only the database; evidence must be protected separately.")
