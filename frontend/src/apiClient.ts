@@ -429,13 +429,13 @@ export class TraceDfApi {
     });
   }
 
-  async runHistoricalGraphRag(caseId: string, question: string): Promise<{
+  async runHistoricalGraphRag(caseId: string, question: string, includeActiveCaseContext: boolean): Promise<{
     retrieval_method: string; embedding_model: string; retrieved_cases: Array<Record<string, unknown>>;
     graph: {nodes: Array<Record<string, unknown>>; edges: Array<Record<string, unknown>>};
     synthesis: Record<string, unknown> | null; limitations: string[];
   }> {
     return this.request("/api/cases/" + encodeURIComponent(caseId) + "/historical-graphrag", {
-      method: "POST", body: JSON.stringify({question}),
+      method: "POST", body: JSON.stringify({question, include_active_case_context: includeActiveCaseContext}),
     });
   }
 
