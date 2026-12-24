@@ -403,6 +403,21 @@ export class TraceDfApi {
     return this.request("/api/custody/verify");
   }
 
+  async renderCaseStoryAudio(caseIds: string[], text: string, sources: Array<Record<string, unknown>> = []): Promise<Blob> {
+    const response = await fetch(this.baseUrl + "/api/case-stories/audio", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + this.token, "Content-Type": "application/json" },
+      body: JSON.stringify({ case_ids: caseIds, text, sources }),
+      signal: AbortSignal.timeout(this.timeoutMs),
+    });
+    if (!response.ok) {
+      let message = "Narration export failed.";
+      try { const payload = await response.json() as {error?:string}; message = payload.error || message; } catch { /* non-JSON error */ }
+      throw new TraceDfApiError(message, response.status);
+    }
+    return response.blob();
+  }
+
   async createCaseStory(caseIds: string[], historicalCaseIds: number[] = []): Promise<{
     story_type: string; generation_method: string;
     cases: Array<{case_id:string;title:string;chapters:Array<{chapter_id:string;title:string;narration_text:string;sources:Array<Record<string,unknown>>;limitations:string[]}>;evidence_count:number;completed_run_count:number}>;
