@@ -7,7 +7,7 @@ import json
 
 from flask import Blueprint, g, jsonify, request
 
-from .auth import WRITE, require_role
+from .auth import WRITE, has_case_access, require_role
 from .cases import get_case
 from .custody import record
 from .db import get_db
@@ -91,6 +91,8 @@ def link_historical_case(case_id):
     db = get_db()
     if not get_case(db, case_id):
         return err("case not found", 404)
+    if not has_case_access(db, g.user, g.role, case_id):
+        return err("case not found", 404)
     body = request.get_json(silent=True) or {}
     reference_id = body.get("historical_case_id")
     rationale = body.get("rationale")
@@ -124,6 +126,8 @@ def link_historical_case(case_id):
 def list_case_historical_links(case_id):
     db = get_db()
     if not get_case(db, case_id):
+        return err("case not found", 404)
+    if not has_case_access(db, g.user, g.role, case_id):
         return err("case not found", 404)
     rows = db.execute(
         """SELECT h.*, l.relevance, l.rationale, l.linked_by, l.linked_at, l.review_status
