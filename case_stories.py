@@ -1,9 +1,14 @@
 """Source-grounded Case Stories; no invented findings or generated audio."""
 import json
-from flask import Blueprint, g, jsonify, request
+import hashlib
+import shutil
+import subprocess
+from io import BytesIO
+from flask import Blueprint, g, jsonify, request, send_file
 from .auth import has_case_access, require_role
 from .cases import get_case
 from .db import get_db
+from .custody import record
 from .util import err
 
 bp = Blueprint("case_stories", __name__, url_prefix="/api")
@@ -127,3 +132,49 @@ def create_case_story():
                         "Historical references are contextual and never active-case evidence.",
                         "Missing records are not reconstructed or guessed."]
     })
+
+
+@bp.post("/case-stories/audio")
+@require_role()
+def render_case_story_audio():
+    """Render a source-referenced story as downloadable WAV using local espeak-ng."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return err("JSON request body is required")
+    case_ids, text_value, sources = body.get("case_ids"), body.get("text"), body.get("sources", [])
+    if (not isinstance(case_ids, list) or not 1 <= len(case_ids) <= 5
+            or any(not isinstance(value, str) or not value.strip() for value in case_ids)
+            or len(set(case_ids)) != len(case_ids)):
+        return err("case_ids must contain 1 to 5 distinct case identifiers")
+    if not isinstance(text_value, str) or not text_value.strip() or len(text_value) > 150000:
+        return err("text must contain 1 to 150,000 characters")
+    if (not isinstance(sources, list) or len(sources) > 1000
+            or any(not isinstance(source, dict) for source in sources)):
+        return err("sources must be a list of at most 1,000 source references")
+    db = get_db()
+    for case_id in case_ids:
+        if not get_case(db, case_id) or not has_case_access(db, g.user, g.role, case_id):
+            return err("one or more selected cases are unavailable", 404)
+    executable = shutil.which("espeak-ng") or shutil.which("espeak")
+    if not executable:
+        return err("Local TTS is unavailable. Install espeak-ng on the server to enable WAV export.", 503)
+    try:
+        rendered = subprocess.run(
+            [executable, "--stdout", "-s", "145"],
+            input=text_value.encode("utf-8"), stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, timeout=120, check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return err("Narration rendering exceeded the 120-second limit.", 504)
+    if rendered.returncode != 0 or not rendered.stdout.startswith(b"RIFF"):
+        return err("The local speech engine could not render this narration.", 503)
+    digest = hashlib.sha256(text_value.encode("utf-8")).hexdigest()
+    for case_id in case_ids:
+        record(db, case_id, None, "case_story_audio_rendered", g.user, {
+            "text_sha256": digest, "characters": len(text_value),
+            "source_reference_count": len(sources), "format": "wav",
+            "engine": "espeak-ng-or-espeak", "audio_bytes": len(rendered.stdout),
+        })
+    return send_file(BytesIO(rendered.stdout), mimetype="audio/wav",
+                     as_attachment=True, download_name="tracedf-case-story.wav",
+                     max_age=0)
