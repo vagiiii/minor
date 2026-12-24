@@ -23,7 +23,7 @@ Create root-managed configuration files; do not commit them:
 - `/etc/trace-df/worker.env`
 - `/etc/trace-df/backup.env`
 
-Set ownership to `root:tracedf`, mode `0640`. Use your institution's approved secret manager to provision values to these files at deployment time. Do not store secrets in Git, shell history, CI logs, backups in plaintext, or developer workstations.
+Set ownership to `root:tracedf`, mode `0640`. Use your institution's approved secret manager to provision values to these files at deployment time. If no managed secret manager is available, use root-owned systemd credentials or a root-only file mounted at service start, with documented rotation and access review; do not store secrets in Git or user-readable environment files. Do not store secrets in Git, shell history, CI logs, backups in plaintext, or developer workstations.
 
 Required application settings:
 
