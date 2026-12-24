@@ -514,7 +514,7 @@ def test_audio_narration_endpoint_requires_membership_and_local_engine(client, a
     case_id = create_case(client, admin_token, "Synthetic narration test")
     denied = client.post(
         "/api/case-stories/audio",
-        json={"case_ids": [case_id], "text": "Synthetic story text.", "sources": []},
+        json={"case_ids": [case_id], "text": "Synthetic story text.", "sources": [{"type": "case_record", "case_id": case_id}]},
         headers=headers(reviewer_token),
     )
     assert denied.status_code == 404
