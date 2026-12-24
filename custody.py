@@ -19,10 +19,14 @@ def _event_hash(prev, case_id, evidence_id, action, actor, details, ts):
     return sha256_hex(payload.encode())
 
 
-def record(db, case_id, evidence_id, action, actor, details=None):
+def record(db, case_id, evidence_id, action, actor, details=None, commit=True):
     """Append an event and COMMIT. Returns the new event hash."""
     details = details or {}
     with _lock:
+        # SQLite's RESERVED write lock serializes writers across the API and the
+        # separate processing-worker process, not merely threads in this process.
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
         last = db.execute("SELECT event_hash FROM custody_events ORDER BY id DESC LIMIT 1").fetchone()
         prev = last["event_hash"] if last else GENESIS
         ts = now_iso()
@@ -32,7 +36,8 @@ def record(db, case_id, evidence_id, action, actor, details=None):
             " VALUES(?,?,?,?,?,?,?,?)",
             (case_id, evidence_id, action, actor, canon(details), ts, prev, h),
         )
-        db.commit()
+        if commit:
+            db.commit()
     return h
 
 
@@ -53,7 +58,25 @@ def event_dict(r):
     return d
 
 
+
+def checkpoint_payload(db):
+    """Return the verified chain tip and a canonical signed-checkpoint payload."""
+    verification = verify_chain(db)
+    if not verification["valid"]:
+        raise ValueError("Cannot checkpoint an invalid custody chain.")
+    row = db.execute("SELECT event_hash, id, ts FROM custody_events ORDER BY id DESC LIMIT 1").fetchone()
+    tip = row["event_hash"] if row else GENESIS
+    return {
+        "format": "TRACE-DF-AUDIT-CHECKPOINT",
+        "version": 1,
+        "events_checked": verification["events_checked"],
+        "last_event_id": row["id"] if row else 0,
+        "last_event_ts": row["ts"] if row else None,
+        "chain_tip": tip,
+    }
+
+
 @bp.get("/verify")
-@require_role()
+@require_role("admin")
 def verify():
     return jsonify(verify_chain(get_db()))

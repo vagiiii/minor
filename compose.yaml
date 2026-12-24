@@ -1,0 +1,109 @@
+services:
+  tracedf-migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tracedf:local
+    restart: "no"
+    command:
+      - sh
+      - -c
+      - >-
+        if [ -f /legacy/tracedf.db ] && [ ! -f /data/db/tracedf.db ]; then
+          cp -p /legacy/tracedf.db /data/db/tracedf.db;
+        fi;
+        if [ -d /legacy/quarantine ] && [ -z "$(ls -A /evidence)" ]; then
+          cp -a /legacy/quarantine/. /evidence/;
+        fi
+    volumes:
+      - tracedf-data:/legacy:ro
+      - tracedf-db:/data/db
+      - tracedf-evidence:/evidence
+
+  tracedf:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tracedf:local
+    restart: unless-stopped
+    init: true
+    depends_on:
+      tracedf-migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      TRACEDF_DATA: /data
+      TRACEDF_DB_PATH: /data/db/tracedf.db
+      TRACEDF_QUARANTINE_DIR: /evidence
+      TRACEDF_EMBEDDED_WORKER: "false"
+      TRACEDF_CORS_ORIGIN: ${TRACEDF_CORS_ORIGIN:-}
+      TRACEDF_MAX_REQUEST_BYTES: ${TRACEDF_MAX_REQUEST_BYTES:-536870912}
+      TRACEDF_MAX_UPLOAD_BYTES: ${TRACEDF_MAX_UPLOAD_BYTES:-524288000}
+      TRACE_DF_LLM_API_KEY: ${TRACE_DF_LLM_API_KEY:-}
+      TRACE_DF_LLM_MODEL: ${TRACE_DF_LLM_MODEL:-}
+      TRACE_DF_LLM_BASE_URL: ${TRACE_DF_LLM_BASE_URL:-https://api.openai.com/v1}
+      TRACEDF_REPORT_SIGNING_KEY: ${TRACEDF_REPORT_SIGNING_KEY:-}
+      TRACEDF_REPORT_SIGNING_KEY_ID: ${TRACEDF_REPORT_SIGNING_KEY_ID:-}
+      TRACEDF_REPORT_ED25519_PRIVATE_KEY: ${TRACEDF_REPORT_ED25519_PRIVATE_KEY:-}
+      TRACEDF_REPORT_ED25519_PUBLIC_KEY: ${TRACEDF_REPORT_ED25519_PUBLIC_KEY:-}
+      TRACEDF_EVIDENCE_ENCRYPTION_KEY: ${TRACEDF_EVIDENCE_ENCRYPTION_KEY:-}
+      TRACEDF_REQUIRE_EVIDENCE_ENCRYPTION: ${TRACEDF_REQUIRE_EVIDENCE_ENCRYPTION:-true}
+    volumes:
+      - tracedf-db:/data/db
+      - tracedf-evidence:/evidence
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 1g
+    cpus: 2.0
+
+  tracedf-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tracedf:local
+    restart: unless-stopped
+    init: true
+    depends_on:
+      tracedf-migrate:
+        condition: service_completed_successfully
+    command: ["flask", "--app", "minor:create_app", "worker", "--poll-seconds", "2"]
+    environment:
+      TRACEDF_DATA: /data
+      TRACEDF_DB_PATH: /data/db/tracedf.db
+      TRACEDF_QUARANTINE_DIR: /evidence
+      TRACEDF_EMBEDDED_WORKER: "false"
+      TRACEDF_MAX_REQUEST_BYTES: ${TRACEDF_MAX_REQUEST_BYTES:-536870912}
+      TRACEDF_MAX_UPLOAD_BYTES: ${TRACEDF_MAX_UPLOAD_BYTES:-524288000}
+      TRACEDF_WORKER_CPU_SECONDS: ${TRACEDF_WORKER_CPU_SECONDS:-300}
+      TRACEDF_WORKER_MEMORY_BYTES: ${TRACEDF_WORKER_MEMORY_BYTES:-805306368}
+      TRACEDF_WORKER_FILE_BYTES: ${TRACEDF_WORKER_FILE_BYTES:-67108864}
+      TRACEDF_WORKER_OPEN_FILES: ${TRACEDF_WORKER_OPEN_FILES:-64}
+      TRACEDF_PARSER_TIMEOUT_SECONDS: ${TRACEDF_PARSER_TIMEOUT_SECONDS:-120}
+      TRACEDF_EVIDENCE_ENCRYPTION_KEY: ${TRACEDF_EVIDENCE_ENCRYPTION_KEY:-}
+    volumes:
+      - tracedf-db:/data/db
+      - tracedf-evidence:/evidence:ro
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:./deploy/seccomp-parser.json
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 1g
+    cpus: 2.0
+
+volumes:
+  tracedf-data:
+  tracedf-db:
+  tracedf-evidence:

@@ -1,0 +1,54 @@
+[Unit]
+Description=TRACE-DF isolated evidence parser worker
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=tracedf
+Group=tracedf
+WorkingDirectory=/opt/trace-df
+EnvironmentFile=/etc/trace-df/worker.env
+Environment=PYTHONPATH=/opt/trace-df
+Environment=TRACEDF_EMBEDDED_WORKER=false
+ExecStart=/opt/trace-df/.venv/bin/flask --app minor:create_app worker --poll-seconds 2
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+KillMode=mixed
+UMask=0077
+
+# Restrict the worker and all parser child processes at the OS boundary.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictRealtime=true
+RestrictNamespaces=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+DevicePolicy=closed
+TasksMax=128
+MemoryMax=1G
+CPUQuota=200%
+LimitCPU=300
+LimitAS=805306368
+LimitFSIZE=67108864
+LimitNOFILE=64
+LimitCORE=0
+ReadOnlyPaths=/opt/trace-df/minor /opt/trace-df/.venv
+ReadWritePaths=/var/lib/trace-df/db /var/lib/trace-df/evidence /var/lib/trace-df/tmp
+InaccessiblePaths=/home /root /etc/ssh /run/secrets
+
+[Install]
+WantedBy=multi-user.target

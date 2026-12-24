@@ -1,0 +1,18 @@
+[Unit]
+Description=Create and verify encrypted TRACE-DF backup
+
+[Service]
+Type=oneshot
+User=tracedf
+Group=tracedf
+WorkingDirectory=/opt/trace-df
+EnvironmentFile=/etc/trace-df/backup.env
+Environment=PYTHONPATH=/opt/trace-df
+ExecStart=/bin/bash /opt/trace-df/deploy/backup.sh
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/trace-df/minor /opt/trace-df/.venv
+ReadWritePaths=/var/lib/trace-df/db /var/lib/trace-df/evidence /var/backups/trace-df
