@@ -1,0 +1,44 @@
+[Unit]
+Description=TRACE-DF investigator API and web application
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tracedf
+Group=tracedf
+WorkingDirectory=/opt/trace-df
+EnvironmentFile=/etc/trace-df/web.env
+Environment=PYTHONPATH=/opt/trace-df
+Environment=TRACEDF_EMBEDDED_WORKER=false
+ExecStart=/opt/trace-df/.venv/bin/gunicorn --bind=127.0.0.1:8000 --workers=2 --threads=4 --timeout=90 --access-logfile=- --error-logfile=- minor.wsgi:app
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictNamespaces=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+MemoryMax=2G
+CPUQuota=300%
+TasksMax=256
+LimitNOFILE=4096
+LimitCORE=0
+ReadOnlyPaths=/opt/trace-df/minor /opt/trace-df/.venv
+ReadWritePaths=/var/lib/trace-df/db /var/lib/trace-df/evidence /var/lib/trace-df/tmp
+
+[Install]
+WantedBy=multi-user.target
