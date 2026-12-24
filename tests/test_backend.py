@@ -559,9 +559,16 @@ def test_semantic_historical_graph_requires_case_access_and_embedding_service(cl
     )
     assert denied.status_code == 404
     monkeypatch.setattr(historical_rag, "_embed", lambda value: [1.0, 0.0, 0.0])
-    allowed = client.post(
+    consent_required = client.post(
         f"/api/cases/{case_id}/historical-graphrag",
         json={"question": "Compare forensic evidence categories"},
+        headers=headers(admin_token),
+    )
+    assert consent_required.status_code == 200
+    assert consent_required.get_json()["retrieval_method"] == "not_run_privacy_consent_required"
+    allowed = client.post(
+        f"/api/cases/{case_id}/historical-graphrag",
+        json={"question": "Compare forensic evidence categories", "include_active_case_context": True},
         headers=headers(admin_token),
     )
     assert allowed.status_code == 200
