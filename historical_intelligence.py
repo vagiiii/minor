@@ -112,7 +112,7 @@ def historical_graph(case_id):
     """Project investigator-approved historical links without merging evidence domains."""
     db = get_db()
     case = get_case(db, case_id)
-    if case is None:
+    if case is None or not has_case_access(db, g.user, g.role, case_id):
         return err("case not found", 404)
 
     nodes = [{
