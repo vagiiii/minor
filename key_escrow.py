@@ -18,7 +18,7 @@ N, R, P = 2**15, 8, 1
 
 
 def _derive(passphrase, salt):
-    if not isinstance(passphrase, str) or len(passphrase) < 16:
+    if not isinstance(passphrase, str) or len(passphrase) < 16 or len(passphrase) > 4096:
         raise ValueError("Escrow passphrase must contain at least 16 characters.")
     return Scrypt(salt=salt, length=32, n=N, r=R, p=P).derive(passphrase.encode("utf-8"))
 
