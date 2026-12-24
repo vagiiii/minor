@@ -87,7 +87,7 @@ def process_next_job(app):
             # This is not an LLM opinion and must never be represented as proof.
             indicators = [
                 (index, artifact[4]) for index, artifact in enumerate(result["artifacts"])
-                if artifact[0] in ("forensic_indicator", "metasleuth_assessment")
+                if artifact[0] == "indicator"
                 and isinstance(artifact[4], dict)
             ]
             severity_weight = {"high": 30, "moderate": 15, "medium": 15, "low": 5}
@@ -109,7 +109,12 @@ def process_next_job(app):
                 None, None,
                 {"priority": priority, "score": score, "method": "explainable_rule_based_triage",
                  "source_artifact_indexes": [item["artifact_index"] for item in reasons],
-                 "reasons": [{**item, "source_type": result["artifacts"][item["artifact_index"]][0],\n                              "source_value": result["artifacts"][item["artifact_index"]][1]}\n                             for item in reasons],
+                 "reasons": [
+                     {**item,
+                      "source_type": result["artifacts"][item["artifact_index"]][0],
+                      "source_value": result["artifacts"][item["artifact_index"]][1]}
+                     for item in reasons
+                 ],
                  "requires_human_review": True,
                  "limitations": [
                      "This is deterministic rule-based triage, not an AI model or probability.",
