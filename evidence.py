@@ -169,9 +169,7 @@ def upload():
                {"stored_as": evidence_id, "read_only": True}, commit=False)
         # Processing is durably queued in the same transaction as acquisition.
         # Upload success therefore cannot leave evidence silently unqueued.
-        from . import forensic
-        import uuid as _uuid
-        job_id = "JOB-" + _uuid.uuid4().hex[:16].upper()
+        job_id = "JOB-" + uuid.uuid4().hex[:16].upper()
         db.execute(
             "INSERT INTO processing_jobs(job_id,evidence_id,profile,options_json,status,created_by,created_at) "
             "VALUES(?,?,?,?,?,?,?)",
