@@ -305,7 +305,7 @@ def test_reuploaded_comparison_copy_verification_rejects_missing_or_empty_file(c
 
 
 
-def test_cross_case_correlation_requires_membership_and_reports_source_occurrences(client, admin_token):
+def test_cross_case_correlation_requires_membership_and_reports_source_occurrences(client, admin_token, app):
     from minor.processing_worker import process_next_job
 
     first_case = create_case(client, admin_token, "Synthetic case one")
@@ -314,7 +314,7 @@ def test_cross_case_correlation_requires_membership_and_reports_source_occurrenc
     second = upload_text(client, admin_token, second_case, b"203.0.113.10 shared@example.test\\n").get_json()
 
     # Drain automatically created jobs for this deterministic test.
-    while process_next_job(client.application):
+    while process_next_job(app):
         pass
 
     response = client.post("/api/correlation/cross-case",
