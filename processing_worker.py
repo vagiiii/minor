@@ -109,7 +109,7 @@ def process_next_job(app):
                 None, None,
                 {"priority": priority, "score": score, "method": "explainable_rule_based_triage",
                  "source_artifact_indexes": [item["artifact_index"] for item in reasons],
-                 "reasons": reasons,
+                 "reasons": [{**item, "source_type": result["artifacts"][item["artifact_index"]][0],\n                              "source_value": result["artifacts"][item["artifact_index"]][1]}\n                             for item in reasons],
                  "requires_human_review": True,
                  "limitations": [
                      "This is deterministic rule-based triage, not an AI model or probability.",
