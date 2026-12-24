@@ -505,6 +505,28 @@ def test_binary_capture_is_identified_but_not_parsed(client, admin_token):
 
 
 
+
+def test_curated_historical_seed_is_idempotent_and_source_backed(app):
+    from minor.db import get_db
+    from minor.historical_seed import seed_historical_cases
+    with app.app_context():
+        db = get_db()
+        count_before = db.execute("SELECT COUNT(*) AS n FROM historical_cases").fetchone()["n"]
+        inserted_first = seed_historical_cases(db)
+        inserted_second = seed_historical_cases(db)
+        rows = db.execute(
+            "SELECT title, jurisdiction, source_refs_json, profile_json FROM historical_cases "
+            "WHERE created_by='trace-df-curated-seed' ORDER BY title"
+        ).fetchall()
+        assert inserted_second == 0
+        assert inserted_first + count_before == db.execute("SELECT COUNT(*) AS n FROM historical_cases").fetchone()["n"]
+        assert len(rows) >= 2
+        for row in rows:
+            assert json.loads(row["source_refs_json"])
+            profile = json.loads(row["profile_json"])
+            assert profile["forensic_lessons"]
+            assert profile["evidence_categories"]
+
 def test_historical_case_catalog_requires_sources_and_auth(client, admin_token, reviewer_token):
     assert client.get("/api/historical-cases").status_code == 401
 
