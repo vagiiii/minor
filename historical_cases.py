@@ -19,6 +19,7 @@ bp = Blueprint("historical_cases", __name__, url_prefix="/api")
 def _case_dict(row):
     item = dict(row)
     item["source_refs"] = json.loads(item.pop("source_refs_json"))
+    item["profile"] = json.loads(item.pop("profile_json", "{}") or "{}")
     return item
 
 
@@ -63,18 +64,34 @@ def create_historical_case():
     ):
         return err("source_refs must contain at least one labelled HTTPS source")
     year = body.get("case_year")
-    if year is not None and (not isinstance(year, int) or year < 1800 or year > 2200):
+    if year is not None and (type(year) is not int or year < 1800 or year > 2200):
         return err("case_year must be a valid year")
+    profile = body.get("profile", {})
+    if not isinstance(profile, dict):
+        return err("profile must be an object")
+    profile_fields = {
+        "background": str, "people_roles": list, "agencies": list,
+        "evidence_categories": list, "chronology": list, "court_proceedings": list,
+        "outcome": str, "forensic_lessons": list, "unresolved_questions": list,
+    }
+    for field, expected in profile_fields.items():
+        value = profile.get(field, [] if expected is list else "")
+        if not isinstance(value, expected):
+            return err(f"profile.{field} has an invalid type")
+        if isinstance(value, list) and (len(value) > 100 or any(not isinstance(entry, (str, dict)) for entry in value)):
+            return err(f"profile.{field} must contain at most 100 strings or objects")
+        if isinstance(value, str) and len(value) > 20000:
+            return err(f"profile.{field} exceeds the 20,000 character limit")
     now = now_iso()
     db = get_db()
     cur = db.execute(
         """INSERT INTO historical_cases
         (title, jurisdiction, case_year, category, procedural_status, summary, narrative,
-         source_refs_json, created_at, created_by)
-        VALUES(?,?,?,?,?,?,?,?,?,?)""",
+         source_refs_json, profile_json, created_at, created_by)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
         (body["title"].strip(), body["jurisdiction"].strip(), year, body["category"].strip(),
          body["procedural_status"].strip(), body["summary"].strip(), body["narrative"].strip(),
-         json.dumps(sources, sort_keys=True), now, g.user),
+         json.dumps(sources, sort_keys=True), json.dumps(profile, sort_keys=True), now, g.user),
     )
     record(db, None, None, "historical_reference_created", g.user, {
         "historical_case_id": cur.lastrowid, "title": body["title"].strip(),
