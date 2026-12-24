@@ -26,6 +26,7 @@ export interface EvidenceRecord {
   sha256: string | null;
   sha1?: string | null;
   md5?: string | null;
+  processing_job?: { job_id: string; status: "queued"; profile: "full" };
   origin: "fixture" | "local-draft" | "api";
 }
 
