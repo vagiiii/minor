@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS historical_cases(
   summary TEXT NOT NULL,
   narrative TEXT NOT NULL,
   source_refs_json TEXT NOT NULL,
+  profile_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL,
   created_by TEXT NOT NULL
 );
@@ -194,6 +195,9 @@ def init_db(app):
             db.execute("ALTER TABLE users ADD COLUMN locked_until TEXT")
         if "is_active" not in user_columns:
             db.execute("ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1")
+        historical_columns = {row["name"] for row in db.execute("PRAGMA table_info(historical_cases)")}
+        if "profile_json" not in historical_columns:
+            db.execute("ALTER TABLE historical_cases ADD COLUMN profile_json TEXT NOT NULL DEFAULT '{}'")
         link_columns = {row["name"] for row in db.execute("PRAGMA table_info(case_historical_links)")}
         for column, definition in (
             ("reviewed_by", "TEXT"),
