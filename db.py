@@ -219,3 +219,6 @@ def init_db(app):
                WHERE c.case_id IS NOT NULL"""
         )
         db.commit()
+        # Seed a small, idempotent, source-cited historical reference catalogue.
+        from .historical_seed import seed_historical_cases
+        seed_historical_cases(db)
