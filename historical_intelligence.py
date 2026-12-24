@@ -8,9 +8,9 @@ import json
 import re
 from collections import Counter
 
-from flask import Blueprint, jsonify
+from flask import Blueprint, g, jsonify
 
-from .auth import require_role
+from .auth import has_case_access, require_role
 from .cases import get_case
 from .db import get_db
 from .util import err
@@ -35,6 +35,8 @@ def _sources(row):
 def _active_case_terms(db, case_id):
     case = get_case(db, case_id)
     if case is None:
+        return err("case not found", 404)
+    if not has_case_access(db, g.user, g.role, case_id):
         return None
     text = " ".join((case["title"], case["description"]))
     rows = db.execute(
@@ -61,6 +63,8 @@ def historical_candidates(case_id):
     db = get_db()
     terms = _active_case_terms(db, case_id)
     if terms is None:
+        return err("case not found", 404)
+    if not has_case_access(db, g.user, g.role, case_id):
         return err("case not found", 404)
     if not terms:
         return jsonify({
