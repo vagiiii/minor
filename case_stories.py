@@ -95,14 +95,27 @@ def create_case_story():
         if row is None:
             return err("one or more selected historical references are unavailable", 404)
         sources = json.loads(row["source_refs_json"])
+        profile = json.loads(row["profile_json"] or "{}")
+        profile_sections = []
+        for key, label in (
+            ("background", "Background"), ("people_roles", "People and roles"),
+            ("agencies", "Agencies"), ("evidence_categories", "Evidence categories"),
+            ("chronology", "Chronology"), ("court_proceedings", "Court proceedings"),
+            ("outcome", "Recorded outcome"), ("forensic_lessons", "Forensic lessons"),
+            ("unresolved_questions", "Unresolved questions"),
+        ):
+            value = profile.get(key)
+            if value:
+                profile_sections.append(label + ": " + json.dumps(value, ensure_ascii=False))
         historical.append({
             "chapter_id": f"HIST-{row['id']}", "title": f"Historical context: {row['title']}",
             "narration_text": (f"{row['title']}. Jurisdiction: {row['jurisdiction']}. "
                 f"Year: {row['case_year'] or 'not recorded'}. Procedural status: {row['procedural_status']}. "
-                f"{row['summary']} {row['narrative']}"),
-            "sources": sources,
+                f"{row['summary']} {row['narrative']} " + " ".join(profile_sections)),
+            "sources": sources, "profile": profile,
             "limitations": ["Historical context is separate from current-case evidence.",
-                            "An accusation is not a finding of guilt."]
+                            "An accusation is not a finding of guilt.",
+                            "Read the cited primary sources before relying on case-specific details."]
         })
     return jsonify({
         "story_type": "source_grounded_compilation", "generation_method": "deterministic_record_compilation",
