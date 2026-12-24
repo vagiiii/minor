@@ -7,7 +7,7 @@ import math
 from collections import defaultdict
 from urllib.parse import urlsplit, urlunsplit
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 
 from .auth import has_case_access, require_role
 from .cases import get_case
@@ -373,21 +373,34 @@ def cross_case_correlation():
     # Fail closed before retrieving any artifact data. Do not reveal which case
     # failed authorization or whether an inaccessible case exists.
     for case_id in case_ids:
-        if not get_case(db, case_id) or not has_case_access(db, __import__("flask").g.user,
-                                                             __import__("flask").g.role, case_id):
+        if not get_case(db, case_id) or not has_case_access(db, g.user,
+                                                             g.role, case_id):
             return err("one or more selected cases are unavailable", 404)
 
     grouped = defaultdict(list)
     for case_id in case_ids:
-        for (kind, value), occurrences in shared_indicators(db, case_id).items():
-            for occurrence in occurrences:
-                grouped[(kind, value)].append({
-                    "case_id": case_id,
-                    "evidence_id": occurrence["evidence_id"],
-                    "run_id": occurrence["run_id"],
-                    "line_no": occurrence["first_line"],
-                    "original_value": occurrence["original_value"],
-                })
+        runs = latest_runs(db, case_id)
+        if not runs:
+            continue
+        placeholders = ",".join("?" for _ in runs)
+        rows = db.execute(
+            "SELECT a.evidence_id, a.run_id, a.value, a.line_no, a.data_json "
+            "FROM artifacts a WHERE a.type='indicator' AND a.run_id IN (" + placeholders + ") LIMIT 10001",
+            runs,
+        )
+        for row in rows:
+            data = json.loads(row["data_json"] or "{}")
+            kind = data.get("indicator_type")
+            value = normalize_indicator(kind, row["value"]) if isinstance(kind, str) else None
+            if value is None:
+                continue
+            grouped[(kind, value)].append({
+                "case_id": case_id,
+                "evidence_id": row["evidence_id"],
+                "run_id": row["run_id"],
+                "line_no": row["line_no"],
+                "original_value": row["value"],
+            })
     candidates = []
     for (kind, value), occurrences in sorted(grouped.items()):
         related_cases = sorted({item["case_id"] for item in occurrences})
