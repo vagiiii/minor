@@ -885,9 +885,12 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
       setUploadBusy(true);
       try {
         const uploaded = await session.api.uploadEvidence(caseId, selectedFile, evidenceType);
-        // Every accepted upload immediately enters the bounded full forensic
-        // processing queue. The worker records parser coverage and limitations.
-        const processingJob = await session.api.enqueueProcessing(uploaded.id, "full");
+        // The backend atomically queued this evidence during acquisition.
+        // Do not enqueue a second job from the browser.
+        const processingJob = uploaded.processing_job;
+        if (!processingJob?.job_id) {
+          throw new Error("Evidence was acquired but the API did not return its automatic processing receipt. Check the processing queue before retrying the upload.");
+        }
         setProcessingEvidenceId(uploaded.id);
         setAutoProcessingJobId(processingJob.job_id);
         setProcessingProfile("full");
