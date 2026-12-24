@@ -78,7 +78,7 @@ def _profile_graph(item):
         label = str(label).strip()
         if not label or len(label) > 240:
             return None
-        key = (kind + ":" + label.casefold())
+        key = ("HIST:" + str(item["id"]) + ":" + kind + ":" + label.casefold())
         nodes[key] = {"id": key, "type": kind, "label": label,
                       "historical_case_id": item["id"]}
         edges.append({"source": "HIST:" + str(item["id"]), "target": key,
