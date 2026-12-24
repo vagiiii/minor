@@ -147,3 +147,16 @@ Forward systemd journal and Caddy logs to the institution's monitored logging pl
 ## Release gate record
 
 Production acceptance is not complete until the operator attaches actual results for: target-host service startup; parser isolation tests; semantic model retrieval test; WAV export; escrow recovery; independent receiver anchoring and receipt verification; backup restore drill; accessibility review; independent security assessment and remediation retest; TLS scan; monitoring/alert test. Mark each pass/fail with evidence and operator/date. A committed deployment recipe is not evidence that the target host has passed these tests.
+
+
+## 11. Independently hosted audit anchor receiver
+
+The reference receiver is in `deploy/audit_anchor_receiver.py`. It is an optional starting implementation, not a certified WORM service. Deploy it on a different host and administrative account from TRACE-DF. Use a dedicated virtual environment and install only reviewed, pinned Flask dependencies. Set:
+
+- `ANCHOR_DB_PATH=/var/lib/trace-df-anchor/anchor.sqlite3`
+- `ANCHOR_WRITE_HMAC_KEY` to the same high-entropy key provisioned to TRACE-DF as `TRACEDF_AUDIT_ANCHOR_HMAC_KEY`.
+- `ANCHOR_READ_TOKEN` to an independent high-entropy read token.
+
+Place it behind HTTPS. The configured TRACE-DF URL should end in `/v1/checkpoints`. A separate audit operator can verify a receipt with `GET /v1/checkpoints/<chain_tip>` and an Authorization bearer token. Export the receiver's append-only records to institutional WORM storage or a separately administered immutable object store; SQLite triggers only prevent ordinary SQL UPDATE/DELETE and do not protect against host/root administrators or disk replacement. Test duplicate idempotent submissions, stale timestamps, wrong signatures, tampered bodies, read authorization and restoration from the receiver's independent backup before relying on it.
+
+The receiver must not share the TRACE-DF host, database administrator, credentials or backup failure domain. Its reference SQLite storage is not itself a certified WORM service.
