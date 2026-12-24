@@ -451,7 +451,7 @@ def test_processing_job_refuses_tampered_evidence(client, admin_token, app):
     stored.chmod(0o600)
     stored.write_bytes(b"tampered after enqueue")
 
-    assert process_next_job(app) is True
+    assert process_next_job(app, job_id) is True
     status = client.get(
         f"/api/processing/jobs/{job_id}",
         headers=headers(admin_token),
@@ -2041,7 +2041,7 @@ def test_worker_restart_requeues_interrupted_job_and_preserves_attempt_history(c
     assert recovered.get_json()["started_at"] is None
     assert "requeued" in recovered.get_json()["error"].lower()
 
-    assert process_next_job(app) is True
+    assert process_next_job(app, job_id) is True
     completed = client.get(f"/api/processing/jobs/{job_id}", headers=headers(admin_token))
     assert completed.status_code == 200
     assert completed.get_json()["status"] == "completed"
