@@ -176,7 +176,7 @@ def historical_graphrag(case_id):
             "relationship_status": "historical_context_only",
         })
     answer = None
-    if llm_configured() and retrieved:
+    if llm_configured() and retrieved and body.get("allow_llm_synthesis") is True:
         context = [{
             "case_id": case_id,
             "observations": [{
