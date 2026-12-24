@@ -167,9 +167,24 @@ def upload():
                 "sha1": sha1.hexdigest(), "md5": md5.hexdigest()}, commit=False)
         record(db, case["case_id"], evidence_id, "quarantined", g.user,
                {"stored_as": evidence_id, "read_only": True}, commit=False)
+        # Processing is durably queued in the same transaction as acquisition.
+        # Upload success therefore cannot leave evidence silently unqueued.
+        from . import forensic
+        import uuid as _uuid
+        job_id = "JOB-" + _uuid.uuid4().hex[:16].upper()
+        db.execute(
+            "INSERT INTO processing_jobs(job_id,evidence_id,profile,options_json,status,created_by,created_at) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (job_id, evidence_id, "full", json.dumps({"assume_timezone": "UTC", "syslog_year": int(now[:4])}),
+             "queued", g.user, now),
+        )
+        record(db, case["case_id"], evidence_id, "processing_job_queued", g.user,
+               {"job_id": job_id, "profile": "full", "automatic": True}, commit=False)
         db.commit()
         committed = True
-        return jsonify(ev_dict(get_evidence(db, evidence_id))), 201
+        response = ev_dict(get_evidence(db, evidence_id))
+        response["processing_job"] = {"job_id": job_id, "status": "queued", "profile": "full"}
+        return jsonify(response), 201
     except Exception:
         db.rollback()
         current_app.logger.exception("Evidence acquisition failed; rolling back incomplete upload")
