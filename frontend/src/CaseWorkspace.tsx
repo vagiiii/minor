@@ -15,7 +15,7 @@ import type { ApiArtifactDto, ApiProcessingRunDto } from "./apiClient";
 
 type EvidenceListItem = import("./models").EvidenceRecord & { isDraft: boolean };
 
-export type CaseSection = "overview" | "evidence" | "analysis" | "graph" | "timeline" | "agents" | "findings" | "reports" | "custody" | "audit" | "stories";
+export type CaseSection = "overview" | "evidence" | "analysis" | "graph" | "timeline" | "agents" | "findings" | "reports" | "custody" | "audit" | "historical" | "stories";
 const sections: { id: CaseSection; label: string; icon: typeof Activity }[] = [
   { id: "overview", label: "Overview", icon: Layers3 },
   { id: "evidence", label: "Evidence", icon: Fingerprint },
@@ -27,6 +27,7 @@ const sections: { id: CaseSection; label: string; icon: typeof Activity }[] = [
   { id: "reports", label: "Reports", icon: FileText },
   { id: "custody", label: "Chain of custody", icon: ShieldCheck },
   { id: "audit", label: "Case audit", icon: FileClock },
+  { id: "historical", label: "Historical cases", icon: Network },
   { id: "stories", label: "Case Stories", icon: FileText },
 ];
 
@@ -1119,8 +1120,7 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
             <section className="panel case-overview-panel"><div className="panel-header"><div><div className="panel-kicker">CASE MODULES <span>01.02</span></div><h2>Continue investigation</h2></div><ArrowUpRight size={16} /></div><div className="case-module-quicklinks">{sections.filter((entry) => entry.id !== "overview").slice(0, 6).map((entry) => { const Icon = entry.icon; return <button key={entry.id} onClick={() => navigateSection(entry.id)}><Icon size={16} /><span>{entry.label}</span><ChevronRight size={14} /></button>; })}</div></section>
           </div>
         </>}
-        {section === "stories" && <section className="panel case-module-panel">
-          <div className="panel-header"><div><div className="panel-kicker">SOURCE-BACKED INVESTIGATION NARRATIVE <span>11.01</span></div><h2>Case Stories</h2></div><FileText size={18}/></div>
+        {section === "historical" && <section className="panel case-module-panel">
           <div className="panel-header"><div><div className="panel-kicker">HISTORICAL REFERENCE LIBRARY <span>11.00</span></div><h2>Historical case comparison</h2></div><Network size={18}/></div>
           <div className="module-search"><input value={historicalQuery} onChange={(event)=>setHistoricalQuery(event.target.value)} placeholder="Search title, jurisdiction, category or forensic lesson" aria-label="Search historical case catalogue"/><button type="button" className="secondary-button" disabled={historicalLoading} onClick={()=>void loadHistoricalCatalogue()}>{historicalLoading?"Loading…":"Search catalogue"}</button></div>
           {historicalError&&<p className="login-error" role="alert">{historicalError}</p>}
@@ -1149,6 +1149,9 @@ export function CaseWorkspace({ caseId, section, onNavigate, reducedMotion }: {
           </article>}
           <div className="module-callout"><ShieldCheck size={16}/><div><strong>Historical context is not evidence.</strong><span>Candidate matching uses lexical overlap, not semantic GraphRAG. Each link requires a written investigator rationale and reviewer decision. Read original cited sources before relying on case facts.</span></div></div>
           <hr />
+        </section>}
+        {section === "stories" && <section className="panel case-module-panel">
+          <div className="panel-header"><div><div className="panel-kicker">SOURCE-BACKED INVESTIGATION NARRATIVE <span>11.01</span></div><h2>Case Stories</h2></div><FileText size={18}/></div>
           <p className="module-panel-description">Compile a chronological narrative from this case's recorded background, evidence acquisition and completed parser artifacts. Every chapter carries source references and limitations. Historical context remains a separate chapter, never active-case evidence.</p>
           {session?.mode === "api" && session.api ? <>
             <label className="module-search">Historical case reference IDs (comma-separated)
