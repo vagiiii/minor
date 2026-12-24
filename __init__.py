@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import click
 from flask import Flask, g, jsonify, request
 
-from . import analysis, cases, case_stories, custody, db as dbm, evidence, findings_reports, historical_cases, historical_intelligence, processing, agents
+from . import analysis, cases, case_stories, custody, db as dbm, evidence, findings_reports, historical_cases, historical_intelligence, historical_rag, processing, agents
 from .auth import ROLES, create_user, require_role, hash_password, verify_password, issue_password_login, hash_token
 from .storage_encryption import encrypt_file_in_place, load_key, rotate_encrypted_file
 
@@ -34,7 +34,7 @@ def create_app(config=None):
     dbm.init_db(app)
     app.teardown_appcontext(dbm.close_db)
 
-    for module in (cases, evidence, custody, processing, analysis, historical_cases, historical_intelligence, case_stories, findings_reports, agents):
+    for module in (cases, evidence, custody, processing, analysis, historical_cases, historical_intelligence, historical_rag, case_stories, findings_reports, agents):
         app.register_blueprint(module.bp)
     app.register_blueprint(processing.art_bp)
 
