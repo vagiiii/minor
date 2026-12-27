@@ -329,6 +329,50 @@ def test_docx_metadata_rejects_duplicate_archive_member_names(tmp_path):
     assert any("duplicate member names" in item for item in limitations)
 
 
+def test_local_whisper_transcription_emits_timestamped_segments_without_network(tmp_path, monkeypatch):
+    path = tmp_path / "synthetic.wav"
+    path.write_bytes(b"synthetic audio fixture")
+    model = tmp_path / "ggml-tiny.bin"
+    model.write_bytes(b"synthetic model placeholder")
+    monkeypatch.setenv("TRACEDF_WHISPER_MODEL", str(model))
+    monkeypatch.setattr(metadata_module.shutil, "which", lambda _name: "/usr/bin/whisper-cli")
+    calls = []
+
+    class Completed:
+        returncode = 0
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        output_base = command[command.index("-of") + 1]
+        Path(output_base + ".vtt").write_text(
+            "WEBVTT\\n\\n00:00:01.000 --> 00:00:02.500\\n"
+            "synthetic spoken evidence\\n",
+            encoding="utf-8",
+        )
+        return Completed()
+
+    monkeypatch.setattr(metadata_module.subprocess, "run", fake_run)
+    artifacts, limitations = metadata_module._audio_transcription(str(path))
+    segments = [item for item in artifacts if item[0] == "transcript_segment"]
+    assert len(segments) == 1
+    assert segments[0][1] == "synthetic spoken evidence"
+    assert segments[0][3] == "00:00:01.000"
+    assert segments[0][4]["end"] == "00:00:02.500"
+    assert calls[0][1]["shell"] is False
+    assert calls[0][1]["timeout"] == 180
+    assert not limitations
+
+
+def test_local_whisper_transcription_reports_missing_model_without_external_fallback(tmp_path, monkeypatch):
+    path = tmp_path / "synthetic.wav"
+    path.write_bytes(b"synthetic audio fixture")
+    monkeypatch.delenv("TRACEDF_WHISPER_MODEL", raising=False)
+    monkeypatch.setattr(metadata_module.shutil, "which", lambda _name: "/usr/bin/whisper-cli")
+    artifacts, limitations = metadata_module._audio_transcription(str(path))
+    assert artifacts == []
+    assert any("No evidence was sent to an external service" in item for item in limitations)
+
+
 def test_audio_metadata_adapter_fails_closed_for_malformed_container(tmp_path):
     path = tmp_path / "malformed.mp3"
     path.write_bytes(b"not-an-audio-container" * 32)
