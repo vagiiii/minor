@@ -36,7 +36,10 @@ def _custody(path):
     db = sqlite3.connect("file:" + str(Path(path).resolve()) + "?mode=ro", uri=True)
     db.row_factory = sqlite3.Row
     try:
-        return verify_chain(db)
+        result = verify_chain(db)
+        row = db.execute("SELECT event_hash FROM custody_events ORDER BY id DESC LIMIT 1").fetchone()
+        result["chain_tip"] = row["event_hash"] if row else None
+        return result
     finally:
         db.close()
 
