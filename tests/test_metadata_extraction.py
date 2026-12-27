@@ -345,8 +345,8 @@ def test_local_whisper_transcription_emits_timestamped_segments_without_network(
         calls.append((command, kwargs))
         output_base = command[command.index("-of") + 1]
         Path(output_base + ".vtt").write_text(
-            "WEBVTT\\n\\n00:00:01.000 --> 00:00:02.500\\n"
-            "synthetic spoken evidence\\n",
+            "WEBVTT\n\n00:00:01.000 --> 00:00:02.500\n"
+            "synthetic spoken evidence\n",
             encoding="utf-8",
         )
         return Completed()
