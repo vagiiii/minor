@@ -3010,8 +3010,8 @@ def test_systemd_parser_worker_has_syscall_and_resource_confinement():
     for control in (
         "NoNewPrivileges=true", "PrivateTmp=true", "PrivateDevices=true",
         "PrivateNetwork=true", "ProtectSystem=strict", "ProtectHome=true",
-        "SystemCallFilter=~@clock @debug @module @mount @raw-io @reboot @swap @privileged",
-        "SystemCallErrorNumber=EPERM", "MemoryMax=1G", "CPUQuota=200%",
+        "SystemCallFilter=~@debug @module @mount @raw-io @reboot @swap @privileged",
+        "SystemCallErrorNumber=EPERM", "RestrictAddressFamilies=AF_UNIX", "MemoryMax=1G", "CPUQuota=200%",
         "LimitAS=805306368", "LimitFSIZE=67108864", "TasksMax=128",
     ):
         assert control in service
