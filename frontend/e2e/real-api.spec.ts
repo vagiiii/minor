@@ -22,10 +22,11 @@ test("real Flask vertical slice: password login, case, evidence, integrity, proc
   const caseNavigation = page.getByRole("navigation", { name: "Case workspace sections" });
   await caseNavigation.getByRole("button", { name: "Evidence" }).click();
   await page.getByRole("button", { name: "Upload evidence" }).click();
+  const evidenceBytes = Buffer.from("TRACE-DF SYNTHETIC\\nObserved indicator: 198.51.100.42\\nTimestamp: 2026-12-17T08:00:00Z\\n");
   await page.locator("#evidence-api-file").setInputFiles({
     name: "synthetic-real-api-evidence.txt",
     mimeType: "text/plain",
-    buffer: Buffer.from("TRACE-DF SYNTHETIC\nObserved indicator: 198.51.100.42\nTimestamp: 2026-12-17T08:00:00Z\n"),
+    buffer: evidenceBytes,
   });
   await page.getByRole("button", { name: "Upload to Flask" }).click();
   await expect(page.getByText(/was preserved and automatically queued for full forensic examination/)).toBeVisible();
@@ -33,6 +34,25 @@ test("real Flask vertical slice: password login, case, evidence, integrity, proc
 
   await page.getByRole("button", { name: "Verify integrity" }).click();
   await expect(page.getByText(/LAST CHECK: VERIFIED/)).toBeVisible();
+
+  // The comparison-copy path is distinct from stored-original verification.
+  // Identical bytes must match; changed bytes must mismatch without replacing
+  // or retaining the acquired original.
+  const comparisonInput = page.locator('label[aria-label^="Upload comparison copy for"] input[type="file"]');
+  await expect(comparisonInput).toHaveCount(1);
+  await comparisonInput.setInputFiles({
+    name: "same-evidence-comparison.txt",
+    mimeType: "text/plain",
+    buffer: evidenceBytes,
+  });
+  await expect(page.getByText(/COMPARISON COPY: MATCH/)).toBeVisible();
+
+  await comparisonInput.setInputFiles({
+    name: "modified-evidence-comparison.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("TRACE-DF MODIFIED COPY\\n"),
+  });
+  await expect(page.getByText(/COMPARISON COPY: MISMATCH/)).toBeVisible();
 
   await caseNavigation.getByRole("button", { name: "Forensic analysis" }).click();
   await expect(page.getByLabel("Evidence to process")).toBeVisible();
