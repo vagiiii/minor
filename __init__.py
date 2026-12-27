@@ -214,12 +214,20 @@ def create_app(config=None):
             checkpoint = checkpoint_payload(db)
             result = anchor_checkpoint(checkpoint)
             db.execute(
-                "INSERT INTO audit_anchor_receipts(chain_tip, checkpoint_json, receipt_json, anchored_at, anchored_by) "
-                "VALUES(?,?,?,?,?) ON CONFLICT(chain_tip) DO UPDATE SET "
-                "receipt_json=excluded.receipt_json, anchored_at=excluded.anchored_at, anchored_by=excluded.anchored_by",
+                "INSERT OR IGNORE INTO audit_anchor_receipts"
+                "(chain_tip, checkpoint_json, receipt_json, anchored_at, anchored_by) "
+                "VALUES(?,?,?,?,?)",
                 (checkpoint["chain_tip"], json.dumps(checkpoint, sort_keys=True),
                  json.dumps(result["receipt"], sort_keys=True), datetime.now(timezone.utc).isoformat(), "system"),
             )
+            retained = db.execute(
+                "SELECT checkpoint_json, receipt_json FROM audit_anchor_receipts WHERE chain_tip=?",
+                (checkpoint["chain_tip"],),
+            ).fetchone()
+            if (retained is None
+                    or json.loads(retained["checkpoint_json"]) != checkpoint
+                    or json.loads(retained["receipt_json"]) != result["receipt"]):
+                raise ValueError("A conflicting local receipt already exists; refusing to overwrite the retained anchor record.")
             db.commit()
         except Exception as exc:
             raise click.ClickException("Audit-chain anchoring failed: " + str(exc))
