@@ -160,3 +160,22 @@ The reference receiver is in `deploy/audit_anchor_receiver.py`. It is an optiona
 Place it behind HTTPS. The configured TRACE-DF URL should end in `/v1/checkpoints`. A separate audit operator can verify a receipt with `GET /v1/checkpoints/<chain_tip>` and an Authorization bearer token. Export the receiver's append-only records to institutional WORM storage or a separately administered immutable object store; SQLite triggers only prevent ordinary SQL UPDATE/DELETE and do not protect against host/root administrators or disk replacement. Test duplicate idempotent submissions, stale timestamps, wrong signatures, tampered bodies, read authorization and restoration from the receiver's independent backup before relying on it.
 
 The receiver must not share the TRACE-DF host, database administrator, credentials or backup failure domain. Its reference SQLite storage is not itself a certified WORM service.
+
+
+## 12. Audit receiver systemd deployment
+
+The receiver can terminate TLS itself for a private deployment, or run behind a separately hardened HTTPS reverse proxy. The following unit assumes TLS is terminated by a reverse proxy on the same host and that the reverse proxy forwards to loopback port 8100. Create a dedicated service account and directories; never run the receiver as root.
+
+```sh
+sudo useradd --system --home /nonexistent --shell /usr/sbin/nologin tracedf-anchor
+sudo install -d -o tracedf-anchor -g tracedf-anchor -m 0700 /var/lib/trace-df-anchor
+sudo install -d -o root -g tracedf-anchor -m 0750 /etc/trace-df-anchor
+sudo install -o root -g tracedf-anchor -m 0640 anchor.env /etc/trace-df-anchor/anchor.env
+sudo install -o root -g root -m 0644 deploy/tracedf-anchor.service /etc/systemd/system/tracedf-anchor.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now tracedf-anchor.service
+sudo systemctl status tracedf-anchor.service
+```
+
+Provision `ANCHOR_WRITE_HMAC_KEY`, `ANCHOR_READ_TOKEN`, and `ANCHOR_DB_PATH=/var/lib/trace-df-anchor/anchor.sqlite3` in the root-managed environment file. Protect the reverse-proxy configuration and firewall. If using direct TLS, set both `ANCHOR_TLS_CERT` and `ANCHOR_TLS_KEY` to protected certificate paths and remove the proxy hop. Back up the receiver database independently and export receipts to institutional immutable storage; this unit is not WORM.
+
