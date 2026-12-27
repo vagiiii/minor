@@ -572,6 +572,50 @@ def test_key_escrow_rejects_ciphertext_and_parameter_tampering():
         recover_bundle(altered_key_id, "correct horse battery staple")
 
 
+def test_audit_anchor_rejects_receipt_without_durable_identifier(monkeypatch):
+    import hashlib
+    import json
+    from minor import audit_anchor
+
+    checkpoint = {
+        "format": "TRACE-DF-AUDIT-CHECKPOINT", "version": 1,
+        "events_checked": 0, "last_event_id": 0, "last_event_ts": None,
+        "chain_tip": hashlib.sha256(b"tip").hexdigest(),
+    }
+
+    class Response:
+        status = 201
+        def __enter__(self): return self
+        def __exit__(self, *_args): return False
+        def read(self, _limit):
+            return json.dumps({"chain_tip": checkpoint["chain_tip"]}).encode()
+
+    monkeypatch.setattr(audit_anchor, "_open_https_same_host", lambda *_args: Response())
+    with pytest.raises(RuntimeError, match="durable receipt"):
+        audit_anchor.anchor_checkpoint(
+            checkpoint, endpoint="https://anchor.example.test/v1/checkpoints",
+            secret="synthetic-anchor-hmac-secret-32-bytes",
+        )
+
+
+def test_audit_anchor_rejects_https_downgrade_redirect():
+    import urllib.request
+    from minor.audit_anchor import _HTTPSOnlySameHostRedirect
+
+    handler = _HTTPSOnlySameHostRedirect("anchor.example.test")
+    request = urllib.request.Request("https://anchor.example.test/v1/checkpoints")
+    with pytest.raises(RuntimeError, match="redirect refused"):
+        handler.redirect_request(
+            request, None, 302, "Found", {},
+            "http://anchor.example.test/v1/checkpoints",
+        )
+    with pytest.raises(RuntimeError, match="redirect refused"):
+        handler.redirect_request(
+            request, None, 302, "Found", {},
+            "https://attacker.example.test/v1/checkpoints",
+        )
+
+
 def test_audit_anchor_readback_requires_exact_checkpoint_and_receipt(monkeypatch):
     import hashlib
     import json
