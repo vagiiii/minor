@@ -572,6 +572,20 @@ def test_key_escrow_rejects_ciphertext_and_parameter_tampering():
         recover_bundle(altered_key_id, "correct horse battery staple")
 
 
+def test_key_escrow_bundle_file_is_private_and_rejects_short_passphrases(tmp_path):
+    import os
+    from minor.key_escrow import create_bundle, write_bundle
+
+    with pytest.raises(ValueError, match="at least 16"):
+        create_bundle(bytes(range(32)), "test-key", "too-short")
+    bundle_path = tmp_path / "escrow.json"
+    write_bundle(str(bundle_path), create_bundle(
+        bytes(range(32)), "test-key", "correct horse battery staple"
+    ))
+    if os.name == "posix":
+        assert (bundle_path.stat().st_mode & 0o777) == 0o600
+
+
 def test_key_escrow_recovery_cli_writes_one_base64_line_without_printing_key(tmp_path, monkeypatch):
     import base64
     from minor.key_escrow import create_bundle, write_bundle
