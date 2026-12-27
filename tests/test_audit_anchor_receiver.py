@@ -114,3 +114,58 @@ def test_anchor_receiver_prevents_sql_update_and_delete(tmp_path, monkeypatch):
         db.rollback()
     finally:
         db.close()
+
+
+def test_trace_df_anchor_client_and_receiver_end_to_end_contract(tmp_path, monkeypatch):
+    from minor import audit_anchor as client_anchor
+
+    monkeypatch.setattr(anchor, "DB_PATH", str(tmp_path / "end-to-end-anchor.sqlite3"))
+    write_secret = "end-to-end-independent-write-secret-32-bytes"
+    read_secret = "end-to-end-independent-read-token-secret-32-bytes"
+    monkeypatch.setattr(anchor, "WRITE_KEY", write_secret)
+    monkeypatch.setattr(anchor, "READ_TOKEN", read_secret)
+    client = anchor.app.test_client()
+
+    class ResponseAdapter:
+        def __init__(self, response):
+            self.status = response.status_code
+            self._body = response.get_data()
+        def __enter__(self): return self
+        def __exit__(self, *_args): return False
+        def read(self, limit=-1): return self._body[:limit] if limit >= 0 else self._body
+
+    def bridge(request, host, timeout):
+        assert host == "anchor.example.test"
+        assert timeout == 15
+        response = client.open(
+            request.full_url.replace("https://anchor.example.test", ""),
+            method=request.get_method(),
+            data=request.data,
+            headers=dict(request.header_items()),
+        )
+        return ResponseAdapter(response)
+
+    monkeypatch.setattr(client_anchor, "_open_https_same_host", bridge)
+    checkpoint = {
+        "format": "TRACE-DF-AUDIT-CHECKPOINT",
+        "version": 1,
+        "events_checked": 4,
+        "last_event_id": 4,
+        "last_event_ts": "2026-12-27T00:00:00Z",
+        "chain_tip": hashlib.sha256(b"real client to receiver test").hexdigest(),
+    }
+    submitted = client_anchor.anchor_checkpoint(
+        checkpoint,
+        endpoint="https://anchor.example.test/v1/checkpoints",
+        secret=write_secret,
+    )
+    assert submitted["status"] == 201
+    verified = client_anchor.verify_checkpoint_receipt(
+        checkpoint,
+        submitted["receipt"],
+        endpoint="https://anchor.example.test/v1/checkpoints",
+        read_token=read_secret,
+    )
+    assert verified["valid"] is True
+    assert verified["receipt_id"] == submitted["receipt"]["receipt_id"]
+
