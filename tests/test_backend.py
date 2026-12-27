@@ -643,11 +643,11 @@ def test_audit_anchor_readback_requires_exact_checkpoint_and_receipt(monkeypatch
         def read(self, _limit): return json.dumps(payload).encode()
 
     calls = []
-    def fake_open(request, timeout):
-        calls.append((request.full_url, request.get_header("Authorization"), timeout))
+    def fake_open(request, host, timeout):
+        calls.append((request.full_url, request.get_header("Authorization"), timeout, host))
         return Response()
 
-    monkeypatch.setattr(audit_anchor.urllib.request, "urlopen", fake_open)
+    monkeypatch.setattr(audit_anchor, "_open_https_same_host", fake_open)
     result = audit_anchor.verify_checkpoint_receipt(
         checkpoint, receipt, endpoint="https://anchor.example.test/v1/checkpoints",
         read_token="synthetic-independent-read-token-32-bytes",
