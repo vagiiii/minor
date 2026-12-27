@@ -256,7 +256,7 @@ def create_app(config=None):
             try:
                 with os.fdopen(fd, "w", encoding="ascii") as stream:
                     import base64
-                    stream.write(base64.urlsafe_b64encode(key).decode("ascii") + "\\n")
+                    stream.write(base64.urlsafe_b64encode(key).decode("ascii") + "\n")
                     stream.flush()
                     os.fsync(stream.fileno())
                 os.replace(temporary, output)
