@@ -11,6 +11,25 @@ from urllib.parse import urlsplit
 from .util import canon
 
 
+class _HTTPSOnlySameHostRedirect(urllib.request.HTTPRedirectHandler):
+    """Prevent authenticated audit requests from being redirected off HTTPS or host."""
+
+    def __init__(self, expected_host):
+        super().__init__()
+        self.expected_host = expected_host.lower()
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        redirected = urlsplit(newurl)
+        if redirected.scheme != "https" or (redirected.hostname or "").lower() != self.expected_host:
+            raise RuntimeError("Audit anchor redirect refused: HTTPS and the configured host are required.")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open_https_same_host(request, host, timeout):
+    opener = urllib.request.build_opener(_HTTPSOnlySameHostRedirect(host))
+    return opener.open(request, timeout=timeout)
+
+
 def anchor_checkpoint(checkpoint, endpoint=None, secret=None, timeout=15):
     endpoint = endpoint or os.environ.get("TRACEDF_AUDIT_ANCHOR_URL", "").strip()
     secret = secret or os.environ.get("TRACEDF_AUDIT_ANCHOR_HMAC_KEY", "")
@@ -30,7 +49,7 @@ def anchor_checkpoint(checkpoint, endpoint=None, secret=None, timeout=15):
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as response:
+        with _open_https_same_host(req, parsed.hostname, timeout) as response:
             raw = response.read(64 * 1024 + 1)
             status = response.status
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
@@ -41,8 +60,14 @@ def anchor_checkpoint(checkpoint, endpoint=None, secret=None, timeout=15):
         receipt = json.loads(raw.decode("utf-8")) if raw else {}
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise RuntimeError("External audit anchor returned an invalid JSON receipt.") from exc
-    if not isinstance(receipt, dict) or receipt.get("chain_tip") != checkpoint["chain_tip"]:
-        raise RuntimeError("External audit anchor receipt did not confirm the exact chain tip.")
+    if (not isinstance(receipt, dict)
+            or receipt.get("chain_tip") != checkpoint["chain_tip"]
+            or not isinstance(receipt.get("receipt_id"), str)
+            or not receipt["receipt_id"]
+            or len(receipt["receipt_id"]) > 100
+            or not isinstance(receipt.get("received_at"), str)
+            or not receipt["received_at"]):
+        raise RuntimeError("External audit anchor receipt did not confirm the exact chain tip and durable receipt.")
     return {"status": status, "receipt": receipt, "checkpoint": checkpoint}
 
 
@@ -67,7 +92,7 @@ def verify_checkpoint_receipt(checkpoint, receipt, endpoint=None, read_token=Non
         url, headers={"Authorization": "Bearer " + read_token}, method="GET"
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with _open_https_same_host(request, parsed.hostname, timeout) as response:
             raw = response.read(64 * 1024 + 1)
             status = response.status
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
