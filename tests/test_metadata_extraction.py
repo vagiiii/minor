@@ -373,6 +373,53 @@ def test_local_whisper_transcription_reports_missing_model_without_external_fall
     assert any("No evidence was sent to an external service" in item for item in limitations)
 
 
+def test_ffprobe_audio_adapter_extracts_bounded_container_and_stream_metadata(tmp_path, monkeypatch):
+    path = tmp_path / "synthetic.wav"
+    path.write_bytes(b"synthetic audio")
+    calls = []
+
+    class Completed:
+        returncode = 0
+        stdout = (
+            b'{"format":{"format_name":"wav","duration":"2.5","size":"1000"},'
+            b'"streams":[{"codec_type":"audio","codec_name":"pcm_s16le",'
+            b'"sample_rate":"44100","channels":2}]}'
+        )
+
+    monkeypatch.setattr(metadata_module.shutil, "which", lambda _name: "/usr/bin/ffprobe")
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        return Completed()
+
+    monkeypatch.setattr(metadata_module.subprocess, "run", fake_run)
+    artifacts, limitations, supported = metadata_module._audio(str(path))
+    assert supported is True
+    assert any(row[4].get("key") == "Audio container: format_name" and row[1] == "wav"
+               for row in artifacts)
+    assert any(row[4].get("key") == "Audio stream 1: sample_rate" and row[1] == "44100"
+               for row in artifacts)
+    assert calls[0][1]["timeout"] == 15
+    assert calls[0][1]["shell"] is False
+    assert calls[0][1]["stdin"] is metadata_module.subprocess.DEVNULL
+    assert not limitations
+
+
+def test_ffprobe_audio_adapter_fails_closed_on_timeout(tmp_path, monkeypatch):
+    path = tmp_path / "slow.wav"
+    path.write_bytes(b"synthetic audio")
+    monkeypatch.setattr(metadata_module.shutil, "which", lambda _name: "/usr/bin/ffprobe")
+
+    def timeout(*_args, **_kwargs):
+        raise metadata_module.subprocess.TimeoutExpired("ffprobe", 15)
+
+    monkeypatch.setattr(metadata_module.subprocess, "run", timeout)
+    artifacts, limitations, supported = metadata_module._audio(str(path))
+    assert supported is False
+    assert artifacts == []
+    assert any("15-second" in item for item in limitations)
+
+
 def test_audio_metadata_adapter_fails_closed_for_malformed_container(tmp_path):
     path = tmp_path / "malformed.mp3"
     path.write_bytes(b"not-an-audio-container" * 32)
