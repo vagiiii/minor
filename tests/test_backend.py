@@ -572,6 +572,54 @@ def test_key_escrow_rejects_ciphertext_and_parameter_tampering():
         recover_bundle(altered_key_id, "correct horse battery staple")
 
 
+def test_audit_anchor_readback_requires_exact_checkpoint_and_receipt(monkeypatch):
+    import hashlib
+    import json
+    from types import SimpleNamespace
+    from minor import audit_anchor
+    from minor.util import canon
+
+    checkpoint = {
+        "format": "TRACE-DF-AUDIT-CHECKPOINT", "version": 1,
+        "events_checked": 3, "last_event_id": 3,
+        "last_event_ts": "2026-12-27T00:00:00Z",
+        "chain_tip": hashlib.sha256(b"synthetic-tip").hexdigest(),
+    }
+    receipt = {"receipt_id": "receipt-123", "chain_tip": checkpoint["chain_tip"]}
+    payload = {
+        "checkpoint": checkpoint, "receipt_id": "receipt-123",
+        "body_sha256": hashlib.sha256(canon(checkpoint).encode()).hexdigest(),
+        "received_at": "2026-12-27T00:00:01Z",
+    }
+
+    class Response:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *_args): return False
+        def read(self, _limit): return json.dumps(payload).encode()
+
+    calls = []
+    def fake_open(request, timeout):
+        calls.append((request.full_url, request.get_header("Authorization"), timeout))
+        return Response()
+
+    monkeypatch.setattr(audit_anchor.urllib.request, "urlopen", fake_open)
+    result = audit_anchor.verify_checkpoint_receipt(
+        checkpoint, receipt, endpoint="https://anchor.example.test/v1/checkpoints",
+        read_token="synthetic-independent-read-token-32-bytes",
+    )
+    assert result["valid"] is True
+    assert calls[0][0].endswith(checkpoint["chain_tip"])
+    assert calls[0][1] == "Bearer synthetic-independent-read-token-32-bytes"
+
+    wrong_receipt = {**receipt, "receipt_id": "different-receipt"}
+    with pytest.raises(RuntimeError, match="does not match"):
+        audit_anchor.verify_checkpoint_receipt(
+            checkpoint, wrong_receipt, endpoint="https://anchor.example.test/v1/checkpoints",
+            read_token="synthetic-independent-read-token-32-bytes",
+        )
+
+
 def test_key_escrow_bundle_file_is_private_and_rejects_short_passphrases(tmp_path):
     import os
     from minor.key_escrow import create_bundle, write_bundle
