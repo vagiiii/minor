@@ -93,9 +93,28 @@ def accept_checkpoint():
                         "received_at": receipt["received_at"], "idempotent_replay": True}), 200
     receipt_id = str(uuid.uuid4())
     received_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    db.execute("INSERT INTO checkpoints VALUES(?,?,?,?,?)",
-               (checkpoint["chain_tip"], canonical, body_hash, receipt_id, received_at))
-    db.commit()
+    try:
+        db.execute("INSERT INTO checkpoints VALUES(?,?,?,?,?)",
+                   (checkpoint["chain_tip"], canonical, body_hash, receipt_id, received_at))
+        db.commit()
+    except sqlite3.IntegrityError:
+        db.rollback()
+        # A concurrent request may have committed the same tip after our read.
+        existing = db.execute(
+            "SELECT * FROM checkpoints WHERE chain_tip=?", (checkpoint["chain_tip"],)
+        ).fetchone()
+        if existing and existing["body_sha256"] == body_hash:
+            db.close()
+            return jsonify({"chain_tip": checkpoint["chain_tip"],
+                            "receipt_id": existing["receipt_id"],
+                            "received_at": existing["received_at"],
+                            "idempotent_replay": True}), 200
+        db.close()
+        abort(409)
+    except Exception:
+        db.rollback()
+        db.close()
+        raise
     db.close()
     return jsonify({"chain_tip": checkpoint["chain_tip"], "receipt_id": receipt_id,
                     "received_at": received_at, "idempotent_replay": False}), 201
