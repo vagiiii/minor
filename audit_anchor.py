@@ -106,6 +106,7 @@ def verify_checkpoint_receipt(checkpoint, receipt, endpoint=None, read_token=Non
     if (not isinstance(stored, dict)
             or stored.get("checkpoint") != checkpoint
             or stored.get("receipt_id") != receipt_id
+            or stored.get("received_at") != receipt.get("received_at")
             or stored.get("body_sha256") != hashlib.sha256(canon(checkpoint).encode("utf-8")).hexdigest()):
         raise RuntimeError("Independent audit anchor record does not match the local checkpoint and receipt.")
     return {"valid": True, "chain_tip": chain_tip, "receipt_id": receipt_id,
