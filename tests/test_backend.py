@@ -549,6 +549,51 @@ def test_key_escrow_round_trip_and_wrong_passphrase_rejection():
         recover_bundle(bundle, "incorrect passphrase")
 
 
+def test_key_escrow_rejects_ciphertext_and_parameter_tampering():
+    from copy import deepcopy
+    from minor.key_escrow import create_bundle, recover_bundle
+
+    bundle = create_bundle(bytes(range(32)), "evidence-key-test", "correct horse battery staple")
+    altered_ciphertext = deepcopy(bundle)
+    altered_ciphertext["cipher"]["ciphertext"] = (
+        altered_ciphertext["cipher"]["ciphertext"][:-4] + "AAAA"
+    )
+    with pytest.raises(Exception):
+        recover_bundle(altered_ciphertext, "correct horse battery staple")
+
+    altered_kdf = deepcopy(bundle)
+    altered_kdf["kdf"]["n"] = 2**14
+    with pytest.raises(ValueError, match="KDF parameters"):
+        recover_bundle(altered_kdf, "correct horse battery staple")
+
+    altered_key_id = deepcopy(bundle)
+    altered_key_id["key_id"] = "different-key"
+    with pytest.raises(Exception):
+        recover_bundle(altered_key_id, "correct horse battery staple")
+
+
+def test_key_escrow_recovery_cli_writes_one_base64_line_without_printing_key(tmp_path, monkeypatch):
+    import base64
+    from minor.key_escrow import create_bundle, write_bundle
+
+    raw_key = bytes(range(32))
+    monkeypatch.setenv("TRACEDF_EVIDENCE_ENCRYPTION_KEY", base64.urlsafe_b64encode(raw_key).decode())
+    bundle_path = tmp_path / "escrow.json"
+    output_path = tmp_path / "recovered-key.txt"
+    write_bundle(str(bundle_path), create_bundle(raw_key, "test-key", "correct horse battery staple"))
+
+    result = __import__("minor").create_app({"TESTING": True}).test_cli_runner().invoke(
+        args=["recover-key-escrow", str(bundle_path), "--output", str(output_path)],
+        input="correct horse battery staple\n",
+    )
+    assert result.exit_code == 0, result.output
+    assert raw_key not in result.output.encode()
+    recovered_text = output_path.read_text(encoding="ascii")
+    assert recovered_text.endswith("\n")
+    assert recovered_text.count("\n") == 1
+    assert base64.urlsafe_b64decode(recovered_text.strip()) == raw_key
+
+
 def test_semantic_historical_graph_requires_case_access_and_embedding_service(client, admin_token, reviewer_token, monkeypatch):
     from minor import historical_rag
     case_id = create_case(client, admin_token, "Synthetic semantic test case")
@@ -2698,6 +2743,51 @@ def test_encrypted_backup_verify_and_staged_restore_round_trip(tmp_path):
     connection = sqlite3.connect(staging / "database.sqlite3")
     assert connection.execute("SELECT value FROM sample").fetchone()[0] == "synthetic-case"
     connection.close()
+
+
+def test_restore_failure_does_not_leave_partial_staging_directory(tmp_path):
+    import hashlib
+    import sqlite3
+    from minor.backup_recovery import create_backup, restore_to_staging
+    from minor.storage_encryption import encrypted_writer
+
+    db_path = tmp_path / "source.sqlite3"
+    connection = sqlite3.connect(db_path)
+    connection.execute("CREATE TABLE sample(value TEXT)")
+    connection.commit()
+    connection.close()
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    key = hashlib.sha256(b"TRACE-DF atomic restore test key").digest()
+    backup = tmp_path / "backup.tracedf"
+    create_backup(str(db_path), str(evidence), str(backup), key)
+
+    damaged = tmp_path / "damaged.tracedf"
+    damaged.write_bytes(backup.read_bytes()[:-1] + bytes([backup.read_bytes()[-1] ^ 1]))
+    target = tmp_path / "failed-restore"
+    with pytest.raises(Exception):
+        restore_to_staging(str(damaged), key, str(target))
+    assert not target.exists()
+
+
+def test_restored_database_rejects_invalid_custody_chain(tmp_path):
+    import sqlite3
+    from minor.backup_recovery import _validate_sqlite_database
+
+    db_path = tmp_path / "invalid-custody.sqlite3"
+    connection = sqlite3.connect(db_path)
+    connection.execute(
+        "CREATE TABLE custody_events (id INTEGER PRIMARY KEY, case_id TEXT, evidence_id TEXT, "
+        "action TEXT, actor TEXT, details_json TEXT, ts TEXT, prev_hash TEXT, event_hash TEXT)"
+    )
+    connection.execute(
+        "INSERT INTO custody_events VALUES(1,'CASE-1',NULL,'test','tester','{}',"
+        "'2026-12-27T00:00:00Z','wrong-prev','wrong-hash')"
+    )
+    connection.commit()
+    connection.close()
+    with pytest.raises(ValueError, match="custody chain is invalid"):
+        _validate_sqlite_database(str(db_path))
 
 
 def test_encrypted_backup_rejects_wrong_key_and_nonempty_restore_directory(tmp_path):
