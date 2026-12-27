@@ -226,6 +226,32 @@ def create_app(config=None):
         click.echo("External anchor confirmed chain tip " + checkpoint["chain_tip"])
         click.echo("Receipt: " + json.dumps(result["receipt"], sort_keys=True))
 
+    @app.cli.command("verify-audit-anchor")
+    @click.option("--chain-tip", required=True, help="Exact 64-character custody-chain tip to verify.")
+    def verify_audit_anchor_cmd(chain_tip):
+        """Read back the external checkpoint and verify its receipt against local custody state."""
+        from .custody import checkpoint_payload
+        from .audit_anchor import verify_checkpoint_receipt
+        if len(chain_tip) != 64 or any(ch not in "0123456789abcdef" for ch in chain_tip):
+            raise click.ClickException("Chain tip must be a lowercase SHA-256 hex digest.")
+        try:
+            db = dbm.get_db()
+            row = db.execute(
+                "SELECT checkpoint_json, receipt_json FROM audit_anchor_receipts WHERE chain_tip=?",
+                (chain_tip,),
+            ).fetchone()
+            if row is None:
+                raise ValueError("No locally recorded receipt exists for this chain tip.")
+            checkpoint = json.loads(row["checkpoint_json"])
+            receipt = json.loads(row["receipt_json"])
+            current = checkpoint_payload(db)
+            if current["chain_tip"] != chain_tip:
+                raise ValueError("Local custody chain has advanced; verify the historical checkpoint using its retained export.")
+            result = verify_checkpoint_receipt(checkpoint, receipt)
+        except Exception as exc:
+            raise click.ClickException("Audit-anchor verification failed: " + str(exc))
+        click.echo("Independent audit anchor verified: " + json.dumps(result, sort_keys=True))
+
     @app.cli.command("create-key-escrow")
     @click.option("--key-id", required=True, help="Non-secret identifier for the active evidence key.")
     @click.option("--output", required=True, type=click.Path())
