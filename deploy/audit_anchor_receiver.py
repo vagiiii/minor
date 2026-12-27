@@ -37,6 +37,12 @@ def database():
     BEFORE DELETE ON checkpoints BEGIN SELECT RAISE(ABORT, 'append-only'); END;
     """)
     db.commit()
+    # Receiver records are private to the dedicated anchor service account.
+    try:
+        os.chmod(DB_PATH, 0o600)
+    except OSError:
+        db.close()
+        raise
     return db
 
 
