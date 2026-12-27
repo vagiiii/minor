@@ -54,6 +54,14 @@ sudo systemctl status tracedf-web.service tracedf-worker.service
 
 The worker unit uses systemd sandbox controls, including no-new-privileges, private temporary storage/devices/network, a read-only application tree, restricted capabilities and resource ceilings. Review every `ReadWritePaths`, `Limit*`, and syscall restriction against the host's actual directories and parser dependencies. The unit's `PrivateNetwork=true` intentionally prevents parser jobs from making network connections. If an approved parser requires network access, do not casually remove this control: isolate that parser separately and document the exception.
 
+Before enabling evidence processing, run the supplied Linux host acceptance script as an administrator after creating the service account, directories and worker environment file:
+
+```sh
+sudo bash deploy/verify-linux-host.sh
+```
+
+The script validates systemd unit syntax, starts the actual worker service, and checks its live process for non-root execution, seccomp mode, no-new-privileges, a private network namespace and a separate mount namespace. It fails closed if the worker cannot start or the expected kernel-enforced controls are absent. Keep its output with the deployment record. This check does not replace adversarial parser testing or independent security review.
+
 The unit is a deployment baseline, not a substitute for a tested syscall policy. Validate it on the target Linux kernel with representative image, audio, video, PDF, archive and memory samples. Confirm parser child processes inherit the restrictions, resource limits terminate runaway parsers, temporary plaintext is removed after success and failure, and the worker can only write to its assigned evidence/database/temp directories. Windows development is not an equivalent isolation test.
 
 ## 4. TLS reverse proxy and static frontend
