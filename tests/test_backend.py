@@ -2942,7 +2942,7 @@ def test_clean_staging_recovery_acceptance_includes_escrow_and_reference_compari
     backup = tmp_path / "clean-recovery.tracedf"
     create_backup(app.config["DB_PATH"], app.config["QUARANTINE_DIR"], str(backup), key)
     key_file = tmp_path / "recovered-key.txt"
-    key_file.write_text(base64.urlsafe_b64encode(recovered_key).decode("ascii") + "\\n", encoding="ascii")
+    key_file.write_text(base64.urlsafe_b64encode(recovered_key).decode("ascii") + "\n", encoding="ascii")
     key_file.chmod(0o600)
     staging = tmp_path / "clean-host-staging"
     run_recovery(SimpleNamespace(
