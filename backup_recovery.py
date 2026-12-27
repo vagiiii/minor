@@ -164,6 +164,21 @@ def _validate_sqlite_database(path):
         result = connection.execute("PRAGMA integrity_check").fetchone()
         if not result or result[0] != "ok":
             raise ValueError("SQLite integrity_check failed")
+        foreign_key_errors = connection.execute("PRAGMA foreign_key_check").fetchall()
+        if foreign_key_errors:
+            raise ValueError("SQLite foreign_key_check failed")
+        tables = {row[0] for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        )}
+        if "custody_events" in tables:
+            from .custody import verify_chain
+            connection.row_factory = sqlite3.Row
+            verification = verify_chain(connection)
+            if not verification["valid"]:
+                raise ValueError(
+                    "restored custody chain is invalid at event "
+                    + str(verification["first_invalid_event_id"])
+                )
     finally:
         connection.close()
 
