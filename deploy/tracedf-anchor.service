@@ -1,0 +1,54 @@
+[Unit]
+Description=TRACE-DF independent audit anchor receiver
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=tracedf-anchor
+Group=tracedf-anchor
+WorkingDirectory=/opt/trace-df/minor
+EnvironmentFile=/etc/trace-df-anchor/anchor.env
+Environment=PYTHONPATH=/opt/trace-df/minor
+ExecStart=/opt/trace-df/.venv/bin/gunicorn --bind 127.0.0.1:8100 --workers 2 --threads 4 --timeout 30 --access-logfile - --error-logfile - deploy.audit_anchor_receiver:app
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+KillMode=mixed
+UMask=0077
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictRealtime=true
+RestrictNamespaces=true
+SystemCallArchitectures=native
+SystemCallFilter=~@debug @module @mount @raw-io @reboot @swap @privileged
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+DevicePolicy=closed
+TasksMax=64
+MemoryMax=256M
+CPUQuota=100%
+LimitCPU=120
+LimitAS=536870912
+LimitFSIZE=16777216
+LimitNOFILE=64
+LimitCORE=0
+ReadOnlyPaths=/opt/trace-df/minor /opt/trace-df/.venv
+ReadWritePaths=/var/lib/trace-df-anchor
+InaccessiblePaths=/home /root /etc/ssh /run/secrets
+
+[Install]
+WantedBy=multi-user.target
