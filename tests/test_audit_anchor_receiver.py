@@ -79,3 +79,38 @@ def test_anchor_receiver_rejects_tampering_and_replay_conflict(tmp_path, monkeyp
     assert client.post(
         "/v1/checkpoints", data=altered_body, headers=_headers(altered_body)
     ).status_code == 409
+
+
+
+def test_anchor_receiver_rejects_stale_timestamp_and_missing_idempotency_key(tmp_path, monkeypatch):
+    monkeypatch.setattr(anchor, "DB_PATH", str(tmp_path / "receiver.sqlite3"))
+    monkeypatch.setattr(anchor, "WRITE_KEY", "synthetic-independent-write-secret-32-bytes")
+    monkeypatch.setattr(anchor.time, "time", lambda: 1893456000)
+    client = anchor.app.test_client()
+    body = _body()
+    stale = _headers(body, timestamp="1893450000")
+    assert client.post("/v1/checkpoints", data=body, headers=stale).status_code == 401
+    missing_key = _headers(body)
+    missing_key.pop("Idempotency-Key")
+    assert client.post("/v1/checkpoints", data=body, headers=missing_key).status_code == 400
+
+
+def test_anchor_receiver_prevents_sql_update_and_delete(tmp_path, monkeypatch):
+    import sqlite3
+
+    monkeypatch.setattr(anchor, "DB_PATH", str(tmp_path / "receiver.sqlite3"))
+    monkeypatch.setattr(anchor, "WRITE_KEY", "synthetic-independent-write-secret-32-bytes")
+    monkeypatch.setattr(anchor.time, "time", lambda: 1893456000)
+    client = anchor.app.test_client()
+    body = _body()
+    assert client.post("/v1/checkpoints", data=body, headers=_headers(body)).status_code == 201
+    db = anchor.database()
+    try:
+        with __import__("pytest").raises(sqlite3.IntegrityError):
+            db.execute("UPDATE checkpoints SET checkpoint_json='{}'")
+        db.rollback()
+        with __import__("pytest").raises(sqlite3.IntegrityError):
+            db.execute("DELETE FROM checkpoints")
+        db.rollback()
+    finally:
+        db.close()
