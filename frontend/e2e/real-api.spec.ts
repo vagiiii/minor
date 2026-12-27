@@ -22,7 +22,7 @@ test("real Flask vertical slice: password login, case, evidence, integrity, proc
   const caseNavigation = page.getByRole("navigation", { name: "Case workspace sections" });
   await caseNavigation.getByRole("button", { name: "Evidence" }).click();
   await page.getByRole("button", { name: "Upload evidence" }).click();
-  const evidenceBytes = Buffer.from("TRACE-DF SYNTHETIC\\nObserved indicator: 198.51.100.42\\nTimestamp: 2026-12-17T08:00:00Z\\n");
+  const evidenceBytes = Buffer.from("TRACE-DF SYNTHETIC\nObserved indicator: 198.51.100.42\nTimestamp: 2026-12-17T08:00:00Z\n");
   await page.locator("#evidence-api-file").setInputFiles({
     name: "synthetic-real-api-evidence.txt",
     mimeType: "text/plain",
@@ -50,7 +50,7 @@ test("real Flask vertical slice: password login, case, evidence, integrity, proc
   await comparisonInput.setInputFiles({
     name: "modified-evidence-comparison.txt",
     mimeType: "text/plain",
-    buffer: Buffer.from("TRACE-DF MODIFIED COPY\\n"),
+    buffer: Buffer.from("TRACE-DF MODIFIED COPY\n"),
   });
   await expect(page.getByText(/COMPARISON COPY: MISMATCH/)).toBeVisible();
 
@@ -127,7 +127,7 @@ test("real Flask reviewer acceptance: source-linked finding, review decision and
       file: {
         name: "reviewer-synthetic-evidence.txt",
         mimeType: "text/plain",
-        buffer: Buffer.from("TRACE-DF SYNTHETIC REVIEW FIXTURE\\nIndicator: 198.51.100.23\\n"),
+        buffer: Buffer.from("TRACE-DF SYNTHETIC REVIEW FIXTURE\nIndicator: 198.51.100.23\n"),
       },
     },
   });
