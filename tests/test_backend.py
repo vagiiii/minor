@@ -2814,6 +2814,13 @@ def test_encrypted_backup_rejects_wrong_key_and_nonempty_restore_directory(tmp_p
         restore_to_staging(str(backup), key, str(staging))
 
 
+def test_worker_os_limits_are_platform_aware():
+    from minor.processing_worker import worker_os_limits_enabled
+
+    assert worker_os_limits_enabled("nt") is False
+    assert worker_os_limits_enabled("posix") is True
+
+
 def test_parser_runs_in_disposable_process_and_returns_result():
     from minor.sandbox import run_in_parser_process
 
