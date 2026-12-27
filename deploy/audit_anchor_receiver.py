@@ -145,5 +145,11 @@ def health():
 
 
 if __name__ == "__main__":
-    # Bind only to loopback; terminate HTTPS at a hardened reverse proxy.
-    app.run(host="127.0.0.1", port=int(os.environ.get("ANCHOR_PORT", "8100")))
+    # Bind only to loopback; terminate HTTPS here or at a hardened reverse proxy.
+    cert = os.environ.get("ANCHOR_TLS_CERT", "")
+    key = os.environ.get("ANCHOR_TLS_KEY", "")
+    if bool(cert) != bool(key):
+        raise SystemExit("Set both ANCHOR_TLS_CERT and ANCHOR_TLS_KEY, or neither.")
+    tls = (cert, key) if cert else None
+    app.run(host="127.0.0.1", port=int(os.environ.get("ANCHOR_PORT", "8100")),
+            ssl_context=tls, threaded=True)
