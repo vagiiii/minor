@@ -3005,6 +3005,19 @@ def test_report_signature_requires_available_verification_key(monkeypatch):
     assert verify_report(content)["valid"] is False
 
 
+def test_systemd_parser_worker_has_syscall_and_resource_confinement():
+    service = (REPO_ROOT / "deploy" / "tracedf-worker.service").read_text(encoding="utf-8")
+    for control in (
+        "NoNewPrivileges=true", "PrivateTmp=true", "PrivateDevices=true",
+        "PrivateNetwork=true", "ProtectSystem=strict", "ProtectHome=true",
+        "SystemCallFilter=~@clock @debug @module @mount @raw-io @reboot @swap @privileged",
+        "SystemCallErrorNumber=EPERM", "MemoryMax=1G", "CPUQuota=200%",
+        "LimitAS=805306368", "LimitFSIZE=67108864", "TasksMax=128",
+    ):
+        assert control in service
+    assert "ReadWritePaths=/var/lib/trace-df/db /var/lib/trace-df/evidence /var/lib/trace-df/tmp" in service
+
+
 def test_worker_seccomp_profile_and_compose_hardening_are_present():
     import json
 
