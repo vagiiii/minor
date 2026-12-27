@@ -4,6 +4,7 @@ Run with: flask --app minor:create_app worker
 The API only enqueues jobs; this process claims and executes them.
 """
 import json
+import os
 import time
 
 from . import forensic
@@ -198,13 +199,20 @@ def recover_interrupted_jobs(app):
         return len(interrupted)
 
 
-def run_worker(app, poll_seconds=2, apply_limits=True, recover_on_start=True):
+def worker_os_limits_enabled(platform=None):
+    """Use POSIX resource limits on Linux; Windows keeps disposable-process isolation only."""
+    return (platform or os.name) != "nt"
+
+
+def run_worker(app, poll_seconds=2, apply_limits=None, recover_on_start=True):
     """Recover interrupted work, then continuously drain the durable queue.
 
     Embedded development mode skips process-wide rlimits because this worker shares
     the Flask server process. Each parser still runs in a disposable child process.
     Dedicated production workers should keep apply_limits=True.
     """
+    if apply_limits is None:
+        apply_limits = worker_os_limits_enabled()
     if apply_limits:
         limits = apply_worker_limits()
         app.logger.info("TRACE-DF parser worker OS limits applied: %s", limits)
