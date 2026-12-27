@@ -101,36 +101,61 @@ def verify_backup(backup_path, key):
 
 
 def restore_to_staging(backup_path, key, staging_dir):
-    """Restore into an empty directory; never overwrite live DB/evidence paths."""
+    """Restore and verify into a prepared directory, then atomically publish it.
+
+    The target must be absent or an empty directory. A failed restore never leaves
+    a partially populated target directory.
+    """
     staging_dir = os.path.abspath(staging_dir)
-    if os.path.exists(staging_dir) and os.listdir(staging_dir):
-        raise ValueError("restore staging directory must be empty")
-    os.makedirs(staging_dir, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="tracedf-restore-") as work:
-        with plaintext_path(backup_path, key) as plain:
-            with tarfile.open(plain, "r:") as tar:
-                _validate_members(tar)
-                manifest = json.load(tar.extractfile("manifest.json"))
-                _validate_manifest(manifest)
-                _validate_evidence_members(tar, manifest)
-                _extract_validated_archive(tar, work)
-        manifest_path = os.path.join(work, "manifest.json")
-        with open(manifest_path, encoding="utf-8") as stream:
-            manifest = json.load(stream)
-        _validate_manifest(manifest)
-        db_path = os.path.join(work, "database.sqlite3")
-        if _sha256(db_path) != manifest["database_sha256"]:
-            raise ValueError("database snapshot checksum mismatch")
-        _validate_sqlite_database(db_path)
-        for item in manifest.get("evidence_files", []):
-            candidate = os.path.join(work, "evidence", item["path"])
-            if not os.path.isfile(candidate) or _sha256(candidate) != item["sha256"]:
-                raise ValueError("evidence checksum mismatch: " + item["path"])
-        import shutil
-        shutil.copy2(db_path, os.path.join(staging_dir, "database.sqlite3"))
-        if os.path.isdir(os.path.join(work, "evidence")):
-            shutil.copytree(os.path.join(work, "evidence"), os.path.join(staging_dir, "evidence"), dirs_exist_ok=True)
+    if os.path.lexists(staging_dir):
+        if os.path.islink(staging_dir) or not os.path.isdir(staging_dir):
+            raise ValueError("restore staging path must be a real directory")
+        if os.listdir(staging_dir):
+            raise ValueError("restore staging directory must be empty")
+
+    parent = os.path.dirname(staging_dir)
+    os.makedirs(parent, exist_ok=True)
+    prepared_dir = tempfile.mkdtemp(prefix=".tracedf-restore-stage-", dir=parent)
+    try:
+        with tempfile.TemporaryDirectory(prefix="tracedf-restore-") as work:
+            with plaintext_path(backup_path, key) as plain:
+                with tarfile.open(plain, "r:") as tar:
+                    _validate_members(tar)
+                    manifest = json.load(tar.extractfile("manifest.json"))
+                    _validate_manifest(manifest)
+                    _validate_evidence_members(tar, manifest)
+                    _extract_validated_archive(tar, work)
+
+            manifest_path = os.path.join(work, "manifest.json")
+            with open(manifest_path, encoding="utf-8") as stream:
+                manifest = json.load(stream)
+            _validate_manifest(manifest)
+            db_path = os.path.join(work, "database.sqlite3")
+            if _sha256(db_path) != manifest["database_sha256"]:
+                raise ValueError("database snapshot checksum mismatch")
+            _validate_sqlite_database(db_path)
+            for item in manifest.get("evidence_files", []):
+                candidate = os.path.join(work, "evidence", item["path"])
+                if not os.path.isfile(candidate) or _sha256(candidate) != item["sha256"]:
+                    raise ValueError("evidence checksum mismatch: " + item["path"])
+
+            shutil.copy2(db_path, os.path.join(prepared_dir, "database.sqlite3"))
+            evidence_source = os.path.join(work, "evidence")
+            if os.path.isdir(evidence_source):
+                shutil.copytree(evidence_source, os.path.join(prepared_dir, "evidence"))
+
+        # Recheck the target immediately before publication. os.replace is on
+        # the same filesystem because the prepared directory is a sibling.
+        if os.path.lexists(staging_dir):
+            if os.path.islink(staging_dir) or not os.path.isdir(staging_dir) or os.listdir(staging_dir):
+                raise ValueError("restore staging directory changed during restore")
+            os.rmdir(staging_dir)
+        os.replace(prepared_dir, staging_dir)
+        prepared_dir = None
         return manifest
+    finally:
+        if prepared_dir and os.path.isdir(prepared_dir):
+            shutil.rmtree(prepared_dir, ignore_errors=True)
 
 
 def _validate_sqlite_database(path):
@@ -178,8 +203,11 @@ def _validate_manifest(manifest):
             or manifest.get("format") != "TRACE-DF encrypted backup v1"
             or not isinstance(manifest.get("database_sha256"), str)
             or len(manifest["database_sha256"]) != 64
+            or any(ch not in "0123456789abcdef" for ch in manifest["database_sha256"])
+            or type(manifest.get("includes_evidence")) is not bool
             or not isinstance(manifest.get("evidence_files"), list)
-            or len(manifest["evidence_files"]) > 100000):
+            or len(manifest["evidence_files"]) > 100000
+            or (not manifest["includes_evidence"] and manifest["evidence_files"])):
         raise ValueError("backup manifest has an unsupported or invalid structure")
     seen = set()
     for item in manifest["evidence_files"]:
