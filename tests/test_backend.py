@@ -629,7 +629,7 @@ def test_audit_anchor_readback_requires_exact_checkpoint_and_receipt(monkeypatch
         "last_event_ts": "2026-12-27T00:00:00Z",
         "chain_tip": hashlib.sha256(b"synthetic-tip").hexdigest(),
     }
-    receipt = {"receipt_id": "receipt-123", "chain_tip": checkpoint["chain_tip"]}
+    receipt = {"receipt_id": "receipt-123", "chain_tip": checkpoint["chain_tip"], "received_at": "2026-12-27T00:00:01Z"}
     payload = {
         "checkpoint": checkpoint, "receipt_id": "receipt-123",
         "body_sha256": hashlib.sha256(canon(checkpoint).encode()).hexdigest(),
@@ -2918,6 +2918,43 @@ def test_encrypted_backup_rejects_wrong_key_and_nonempty_restore_directory(tmp_p
     (staging / "keep.txt").write_text("do not overwrite")
     with pytest.raises(ValueError, match="must be empty"):
         restore_to_staging(str(backup), key, str(staging))
+
+
+def test_clean_staging_recovery_acceptance_includes_escrow_and_reference_comparison(
+    tmp_path, client, admin_token, app, capsys
+):
+    import base64
+    from types import SimpleNamespace
+    from minor.backup_recovery import create_backup
+    from minor.key_escrow import create_bundle, recover_bundle
+    from minor.recovery_acceptance import run as run_recovery
+
+    case_id = create_case(client, admin_token, "Clean staging recovery acceptance")
+    uploaded = upload_text(client, admin_token, case_id, b"synthetic evidence for clean recovery")
+    assert uploaded.status_code == 201
+
+    key = __import__("hashlib").sha256(b"TRACE-DF clean staging recovery key").digest()
+    bundle = create_bundle(key, "recovery-test-key", "correct horse battery staple")
+    recovered_key, recovered_id = recover_bundle(bundle, "correct horse battery staple")
+    assert recovered_key == key
+    assert recovered_id == "recovery-test-key"
+
+    backup = tmp_path / "clean-recovery.tracedf"
+    create_backup(app.config["DB_PATH"], app.config["QUARANTINE_DIR"], str(backup), key)
+    key_file = tmp_path / "recovered-key.txt"
+    key_file.write_text(base64.urlsafe_b64encode(recovered_key).decode("ascii") + "\\n", encoding="ascii")
+    key_file.chmod(0o600)
+    staging = tmp_path / "clean-host-staging"
+    run_recovery(SimpleNamespace(
+        backup=str(backup), key_file=str(key_file), staging=str(staging),
+        expected_evidence=app.config["QUARANTINE_DIR"],
+        expected_db=app.config["DB_PATH"],
+    ))
+    output = capsys.readouterr().out
+    assert "PASS: escrow key accepted" in output
+    assert "PASS: restored evidence inventory" in output
+    assert (staging / "database.sqlite3").is_file()
+    assert (staging / "evidence").is_dir()
 
 
 def test_backup_restore_preserves_real_case_custody_chain(tmp_path, client, admin_token, app):
