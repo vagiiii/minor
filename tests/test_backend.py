@@ -2828,6 +2828,39 @@ def test_encrypted_backup_rejects_wrong_key_and_nonempty_restore_directory(tmp_p
         restore_to_staging(str(backup), key, str(staging))
 
 
+def test_backup_restore_preserves_real_case_custody_chain(tmp_path, client, admin_token, app):
+    import sqlite3
+    from minor.backup_recovery import create_backup, verify_backup, restore_to_staging
+    from minor.custody import verify_chain
+    from minor.db import get_db
+
+    case_id = create_case(client, admin_token, "Backup custody acceptance")
+    uploaded = upload_text(client, admin_token, case_id, b"synthetic evidence for recovery drill")
+    assert uploaded.status_code == 201
+
+    with app.app_context():
+        db = get_db()
+        before = verify_chain(db)
+        assert before["valid"] is True and before["events_checked"] >= 2
+
+    key = __import__("hashlib").sha256(b"TRACE-DF full custody restore test key").digest()
+    backup = tmp_path / "full-case-backup.tracedf"
+    manifest = create_backup(
+        app.config["DB_PATH"], app.config["QUARANTINE_DIR"], str(backup), key
+    )
+    assert verify_backup(str(backup), key)["database_sha256"] == manifest["database_sha256"]
+
+    staging = tmp_path / "full-case-restored"
+    restore_to_staging(str(backup), key, str(staging))
+    restored_db = sqlite3.connect(staging / "database.sqlite3")
+    restored_db.row_factory = sqlite3.Row
+    after = verify_chain(restored_db)
+    assert after == before
+    restored_db.close()
+    evidence_files = list((staging / "evidence").rglob("*"))
+    assert any(path.is_file() for path in evidence_files)
+
+
 def test_worker_os_limits_are_platform_aware():
     from minor.processing_worker import worker_os_limits_enabled
 
