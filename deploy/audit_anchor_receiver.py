@@ -81,6 +81,7 @@ def accept_checkpoint():
     canonical = json.dumps(checkpoint, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     body_hash = hashlib.sha256(body).hexdigest()
     db = database()
+    db.execute("BEGIN IMMEDIATE")
     existing = db.execute("SELECT * FROM checkpoints WHERE chain_tip=?", (checkpoint["chain_tip"],)).fetchone()
     if existing:
         if existing["body_sha256"] != body_hash:
