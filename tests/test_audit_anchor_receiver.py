@@ -169,3 +169,42 @@ def test_trace_df_anchor_client_and_receiver_end_to_end_contract(tmp_path, monke
     assert verified["valid"] is True
     assert verified["receipt_id"] == submitted["receipt"]["receipt_id"]
 
+
+
+def test_anchor_receiver_accepts_signed_submission_over_real_http(tmp_path, monkeypatch):
+    import threading
+    import urllib.error
+    import urllib.request
+    from werkzeug.serving import make_server
+
+    monkeypatch.setattr(anchor, "DB_PATH", str(tmp_path / "http-receiver.sqlite3"))
+    monkeypatch.setattr(anchor, "WRITE_KEY", "http-write-secret-for-independent-anchor-32")
+    monkeypatch.setattr(anchor, "READ_TOKEN", "http-read-token-for-independent-anchor-32")
+    monkeypatch.setattr(anchor.time, "time", lambda: 1893456000)
+
+    server = make_server("127.0.0.1", 0, anchor.app, threaded=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    try:
+        body = _body()
+        headers = _headers(body)
+        request = urllib.request.Request(
+            base + "/v1/checkpoints", data=body, headers=headers, method="POST"
+        )
+        with urllib.request.urlopen(request, timeout=5) as response:
+            assert response.status == 201
+            receipt = json.loads(response.read())
+        tip = json.loads(body)["chain_tip"]
+        read_request = urllib.request.Request(
+            base + "/v1/checkpoints/" + tip,
+            headers={"Authorization": "Bearer " + anchor.READ_TOKEN},
+        )
+        with urllib.request.urlopen(read_request, timeout=5) as response:
+            stored = json.loads(response.read())
+        assert stored["checkpoint"]["chain_tip"] == tip
+        assert stored["receipt"]["receipt_id"] == receipt["receipt_id"]
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+        server.server_close()
