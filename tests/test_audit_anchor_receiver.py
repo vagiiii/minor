@@ -195,6 +195,7 @@ def test_anchor_receiver_accepts_signed_submission_over_real_http(tmp_path, monk
         with urllib.request.urlopen(request, timeout=5) as response:
             assert response.status == 201
             receipt = json.loads(response.read())
+        assert receipt["receipt_id"]
         tip = json.loads(body)["chain_tip"]
         read_request = urllib.request.Request(
             base + "/v1/checkpoints/" + tip,
@@ -203,7 +204,7 @@ def test_anchor_receiver_accepts_signed_submission_over_real_http(tmp_path, monk
         with urllib.request.urlopen(read_request, timeout=5) as response:
             stored = json.loads(response.read())
         assert stored["checkpoint"]["chain_tip"] == tip
-        assert stored["receipt"]["receipt_id"] == receipt["receipt_id"]
+        assert stored["receipt_id"] == receipt["receipt_id"]
     finally:
         server.shutdown()
         thread.join(timeout=5)
