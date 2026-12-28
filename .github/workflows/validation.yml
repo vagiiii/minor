@@ -109,6 +109,61 @@ jobs:
       - name: Check Python syntax
         run: python -m compileall -q .
 
+  linux-parser-config:
+    name: Linux parser isolation configuration
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate systemd worker unit syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v systemd-analyze
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin tracedf || true
+          sudo mkdir -p /opt/trace-df/minor /opt/trace-df/.venv /var/lib/trace-df/db /var/lib/trace-df/evidence /var/lib/trace-df/tmp /etc/trace-df
+          sed -e '/^EnvironmentFile=/d' -e 's|^ExecStart=.*|ExecStart=/usr/bin/true|' deploy/tracedf-worker.service > /tmp/tracedf-worker.service
+          sudo systemd-analyze verify /tmp/tracedf-worker.service
+
+      - name: Validate seccomp profile and Linux host acceptance script
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n deploy/verify-linux-host.sh
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          profile = json.loads(Path("deploy/seccomp-parser.json").read_text())
+          assert profile["defaultAction"] == "SCMP_ACT_ERRNO"
+          allowed = {
+              name
+              for group in profile["syscalls"]
+              if group.get("action") == "SCMP_ACT_ALLOW"
+              for name in group.get("names", [])
+          }
+          forbidden = {
+              "ptrace", "mount", "umount2", "pivot_root", "setns", "unshare",
+              "bpf", "perf_event_open", "init_module", "finit_module",
+              "delete_module", "kexec_load", "reboot", "keyctl",
+              "open_by_handle_at", "userfaultfd", "io_uring_setup",
+          }
+          assert not (allowed & forbidden), sorted(allowed & forbidden)
+          unit = Path("deploy/tracedf-worker.service").read_text()
+          for required in (
+              "NoNewPrivileges=true", "PrivateNetwork=true", "PrivateTmp=true",
+              "ProtectSystem=strict", "SystemCallErrorNumber=EPERM",
+              "RestrictAddressFamilies=AF_UNIX", "MemoryMax=1G",
+              "LimitAS=805306368", "TasksMax=128",
+          ):
+              assert required in unit, required
+          script = Path("deploy/verify-linux-host.sh").read_text()
+          for required in ("NoNewPrivs:", "Seccomp:", "/proc/$pid/ns/net", "/proc/$pid/ns/mnt"):
+              assert required in script, required
+          print("PASS: seccomp default-deny profile and systemd worker controls validated")
+          PY
+
   validate-docs:
     name: Validate repository documentation and project files
     runs-on: ubuntu-latest
