@@ -1,0 +1,95 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@theme {
+  --font-display: 'Fraunces', Georgia, serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-ink: #121013;
+  --color-plum: #19161A;
+  --color-plum-elevated: #221E24;
+  --color-plum-border: #332D35;
+  --color-copper: #C78761;
+  --color-ochre: #D4AE75;
+  --color-sage: #A4B092;
+  --color-muted-plum: #9B8196;
+  --color-petrol: #729D94;
+  --color-rose-clay: #B77F7A;
+  --color-parchment: #E7D8C2;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-ink: #121013;
+  --bg-plum: #19161A;
+  --bg-elevated: #221E24;
+  --border-plum: #332D35;
+  --text-parchment: #E7D8C2;
+  --text-muted: #B0A4A9;
+  --accent-copper: #C78761;
+  --accent-ochre: #D4AE75;
+  --accent-sage: #A4B092;
+  --accent-petrol: #729D94;
+  --accent-rose: #B77F7A;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: #121013;
+  color: #E7D8C2;
+}
+
+h1, h2, .font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+.leaflet-container {
+  font-family: var(--font-sans);
+  background: #19161A;
+  z-index: 1;
+}
+
+/* Harmonize standard OpenStreetMap tiles with smoked-plum editorial palette without any API key or proxy */
+.tracedf-osm-map .leaflet-tile-pane {
+  filter: brightness(0.84) contrast(1.06) saturate(0.72) sepia(0.14);
+}
+
+.leaflet-popup-content-wrapper {
+  background: #19161A;
+  color: #E7D8C2;
+  border: 1px solid #332D35;
+}
+
+.leaflet-popup-tip {
+  background: #19161A;
+}
+
+select option {
+  background-color: #19161A;
+  color: #E7D8C2;
+}
+
+:focus-visible {
+  outline: 2px solid #C78761;
+  outline-offset: 2px;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #121013;
+}
+::-webkit-scrollbar-thumb {
+  background: #332D35;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #4B414D;
+}
