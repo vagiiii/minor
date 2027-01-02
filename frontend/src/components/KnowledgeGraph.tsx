@@ -27,8 +27,7 @@ export function KnowledgeGraph({ nodes, edges, selectedId, onSelectNode, queryLa
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const [hoveredNode, setHoveredNode] = useState<GraphNode | null>(null);
 
-  const width = 980;
-  const height = 590;
+  const width = 1200;
 
   const uniqueNodes = useMemo(() => {
     const seen = new Set<string>();
@@ -39,28 +38,32 @@ export function KnowledgeGraph({ nodes, edges, selectedId, onSelectNode, queryLa
     });
   }, [nodes]);
 
+  // A spaced grid keeps every case node independently visible and clickable.
+  // Relationships are still drawn from the real edge data below.
+  const columns = Math.min(4, Math.max(1, uniqueNodes.length));
+  const rows = Math.max(1, Math.ceil(uniqueNodes.length / columns));
+  const height = Math.max(590, rows * 155 + 130);
+
   const positions = useMemo(() => {
     const map = new Map<string, { x: number; y: number }>();
-    const cx = width / 2;
-    const cy = height / 2;
     const count = uniqueNodes.length;
     if (count === 0) return map;
-    if (count === 1) {
-      map.set(uniqueNodes[0].id, { x: cx, y: cy });
-      return map;
-    }
 
-    uniqueNodes.forEach((n, i) => {
-      const ring = count <= 8 ? 0 : i % 2;
-      const radius = ring === 0 ? Math.min(235, 130 + count * 8) : Math.min(125, 70 + count * 3.5);
-      const angle = (2 * Math.PI * i) / count - Math.PI / 2;
-      map.set(n.id, {
-        x: cx + radius * Math.cos(angle),
-        y: cy + radius * Math.sin(angle),
+    const columnCount = Math.min(4, count);
+    const rowCount = Math.ceil(count / columnCount);
+    const horizontalGap = width / (columnCount + 1);
+    const verticalGap = (height - 100) / (rowCount + 1);
+
+    uniqueNodes.forEach((node, index) => {
+      const column = index % columnCount;
+      const row = Math.floor(index / columnCount);
+      map.set(node.id, {
+        x: horizontalGap * (column + 1),
+        y: 50 + verticalGap * (row + 1),
       });
     });
     return map;
-  }, [uniqueNodes]);
+  }, [uniqueNodes, height]);
 
   const validEdges = useMemo(
     () => edges.filter((e) => positions.has(e.source) && positions.has(e.target)),
@@ -202,7 +205,9 @@ export function KnowledgeGraph({ nodes, edges, selectedId, onSelectNode, queryLa
                 x2={p2.x}
                 y2={p2.y}
                 stroke={EDGE_COLORS[e.relationship_type] || '#9B8196'}
-                strokeWidth={isHi ? 2.6 : 1.4}
+                strokeWidth={isHi ? 3 : 1.5}
+                strokeLinecap="round"
+                style={{ pointerEvents: 'none' }}
               >
                 <title>{`${e.relationship_type.replace('_', ' ')}: ${e.description}`}</title>
               </motion.line>
@@ -240,28 +245,34 @@ export function KnowledgeGraph({ nodes, edges, selectedId, onSelectNode, queryLa
                 }}
               >
                 <circle
-                  r={isSelected ? 30 : isIndia ? 25 : 22}
+                  r={isSelected ? 32 : isIndia ? 29 : 27}
                   fill={fill}
                   stroke={isSelected ? '#E7D8C2' : isIndia ? '#D4AE75' : '#332D35'}
-                  strokeWidth={isSelected ? 3 : 2}
+                  strokeWidth={isSelected ? 3.5 : 2.5}
+                />
+                <circle
+                  r={39}
+                  fill="transparent"
+                  stroke="transparent"
+                  pointerEvents="all"
                 />
                 <text textAnchor="middle" dy="4" fill="#121013" fontSize="10" fontWeight="800">
                   {isIndia ? 'IN' : (node.country || 'GL').slice(0, 2).toUpperCase()}
                 </text>
                 <rect
-                  x={-84}
-                  y={29}
-                  width={168}
-                  height={38}
+                  x={-104}
+                  y={37}
+                  width={208}
+                  height={44}
                   rx={8}
                   fill="#19161A"
                   stroke={isSelected ? '#C78761' : '#332D35'}
                   strokeWidth={isSelected ? 1.8 : 1}
                 />
-                <text textAnchor="middle" y={44} fill="#E7D8C2" fontSize="10.2" fontWeight="600">
+                <text textAnchor="middle" y={55} fill="#E7D8C2" fontSize="12" fontWeight="700">
                   {node.title.length > 24 ? `${node.title.slice(0, 23)}…` : node.title}
                 </text>
-                <text textAnchor="middle" y={58} fill="#B0A4A9" fontSize="8.6">
+                <text textAnchor="middle" y={72} fill="#B0A4A9" fontSize="10">
                   {node.country}{node.event_date ? ` · ${node.event_date}` : ` · ${node.continent}`}
                 </text>
               </motion.g>
